@@ -20,7 +20,7 @@ const DriverRouteMap = dynamic(
   () => import("@/components/driver/driver-route-map").then((mod) => mod.DriverRouteMap),
   {
     ssr: false,
-    loading: () => <div className="h-full w-full bg-[#0b0b0c]" />,
+    loading: () => <div className="skeleton h-full w-full" />,
   },
 );
 
@@ -55,6 +55,7 @@ function activeRouteName(ride: Ride, override?: string | null) {
 }
 
 const DRIVER_STEPS = ["Accept", "Arrived", "Start", "Finish"] as const;
+const DRIVER_PARK = { lat: 42.27505, lng: -83.74255 };
 
 /** index 0–3 is the live step. -1 is the empty legend. 4 means the ride is finished. */
 function DriverSteps({ index }: { index: number }) {
@@ -73,7 +74,7 @@ function DriverSteps({ index }: { index: number }) {
             />
             <span
               className={cn(
-                "block truncate text-[12px] leading-4",
+                "block text-[12px] leading-4",
                 state === "now"
                   ? "font-semibold text-[#f5b544]"
                   : state === "done"
@@ -169,8 +170,8 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
       : "Drive to the pickup.";
 
   return (
-    <div className="driver-shell relative min-h-dvh" data-testid="driver-console">
-      {robotaxi && !embed ? (
+    <div className={cn("driver-shell relative", embed ? "flex h-full min-h-0 flex-col" : "min-h-dvh")} data-testid="driver-console">
+      {embed ? null : robotaxi ? (
         <BackButton onClick={() => setRobotaxi(false)} />
       ) : (
         <BackButton href="/" />
@@ -199,13 +200,14 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
           />
         </div>
       ) : (
-        <div className="mx-auto flex h-dvh w-full max-w-[480px] flex-col lg:max-w-none lg:flex-row">
+        <div className={cn("mx-auto flex w-full min-h-0 flex-1 flex-col", embed ? "h-full max-w-[480px]" : "h-dvh max-w-[480px] lg:max-w-none lg:flex-row")}>
           <div className="relative min-h-0 flex-1 basis-0 lg:min-h-0">
             <div className="absolute inset-0">
+              <div className="skeleton absolute inset-0" aria-hidden />
               {open ? (
-                <DriverRouteMap line={polylineFor(open, routeOverride)} className="h-full w-full" />
+                <DriverRouteMap line={polylineFor(open, routeOverride)} className="relative z-[1] h-full w-full" />
               ) : (
-                <div className="h-full w-full bg-[#0b0b0c]" />
+                <DriverRouteMap line={null} focus={DRIVER_PARK} fitPadBottom={280} className="relative z-[1] h-full w-full" />
               )}
             </div>
           </div>
@@ -252,7 +254,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               </div>
             )}
 
-            <section className="sheet sheet-solid sheet-enter flex max-h-[58dvh] flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1 lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0">
+            <section className={cn("sheet sheet-solid sheet-enter flex shrink-0 flex-col overflow-hidden px-5 pt-1", embed ? "max-h-[62%] pb-12" : "max-h-[58dvh] pb-[max(16px,env(safe-area-inset-bottom))] lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0")}>
               <div className="sheet-handle lg:hidden" aria-hidden />
 
               {error ? (
@@ -426,14 +428,14 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                 ) : null}
 
                 {!open && board ? (
-                  <div data-testid="driver-empty">
+                  <div data-testid="driver-empty" className="pb-6">
                     <p className="text-[22px] leading-[26px] font-semibold">No rides waiting</p>
-                    <p className="mt-2 text-[15px] leading-[21px] text-[var(--driver-text-2)]">
-                      Grok sends the next job here. Accept it, arrive, start the ride, then finish.
-                    </p>
-                    <div className="mt-5">
+                    <div className="mt-4">
                       <DriverSteps index={-1} />
                     </div>
+                    <p className="mt-4 text-[15px] leading-[21px] text-[var(--driver-text-2)]">
+                      Grok sends the next job here. Accept it, arrive, start the ride, then finish.
+                    </p>
                   </div>
                 ) : null}
 

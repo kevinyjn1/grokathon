@@ -10,10 +10,13 @@ const EDGE_PAD = 28;
 
 export function DriverRouteMap({
   line,
+  focus = null,
   className = "h-full w-full",
   fitPadBottom = 120,
 }: {
   line: [number, number][] | null;
+  /** Parked driver, shown when there is no route yet. */
+  focus?: { lat: number; lng: number } | null;
   className?: string;
   fitPadBottom?: number;
 }) {
@@ -23,6 +26,7 @@ export function DriverRouteMap({
   const boundsRef = useRef<L.LatLng[] | null>(null);
   const padBottomRef = useRef(fitPadBottom);
   const lineKey = line?.map((point) => point.join(",")).join(";") ?? "";
+  const focusKey = focus ? `${focus.lat},${focus.lng}` : "";
 
   useEffect(() => {
     padBottomRef.current = fitPadBottom;
@@ -125,6 +129,23 @@ export function DriverRouteMap({
           fitRoute(alive as L.Map);
         });
       });
+    } else if (focus) {
+      const here = L.latLng(focus.lat, focus.lng);
+      boundsRef.current = [here];
+      drawn.push(
+        L.circleMarker(here, {
+          radius: 8,
+          color: "#000000",
+          weight: 2,
+          fillColor: "#F5B544",
+          fillOpacity: 1,
+        }).addTo(map),
+      );
+      safeMapCall(map, mountedRef.current, (alive) => {
+        const live = alive as L.Map;
+        live.setView(here, 14);
+        live.panBy([0, Math.round(padBottomRef.current / 3)], { animate: false });
+      });
     }
     return () => {
       if (frame) cancelAnimationFrame(frame);
@@ -136,7 +157,7 @@ export function DriverRouteMap({
         }
       }
     };
-  }, [line, lineKey, fitPadBottom]);
+  }, [line, lineKey, focus, focusKey, fitPadBottom]);
 
   return (
     <div className={`relative overflow-hidden bg-[#0b0b0c] ${className}`} data-testid="driver-route-map">

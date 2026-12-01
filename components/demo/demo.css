@@ -170,7 +170,7 @@
   flex: 0 0 auto;
   border-radius: 44px;
   overflow: hidden;
-  background: #0b0b0c;
+  background: #161618;
   border: 1px solid var(--demo-line);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
@@ -183,7 +183,7 @@
   height: 844px;
   border: 0;
   transform-origin: top left;
-  background: #0b0b0c;
+  background: #161618;
 }
 
 .demo-col-center {

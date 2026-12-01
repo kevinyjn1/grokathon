@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import styles from "./startup.module.css";
 
 /** Skip the open mark before paint: later visits, phone embeds, and the judge board. */
-export const STARTUP_BOOT = `(function(){try{var q=location.search;var embed=/[?&](embed|shoot)=1/.test(q);var framed=window.top!==window;var seen=sessionStorage.getItem("lw-opened")==="1";if(embed||framed||seen)document.documentElement.dataset.started="1";}catch(e){}})();`;
+export const STARTUP_BOOT = `(function(){try{var q=location.search;var embed=/[?&](embed|shoot)=1/.test(q);var framed=window.top!==window;var seen=sessionStorage.getItem("lw-opened")==="1";if(embed)document.documentElement.dataset.embed="1";if(embed||framed||seen)document.documentElement.dataset.started="1";}catch(e){}})();`;
 
 export function Startup() {
   const [on, setOn] = useState(true);

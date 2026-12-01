@@ -246,7 +246,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   if (error) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black px-5 text-ink">
-        <BackButton href="/" />
+        {embed ? null : <BackButton href="/" />}
         <p>{error}</p>
         <ButtonLink href="/ride?new=1">Plan a ride</ButtonLink>
       </div>
@@ -256,7 +256,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   if (!ride) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-black px-5 text-[15px] text-muted" aria-busy="true">
-        <BackButton href="/" />
+        {embed ? null : <BackButton href="/" />}
         Loading your ride
       </div>
     );
@@ -268,7 +268,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
 
   return (
     <div className="night-stage flex h-dvh flex-col bg-black text-ink">
-      <BackButton href="/" />
+      {embed ? null : <BackButton href="/" />}
       <div className="relative min-h-0 flex-1 basis-0">
         <div className="absolute inset-0">
           <RideMap

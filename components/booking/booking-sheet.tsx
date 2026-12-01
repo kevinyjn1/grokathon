@@ -36,6 +36,8 @@ const FEELINGS: { id: Feeling; label: string }[] = [
 
 type Draft = {
   step: Step;
+  fromId: string | null;
+  pickingFrom: boolean;
   toId: string | null;
   toQuery: string;
   feeling: Feeling | null;
@@ -49,6 +51,8 @@ type Draft = {
 
 const EMPTY_DRAFT: Draft = {
   step: 1,
+  fromId: null,
+  pickingFrom: false,
   toId: null,
   toQuery: "",
   feeling: null,
@@ -71,6 +75,8 @@ function readDraft(): Draft {
       ...EMPTY_DRAFT,
       ...parsed,
       step: step === 2 || step === 3 || step === 4 ? step : 1,
+      fromId: CAMPUS_PLACES.some((place) => place.id === parsed.fromId) ? (parsed.fromId as string) : null,
+      pickingFrom: parsed.pickingFrom === true,
       toId: typeof parsed.toId === "string" ? parsed.toId : null,
       feeling: FEELINGS.some((item) => item.id === parsed.feeling) ? (parsed.feeling as Feeling) : null,
       persona: PERSONAS.some((item) => item.id === parsed.persona) ? (parsed.persona as RiderPersona) : null,
@@ -100,6 +106,13 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("embed") === "1") {
+        sessionStorage.removeItem(DRAFT_KEY);
+        setDraft(EMPTY_DRAFT);
+        setReady(true);
+        return;
+      }
       const saved = readDraft();
       setDraft(saved);
       if (saved.step === 4) setPicking(true);
@@ -110,19 +123,27 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
 
   useEffect(() => {
     if (!ready) return;
+    if (new URLSearchParams(window.location.search).get("embed") === "1") return;
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [draft, ready]);
 
+  const from = useMemo(
+    () => CAMPUS_PLACES.find((place) => place.id === (draft.fromId || DEFAULT_FROM.id)) ?? DEFAULT_FROM,
+    [draft.fromId],
+  );
   const to = useMemo(
     () => (draft.toId ? CAMPUS_PLACES.find((place) => place.id === draft.toId) ?? null : null),
     [draft.toId],
   );
 
   const places = useMemo(() => {
-    return filterCampusPlaces(draft.toQuery, 8)
-      .filter((place) => place.id !== DEFAULT_FROM.id)
+    const typed = draft.pickingFrom ? "" : draft.toQuery.trim().toLowerCase();
+    return filterCampusPlaces(draft.pickingFrom ? "" : draft.toQuery, 8)
+      .filter((place) => place.id !== from.id)
+      .filter((place) => (to ? place.id !== to.id || !draft.pickingFrom : true))
+      .filter((place) => !typed || place.name.toLowerCase() !== typed)
       .slice(0, 4);
-  }, [draft.toQuery]);
+  }, [draft.pickingFrom, draft.toQuery, from.id, to]);
 
   const scenic = options.filter((option) => option.kind === "scenic" && option.routeId);
   const recommended = options.find((option) => option.id === selectedId) ?? scenic[0] ?? null;
@@ -145,7 +166,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            origin: { lat: DEFAULT_FROM.lat, lng: DEFAULT_FROM.lng },
+            origin: { lat: from.lat, lng: from.lng },
             destination: { lat: to.lat, lng: to.lng },
             mood: draft.feeling,
             persona: draft.persona,
@@ -179,13 +200,17 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
       window.clearTimeout(moodTimer);
       window.clearTimeout(roadTimer);
     };
-  }, [ready, draft.step, draft.feeling, draft.customFeeling, draft.persona, to]);
+  }, [ready, draft.step, draft.feeling, draft.customFeeling, draft.persona, from, to]);
 
   function patch(next: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...next }));
   }
 
   function onBack() {
+    if (draft.pickingFrom) {
+      patch({ pickingFrom: false });
+      return;
+    }
     if (draft.showOthers) {
       patch({ showOthers: false });
       return;
@@ -206,7 +231,16 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   }
 
   function choosePlace(place: CampusPlace) {
-    patch({ toId: place.id, toQuery: place.name, step: 2, typing: false });
+    if (draft.pickingFrom) {
+      patch({
+        fromId: place.id,
+        pickingFrom: false,
+        toId: draft.toId === place.id ? null : draft.toId,
+        toQuery: draft.toId === place.id ? "" : draft.toQuery,
+      });
+      return;
+    }
+    patch({ toId: place.id, toQuery: place.name, step: 2, typing: false, pickingFrom: false });
   }
 
   function chooseFeeling(feeling: Feeling) {
@@ -256,7 +290,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          pickupId: DEFAULT_FROM.id,
+          pickupId: from.id,
           destinationId: to.id,
           option,
           mood: draft.feeling,
@@ -283,12 +317,24 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   }
 
   const showRoute = draft.step === 4 && !picking && Boolean(recommended);
-  const pad = draft.step === 4 ? 340 : 240;
+  const pad = draft.step === 4 ? 340 : draft.step === 1 ? 520 : 280;
+  const mapStops = (draft.step === 4 ? [] : [from, to].filter((place): place is CampusPlace => Boolean(place))).map(
+    (place) => ({
+      id: place.id,
+      name: place.name,
+      short: place.id === from.id ? "From" : "To",
+      lat: place.lat,
+      lng: place.lng,
+      tags: [] as string[],
+      blurb: "",
+      photo: { kind: "gradient" as const, from: "#161618", to: "#1f1f22" },
+    }),
+  );
   const stepKey = `${draft.step}-${draft.askingMajor ? "major" : draft.typing ? "type" : draft.showOthers ? "others" : "main"}`;
 
   return (
     <div className="night-stage relative h-dvh overflow-hidden bg-[#161618] text-ink">
-      <BackButton onClick={onBack} />
+      {embed ? null : <BackButton onClick={onBack} />}
       <div className="absolute inset-0">
         <div className="skeleton absolute inset-0" aria-hidden />
         <RideMap
@@ -298,6 +344,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
           testId="ride-map"
           fitPadBottom={pad}
           moving={false}
+          stops={mapStops}
         />
       </div>
 
@@ -315,17 +362,31 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
         ) : (
           <div key={stepKey} className="book-step">
             {draft.step === 1 ? (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <h1 className="text-[22px] leading-7 font-medium">Where to?</h1>
-                <input
-                  data-testid="to-input"
-                  value={draft.toQuery}
-                  onChange={(event) => patch({ toQuery: event.target.value, toId: null })}
-                  className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] outline-none"
-                  placeholder="North Campus, Ross, the stadium"
-                  aria-label="Where to?"
-                />
-                <ul className="space-y-2">
+                <button
+                  type="button"
+                  data-testid="from-input"
+                  className={choiceClass}
+                  aria-pressed={draft.pickingFrom}
+                  onClick={() => patch({ pickingFrom: !draft.pickingFrom })}
+                >
+                  <span className="w-12 shrink-0 text-[15px] font-medium text-muted">From</span>
+                  <span className="min-w-0 truncate">{from.name}</span>
+                </button>
+                <label className="flex h-12 items-center rounded-[12px] border border-line bg-raised px-4">
+                  <span className="w-12 shrink-0 text-[15px] font-medium text-muted">To</span>
+                  <input
+                    data-testid="to-input"
+                    value={draft.toQuery}
+                    onChange={(event) => patch({ toQuery: event.target.value, toId: null, pickingFrom: false })}
+                    onFocus={() => patch({ pickingFrom: false })}
+                    className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
+                    placeholder="Search a place"
+                    aria-label="Where to?"
+                  />
+                </label>
+                <ul className="space-y-1.5">
                   {places.map((place) => (
                     <li key={place.id}>
                       <button

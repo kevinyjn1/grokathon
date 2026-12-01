@@ -266,7 +266,11 @@ export default function RideMapInner({
         lineJoin: "round",
       }).addTo(overlay);
       bounds.push(...latLngs);
+    } else {
+      for (const stop of stops) bounds.push(L.latLng(stop.lat, stop.lng));
+    }
 
+    if (latLngs.length >= 2) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let startPoint = latLngs[0];
       if (moving) {
