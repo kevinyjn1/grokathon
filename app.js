@@ -1,381 +1,830 @@
 const params = new URLSearchParams(location.search);
-const framed = params.get("frame") === "1";
-if (framed) document.getElementById("shell").classList.add("frame");
-
-const MOODS = ["Calm", "Glad", "Tired", "Restless", "Quiet"];
-const SPARE = ["0", "10", "15", "20", "30"];
-const TALKS = ["Silence", "A little", "Talk to me"];
-const PHOTOS = [
-  ["Nichols Arboretum", "photos/arboretum.jpg", "https://commons.wikimedia.org/wiki/File:Grassy_Area_Nichols_Arboretum_Ann_Arbor_Michigan.JPG"],
-  ["Gallup Park", "photos/gallup.jpg", "https://commons.wikimedia.org/wiki/File:Huron_River_in_Gallup_Park,_Ann_Arbor,_Michigan.JPG"],
-  ["Huron Parkway bridge", "photos/bridge.jpg", "https://commons.wikimedia.org/wiki/File:Huron_Parkway_Bridge_Ann_Arbor.JPG"],
-];
-
-let catalog = [];
-let lines = {};
+const demoAt = params.get("at");
+let rideId = params.get("ride") || "";
+let script = {};
+let config = {};
+let pickup = null;
+let destination = null;
+let quoteBody = null;
+let lost = false;
+let pickupPlaced = false;
+let phase = "where";
+let earlier = [];
+let current = "";
+let fact = "";
 let ride = null;
-let map = null;
-let mapChoice = "";
-let tickAt = 0;
-let tickBase = 0;
-let crewBase = "";
+let selected = "";
+let results = [];
+let introToken = 0;
+let skipIntro = null;
+let startedIntro = false;
+let mapsOn = false;
 
-function selected(name) {
-  const node = document.querySelector(`[data-choice="${name}"] [aria-pressed="true"]`);
-  return node ? node.dataset.value : "";
+const say = document.getElementById("say");
+const replies = document.getElementById("replies");
+
+function riderKey() {
+  const key = localStorage.getItem("longway-rider");
+  if (key) return key;
+  const made = "rider-" + Math.random().toString(36).slice(2);
+  localStorage.setItem("longway-rider", made);
+  return made;
 }
 
-function route() {
-  return catalog.find((item) => item.id === selected("destination"));
+function fill(text, values) {
+  return String(text || "").replace(/\{(\w+)\}/g, function (_, name) {
+    return values[name] == null ? "" : values[name];
+  });
 }
 
-function fill(parent, values, kind, current) {
-  values.forEach((value) => {
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const body = await response.json().catch(function () { return {}; });
+  if (!response.ok) throw new Error(body.error || "The office did not answer.");
+  return body;
+}
+
+function clock() {
+  const node = document.getElementById("clock");
+  const now = new Date();
+  let hour = now.getHours() % 12;
+  if (!hour) hour = 12;
+  node.textContent = hour + ":" + String(now.getMinutes()).padStart(2, "0") + (now.getHours() < 12 ? " AM" : " PM");
+}
+
+function address() {
+  const url = new URL(location.href);
+  if (demoAt) url.searchParams.set("at", demoAt);
+  if (rideId) url.searchParams.set("ride", rideId);
+  else url.searchParams.delete("ride");
+  history.replaceState(null, "", url);
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: "longway", rideId: rideId }, location.origin);
+  }
+}
+
+function remember() {
+  if (!rideId) return;
+  sessionStorage.setItem("longway-step-" + rideId, JSON.stringify({
+    phase: phase, earlier: earlier, current: current, fact: fact, selected: selected, startedIntro: startedIntro,
+  }));
+}
+
+function restore(id) {
+  const raw = sessionStorage.getItem("longway-step-" + id);
+  if (!raw) return false;
+  try {
+    const saved = JSON.parse(raw);
+    phase = saved.phase || phase;
+    earlier = saved.earlier || [];
+    current = saved.current || "";
+    fact = saved.fact || "";
+    selected = saved.selected || "";
+    startedIntro = !!saved.startedIntro;
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function pushEarlier(text, answer) {
+  if (text) earlier.push({ text: text, answer: answer || "" });
+  earlier = earlier.slice(-2);
+}
+
+function spot(id) {
+  return ((ride && ride.spots) || []).find(function (item) { return item.id === id; });
+}
+
+function optionNamed(name) {
+  return ((ride && ride.options) || []).find(function (item) { return item.name === name; });
+}
+
+function scenicOptions() {
+  return ((ride && ride.options) || []).filter(function (item) { return item.via && item.via.length; });
+}
+
+function directOption() {
+  return ((ride && ride.options) || []).find(function (item) { return !item.via || !item.via.length; });
+}
+
+function checkedLine(items) {
+  const blob = (items || []).map(function (item) { return item.source || ""; }).join(" ");
+  const words = [];
+  if (blob.indexOf("weather.gov") >= 0) words.push("the weather");
+  if (blob.indexOf("sunrise-sunset") >= 0) words.push("the light");
+  if (blob.indexOf("a2gov") >= 0 || blob.indexOf("wcroads") >= 0) words.push("the roads");
+  if (blob.indexOf("mgoblue") >= 0) words.push("the game");
+  if (!words.length) return "";
+  if (words.length === 1) return "Checked " + words[0] + ".";
+  return "Checked " + words.slice(0, -1).join(", ") + " and " + words[words.length - 1] + ".";
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^api\./, "").replace(/^www\./, "");
+  } catch (error) {
+    return "";
+  }
+}
+
+function chips(labels, onPick) {
+  const row = document.createElement("div");
+  row.className = "chips";
+  labels.forEach(function (label) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = kind === "chips" ? "chip" : "";
-    button.dataset.value = value;
-    button.textContent = value;
-    button.setAttribute("aria-pressed", value === current ? "true" : "false");
-    parent.appendChild(button);
+    button.className = "chip";
+    button.textContent = label;
+    button.addEventListener("click", function () { onPick(label); });
+    row.appendChild(button);
   });
-  parent.addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button || !parent.contains(button)) return;
-    parent.querySelectorAll("button").forEach((item) => item.setAttribute("aria-pressed", item === button ? "true" : "false"));
-    drawQuote();
-  });
+  replies.appendChild(row);
 }
 
-function drawQuote() {
-  const item = route();
-  const box = document.getElementById("quote");
+function notes(list) {
+  const box = document.createElement("div");
+  box.className = "notes";
+  (list || []).forEach(function (text, index) {
+    const row = document.createElement("p");
+    const last = index === list.length - 1;
+    row.className = last ? "note-row newest" : "note-row";
+    row.textContent = text;
+    box.appendChild(row);
+  });
+  replies.appendChild(box);
+}
+
+function paintSentence() {
+  const node = document.getElementById("sentence");
+  const next = current;
+  if (node.dataset.text !== next) {
+    node.dataset.text = next;
+    node.classList.remove("rise");
+    void node.offsetWidth;
+    node.classList.add("rise");
+  }
+  node.textContent = next;
+  node.classList.add("t22");
+  node.classList.remove("t17");
+  if (node.scrollHeight > 112) {
+    node.classList.remove("t22");
+    node.classList.add("t17");
+  }
+  document.getElementById("fact").textContent = fact;
+  const box = document.getElementById("earlier");
   box.replaceChildren();
-  if (!item) return;
-  const spare = Number(selected("spare"));
-  const fits = spare >= item.scenicExtraMinutes;
-  const card = document.createElement("div");
-  card.className = "card";
-  const top = document.createElement("div");
-  top.className = "drive-row";
-  const pills = document.createElement("span");
-  pills.className = "pills";
-  const long = document.createElement("span");
-  long.className = "pill long";
-  long.textContent = "The long way";
-  const fit = document.createElement("span");
-  fit.className = fits ? "pill long" : "pill wait";
-  fit.textContent = fits ? `Fits your ${spare} minutes` : `Needs ${item.scenicExtraMinutes} spare minutes`;
-  pills.append(long, fit);
-  const price = document.createElement("span");
-  price.className = "t17";
-  price.textContent = `${item.scenicMinutes} min for ${Desk.money(item.scenicPrice)}`;
-  top.append(pills, price);
-  const direct = document.createElement("div");
-  direct.className = "drive-row";
-  const directPill = document.createElement("span");
-  directPill.className = "pill direct";
-  directPill.textContent = "Direct";
-  const directPrice = document.createElement("span");
-  directPrice.className = "t17";
-  directPrice.textContent = `${item.directMinutes} min for ${Desk.money(item.directPrice)}`;
-  direct.append(directPill, directPrice);
-  card.append(top, Desk.strip(item.stops, "scenic"), direct, Desk.strip(["Ross", item.label], ""));
-  box.appendChild(card);
-}
-
-function setText(id, value) {
-  const node = document.getElementById(id);
-  const next = Desk.clean(value);
-  if (node.textContent !== next) node.textContent = next;
-}
-
-function show(id, on) {
-  document.getElementById(id).hidden = !on;
-}
-
-function remember(id) {
-  const url = new URL(location.href);
-  if (id) url.searchParams.set("ride", id);
-  else url.searchParams.delete("ride");
-  if (framed) url.searchParams.set("frame", "1");
-  history.replaceState(null, "", url);
-  if (window.parent !== window && id) {
-    window.parent.postMessage({ type: "longway", rideId: id }, location.origin);
+  const last = earlier[earlier.length - 1];
+  if (last && last.text) {
+    const line = document.createElement("p");
+    line.className = "t13 muted earlier-line";
+    line.textContent = last.text;
+    box.appendChild(line);
   }
+  if (last && last.answer) {
+    const pill = document.createElement("span");
+    pill.className = "answer-pill";
+    pill.textContent = last.answer;
+    box.appendChild(pill);
+  }
+  const working = phase === "looking" || phase === "finding";
+  document.getElementById("work-dot").hidden = !working;
+  document.getElementById("ask-pill").hidden = phase !== "ask";
+  document.getElementById("speak").hidden = true;
+  const secs = document.getElementById("secs");
+  secs.textContent = (phase === "looking" || phase === "finding") && ride ? (ride.seconds || 0) + " s" : "";
 }
 
-function waiting(item) {
-  return item && (item.status === "booking" || item.status === "dispatching" || item.status === "boarded");
+function viewChips(left, place) {
+  const route = document.getElementById("view-chip");
+  const name = document.getElementById("place-chip");
+  route.hidden = !left;
+  route.textContent = left || "";
+  name.hidden = !place;
+  name.textContent = place || "";
 }
 
-function liveSeconds() {
-  if (!ride || !waiting(ride)) return ride ? ride.seconds : 0;
-  return tickBase + Math.floor((Date.now() - tickAt) / 1000);
-}
-
-function stepIndex(item) {
-  if (!item) return -1;
-  if (item.status === "completed") return 4;
-  if (item.status === "started") return 3;
-  if (item.status === "assigned" || item.status === "accepted") return 2;
-  if (item.routeChoice || item.status === "holding") return 1;
-  return 0;
-}
-
-function paintSteps(item) {
-  const index = stepIndex(item);
-  const pulse = waiting(item) || (item && item.status === "holding");
-  document.querySelectorAll("#steps li").forEach((node, place) => {
-    node.classList.toggle("done", place < index);
-    node.classList.toggle("now", place === index && item.status !== "completed");
-    if (place === index && item.status === "completed") node.classList.add("done");
-    if (!(place === index && pulse)) node.style.animation = "";
+function draw(spec) {
+  viewChips(spec.chip || "", spec.place || "");
+  if (mapsOn && LongMap.draw(spec)) return;
+  const plain = document.getElementById("plain");
+  document.getElementById("gmap").hidden = true;
+  document.getElementById("pano").hidden = true;
+  document.getElementById("photo").hidden = true;
+  plain.hidden = false;
+  const a = spec.pickup;
+  const b = spec.destination || spec.pickup;
+  plain.innerHTML = "";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 328 300");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  line.setAttribute("x1", "70");
+  line.setAttribute("y1", "210");
+  line.setAttribute("x2", "250");
+  line.setAttribute("y2", "80");
+  line.setAttribute("stroke", "#12251f");
+  line.setAttribute("stroke-width", "2");
+  if (spec.destination) svg.appendChild(line);
+  [["70", "210", "#fff", "#12251f", spec.pickupName], ["250", "80", "#1f6f62", "#fff", spec.destinationName]].forEach(function (pin) {
+    if (!pin[4] && pin[0] === "250" && !spec.destination) return;
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("cx", pin[0]);
+    dot.setAttribute("cy", pin[1]);
+    dot.setAttribute("r", pin[0] === "70" ? "7" : "8");
+    dot.setAttribute("fill", pin[2]);
+    dot.setAttribute("stroke", pin[3]);
+    dot.setAttribute("stroke-width", "3");
+    svg.appendChild(dot);
+    if (pin[4]) {
+      const label = document.createElement("span");
+      label.className = "pin-label plain-label";
+      label.style.left = (Number(pin[0]) + 8) + "px";
+      label.style.top = (Number(pin[1]) - 28) + "px";
+      label.textContent = pin[4];
+      plain.appendChild(label);
+    }
   });
+  plain.appendChild(svg);
+  if (!a) plain.hidden = false;
 }
 
-function titleFor(item) {
-  if (item.status === "booking") return "Grok is choosing your drive";
-  if (item.status === "boarded" || item.status === "dispatching") return "Grok is finding your driver";
-  if (item.status === "holding") return "Waiting for a driver";
-  if (item.status === "completed") return "You have arrived";
-  if (item.pickupTime) return `Pickup at ${item.pickupTime}`;
-  return "Your ride";
-}
-
-function paintRide() {
-  const item = ride;
-  if (!item) return;
-  setText("ride-title", titleFor(item));
-  const driverLine = item.driverName
-    ? `${item.driverName} is your driver. You asked for ${Desk.clean(item.talk).toLowerCase()}.`
-    : "";
-  setText("ride-sub", item.status === "holding" ? "The drive is booked. The next free driver takes it." : driverLine);
-  const seconds = liveSeconds();
-  const slow = (item.error || "") === "Grok is taking longer than usual.";
-  const late = item.timedOut || (item.error || "") === "Grok has not answered.";
-  show("wait-line", waiting(item));
-  show("wait-track", waiting(item));
-  if (waiting(item)) {
-    setText("wait-line", seconds > 90 ? Desk.age(seconds) : `${seconds} seconds so far`);
-    const bar = document.getElementById("wait-bar");
-    bar.classList.toggle("slow", !late && (slow || seconds >= 45));
-    bar.classList.toggle("late", late);
-    if (!slow && !late && seconds < 45) bar.style.width = `${Math.min(100, (seconds / 45) * 100)}%`;
+async function showStreet(place) {
+  document.getElementById("plain").hidden = true;
+  document.getElementById("photo").hidden = true;
+  if (mapsOn) {
+    const ok = await LongMap.showPlace(place);
+    if (ok) return;
   }
-  const card = document.getElementById("ride-card");
-  const choice = item.routeChoice;
-  const signature = `${item.id}|${choice}|${item.destinationId}|${waiting(item)}`;
-  if (card.dataset.signature !== signature) {
-    card.dataset.signature = signature;
-    card.replaceChildren();
-    const geo = lines[item.destinationId] || {};
-    if (choice) {
-      const row = document.createElement("div");
-      row.className = "drive-row";
-      const pill = document.createElement("span");
-      pill.className = choice === "scenic" ? "pill long" : "pill direct";
-      pill.textContent = choice === "scenic" ? "The long way" : "Direct";
-      const price = document.createElement("span");
-      price.className = "t17";
-      const mins = choice === "scenic" ? item.scenicMinutes : item.directMinutes;
-      const fare = choice === "scenic" ? item.scenicPrice : item.directPrice;
-      price.textContent = `${mins} min for ${Desk.money(item.price || fare)}`;
-      row.append(pill, price);
-      card.append(row, Desk.strip(choice === "scenic" ? geo.stops || [] : ["Ross", item.destination], choice === "scenic" ? "scenic" : ""));
-    } else {
-      const note = document.createElement("p");
-      note.className = "t13 muted";
-      note.textContent = "Both drives are on the map.";
-      card.append(note, Desk.strip(geo.stops || [], "scenic"), Desk.strip(["Ross", item.destination], ""));
-    }
-  }
-  const ask = `To ${item.destination}, with ${item.spareMinutes} spare minutes. You feel ${Desk.clean(item.mood).toLowerCase()} and asked for ${Desk.clean(item.talk).toLowerCase()}.`;
-  const note = item.note ? ` ${item.note}` : "";
-  setText("asked", waiting(item) || item.status === "holding" ? ask + note : "");
-  const sentence = item.riderLine || "";
-  show("rider-words", Boolean(sentence) && !waiting(item));
-  setText("rider-line", sentence);
-  const pass = document.getElementById("pass");
-  const photos = document.getElementById("photos");
-  const scenic = choice === "scenic";
-  const stops = (lines[item.destinationId] || {}).stops || [];
-  if (scenic && !waiting(item)) {
-    pass.hidden = false;
-    if (photos.dataset.signature !== stops.join("|")) {
-      photos.dataset.signature = stops.join("|");
-      photos.replaceChildren();
-      PHOTOS.forEach(([name, src, href]) => {
-        if (!stops.includes(name)) return;
-        const link = document.createElement("a");
-        link.href = href;
-        link.target = "_blank";
-        link.rel = "noopener";
-        const img = document.createElement("img");
-        img.src = src;
-        img.alt = name;
-        const caption = document.createElement("span");
-        caption.textContent = name;
-        link.append(img, caption);
-        photos.appendChild(link);
-      });
-      if (!photos.childElementCount) pass.hidden = true;
-    }
-  } else {
-    pass.hidden = true;
-  }
-  const riderError = item.error && item.error !== sentence ? item.error : "";
-  setText("ride-error", waiting(item) && (slow || late) ? item.error : riderError);
-  const retry = document.getElementById("retry");
-  const can = Boolean(item.canRetry && (item.status === "booking" || item.status === "boarded" || item.status === "dispatching"));
-  retry.hidden = !can;
-  document.getElementById("again").hidden = item.status !== "completed";
-  paintSteps(item);
-  paintMap(item);
-}
-
-function paintMap(item) {
-  const geo = lines[item.destinationId];
-  if (!geo) return;
-  if (!map) map = Desk.mountMap(document.getElementById("map"));
-  const choice = item.routeChoice || "";
-  const signature = `${item.destinationId}|${choice}`;
-  if (mapChoice === signature) {
-    map.invalidateSize();
+  const img = document.getElementById("photo");
+  if (place && place.photo) {
+    document.getElementById("gmap").hidden = true;
+    document.getElementById("pano").hidden = true;
+    img.hidden = false;
+    img.src = place.photo;
+    img.alt = place.name || "";
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    img.classList.toggle("drift", !reduced);
     return;
   }
-  const animate = mapChoice !== "" && choice && choice !== mapChoice.split("|")[1];
-  mapChoice = signature;
-  Desk.updateMap(map, {
-    scenic: geo.line,
-    direct: geo.direct,
-    choice: choice || null,
-    dropName: item.destination,
-    animate: Boolean(choice) && (animate || mapChoice.endsWith(`|${choice}`)),
+  draw({
+    pickup: place ? { lat: place.lat, lng: place.lng } : pickup,
+    pickupName: place ? place.name : "",
+    zoom: 16,
+    chip: "",
+    place: place ? place.name : "",
   });
 }
 
-async function loadRide(id) {
-  const response = await fetch(`/api/rides/${id}`);
-  if (!response.ok) return;
-  const next = await response.json();
-  if (!ride || ride.status !== next.status) tickBase = next.seconds;
-  else tickBase = next.seconds;
-  tickAt = Date.now();
-  ride = next;
-  document.getElementById("form").hidden = true;
-  document.getElementById("ride").hidden = false;
-  remember(next.id);
-  paintRide();
-}
-
-async function book(event) {
-  event.preventDefault();
-  const button = document.getElementById("book");
-  const error = document.getElementById("form-error");
-  error.textContent = "";
-  button.disabled = true;
-  button.classList.add("is-loading");
-  try {
-    const response = await fetch("/api/rides", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mood: selected("mood"),
-        destinationId: selected("destination"),
-        talk: selected("talk"),
-        note: document.getElementById("note").value,
-        spareMinutes: Number(selected("spare")),
-      }),
+function mapOf(mode) {
+  const direct = quoteBody && quoteBody.path;
+  const routes = [];
+  if (mode === "where") {
+    draw({
+      pickup: pickup,
+      pickupName: script.youAreHere,
+      halo: true,
+      zoom: 16,
     });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || "The booking did not go through.");
-    ride = body;
-    tickBase = body.seconds || 0;
-    tickAt = Date.now();
-    document.getElementById("form").hidden = true;
-    document.getElementById("ride").hidden = false;
-    remember(body.id);
-    paintRide();
-  } catch (err) {
-    error.textContent = err.message || "The booking did not go through.";
-  } finally {
-    button.disabled = false;
-    button.classList.remove("is-loading");
+    return;
   }
+  if (mode === "quote" || mode === "direct") {
+    routes.push({ style: "direct", path: (quoteBody && quoteBody.path) || (ride && ride.directPath) || [], selected: false });
+  }
+  if (mode === "choose" || mode === "chosen") {
+    const options = (ride && ride.options) || [];
+    const ordered = options.filter(function (item) { return item.name !== selected; }).concat(options.filter(function (item) { return item.name === selected; }));
+    ordered.forEach(function (item) {
+      const scenic = item.via && item.via.length;
+      routes.push({
+        style: scenic ? "scenic" : "direct",
+        path: item.path || [],
+        selected: item.name === selected,
+      });
+    });
+  }
+  const driver = mode === "chosen" && ride && ride.driver && ride.driver.lat != null
+    ? { lat: ride.driver.lat, lng: ride.driver.lng }
+    : null;
+  draw({
+    pickup: (ride && ride.pickupPoint) || (quoteBody && quoteBody.pickup) || pickup,
+    destination: (ride && ride.destinationPoint) || (quoteBody && quoteBody.destination) || destination,
+    pickupName: (ride && ride.pickupName) || (pickup && pickup.name) || "Ross",
+    destinationName: (ride && ride.destination) || (destination && destination.name) || "",
+    routes: routes,
+    driver: driver,
+    driverName: driver ? ride.driver.name : "",
+    chip: mode === "choose" ? ((ride.options || []).length + " routes") : "",
+  });
+  if (!direct && mode === "quote") return;
 }
 
-async function retry() {
-  if (!ride) return;
-  const button = document.getElementById("retry");
-  button.disabled = true;
-  button.classList.add("is-loading");
-  try {
-    const intake = ride.status === "booking";
-    const base = intake ? "" : crewBase;
-    const url = intake ? `/api/rides/${ride.id}/retry` : `${base}/api/jobs/${ride.id}/retry`;
-    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || "Retry did not go through.");
-    if (intake) {
-      ride = body;
-      tickAt = Date.now();
-      tickBase = body.seconds || 0;
-      paintRide();
+function render() {
+  replies.replaceChildren();
+  say.placeholder = phase === "where" ? script.placeholderWhere : phase === "choose" ? script.placeholderRoute : script.placeholderSay;
+  paintSentence();
+  if (phase === "where") {
+    mapOf("where");
+    if (results.length) {
+      const card = document.createElement("div");
+      card.className = "search-card";
+      results.forEach(function (place) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "search-row";
+        row.innerHTML = "<b></b><span></span>";
+        row.querySelector("b").textContent = place.name;
+        row.querySelector("span").textContent = place.detail || "";
+        row.addEventListener("click", function () { chooseDestination(place); });
+        card.appendChild(row);
+      });
+      replies.appendChild(card);
+    } else {
+      const six = (config.popular || []).slice(0, 6);
+      chips(six.map(function (place) { return place.name; }), function (label) {
+        const place = six.find(function (item) { return item.name === label; });
+        if (place) chooseDestination(place);
+      });
     }
-  } catch (err) {
-    document.getElementById("ride-error").textContent = err.message || "Retry did not go through.";
-  } finally {
-    button.disabled = false;
-    button.classList.remove("is-loading");
+  } else if (phase === "time") {
+    mapOf("quote");
+    chips(script.timeChips, function (label) { answerTime(label, false); });
+  } else if (phase === "mood") {
+    mapOf("quote");
+    chips(script.moodChips, function (label) { answerMood(label, false); });
+  } else if (phase === "talk") {
+    mapOf("quote");
+    chips(script.talkChips, function (label) { answerTalk(label, false); });
+  } else if (phase === "looking" || phase === "finding") {
+    mapOf(phase === "finding" ? "choose" : "quote");
+    notes((ride && ride.notes) || []);
+    if (ride && ride.canRetry && (ride.timedOut || (ride.seconds || 0) >= 120)) {
+      chips([script.tryAgain], function () { retryRide(); });
+    }
+  } else if (phase === "ask") {
+    mapOf("quote");
+    chips((ride && ride.replies) || [], function (label) { sendReply(label); });
+  } else if (phase === "intro") {
+    /* chips set by the introduction */
+  } else if (phase === "choose") {
+    mapOf("choose");
+    chooser();
+  } else if (phase === "assigned" || phase === "accepted" || phase === "started" || phase === "done" || phase === "holding") {
+    mapOf("chosen");
+    if (phase !== "holding" && phase !== "done") driverCard();
+    if (phase === "done") chips([script.newRide], function () { fresh(); });
+  }
+  remember();
+}
+
+function chooser() {
+  const card = document.createElement("div");
+  card.className = "route-card";
+  (ride.options || []).forEach(function (item) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "route-row" + (item.name === selected ? " on" : "");
+    const scenic = item.via && item.via.length;
+    row.innerHTML = '<i class="' + (scenic ? "sample dots" : "sample dash") + '"></i><span class="route-copy"><span class="route-name"><b></b><small></small></span></span><b class="price"></b>';
+    row.querySelector("b").textContent = item.name;
+    row.querySelector("small").textContent = (item.minutes || "") + " min";
+    row.querySelector(".price").textContent = "$" + item.price;
+    if (item.name === ride.recommend) {
+      const pill = document.createElement("span");
+      pill.className = "suggest";
+      pill.textContent = "Grok suggests";
+      row.querySelector(".route-copy").appendChild(pill);
+    }
+    row.addEventListener("click", function () {
+      selected = item.name;
+      render();
+    });
+    card.appendChild(row);
+  });
+  replies.appendChild(card);
+  if (selected) {
+    chips(["Book " + selected, script.showAgain], function (label) {
+      if (label === script.showAgain) replay(selected);
+      else book(selected);
+    });
   }
 }
 
-function again() {
+function driverCard() {
+  const driver = ride.driver || { name: ride.driverName || "", minutesAway: "", waitingAt: "" };
+  const card = document.createElement("div");
+  card.className = "driver-card";
+  card.innerHTML = '<span class="avatar"></span><span><b></b><span class="t13 muted"></span></span><span class="when"><b></b><span>pickup</span></span>';
+  card.querySelector(".avatar").textContent = (driver.name || "?").slice(0, 1);
+  card.querySelector("b").textContent = driver.name || "";
+  card.querySelector(".t13").textContent = (driver.minutesAway == null ? "" : driver.minutesAway + " minutes away, at " + (driver.waitingAt || ""));
+  card.querySelector(".when b").textContent = ride.pickupTime || "";
+  replies.appendChild(card);
+  const meta = document.createElement("p");
+  meta.className = "t13 muted ride-meta";
+  const chosen = optionNamed(ride.chosen) || {};
+  meta.textContent = (ride.chosen || "") + ", " + (chosen.minutes || ride.scenicMinutes || "") + " minutes, $" + (ride.price || "");
+  replies.appendChild(meta);
+  const steps = document.createElement("ol");
+  steps.className = "steps";
+  ["Asked", "Route chosen", "Driver assigned", "On the way", "Arrived"].forEach(function (label, index) {
+    const item = document.createElement("li");
+    item.textContent = label;
+    const now = { assigned: 2, accepted: 3, started: 3, done: 4 }[phase];
+    if (index <= now) item.className = index === now ? "now" : "done";
+    steps.appendChild(item);
+  });
+  replies.appendChild(steps);
+}
+
+function setSentence(text, nextFact) {
+  if (current && current !== text) pushEarlier(current, "");
+  current = text;
+  fact = nextFact || "";
+  shownAt = Date.now();
+}
+
+async function chooseDestination(place) {
+  destination = { lat: place.lat, lng: place.lng, name: place.name };
+  quoteBody = await api("/api/quote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pickup: { lat: pickup.lat, lng: pickup.lng }, destination: { lat: place.lat, lng: place.lng } }),
+  });
+  const spoken = placeName(pickup);
+  pickup = quoteBody.pickup;
+  pickup.name = spoken;
+  destination = quoteBody.destination;
+  destination.name = place.name;
+  pushEarlier(current, place.name);
+  current = fill(script.time, { minutes: quoteBody.minutes });
+  fact = "";
+  phase = "time";
+  results = [];
+  say.value = "";
+  render();
+}
+
+function answerTime(label, typed) {
+  quoteBody.spareLabel = label;
+  quoteBody.saidTime = typed ? label : "";
+  quoteBody.spareMinutes = typed ? null : (label === "None" ? 0 : parseInt(label, 10));
+  pushEarlier(current, label);
+  current = script.mood;
+  phase = "mood";
+  say.value = "";
+  render();
+}
+
+function answerMood(label, typed) {
+  quoteBody.mood = typed ? "" : label;
+  quoteBody.saidMood = typed ? label : "";
+  pushEarlier(current, label);
+  current = script.talk;
+  phase = "talk";
+  say.value = "";
+  render();
+}
+
+function answerTalk(label, typed) {
+  quoteBody.talk = typed ? "" : label;
+  quoteBody.saidTalk = typed ? label : "";
+  pushEarlier(current, label);
+  current = script.looking;
+  fact = "";
+  phase = "looking";
+  say.value = "";
+  bookRide();
+}
+
+async function bookRide() {
+  const said = {};
+  if (quoteBody.saidTime) said.time = quoteBody.saidTime;
+  if (quoteBody.saidMood) said.mood = quoteBody.saidMood;
+  if (quoteBody.saidTalk) said.talk = quoteBody.saidTalk;
+  const answers = { note: "", spareMinutes: quoteBody.spareMinutes == null ? 0 : quoteBody.spareMinutes };
+  if (quoteBody.mood) answers.mood = quoteBody.mood;
+  if (quoteBody.talk) answers.talk = quoteBody.talk;
+  const body = await api("/api/rides", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      pickup: { lat: pickup.lat, lng: pickup.lng },
+      destination: { lat: destination.lat, lng: destination.lng },
+      answers: answers,
+      said: said,
+      riderKey: riderKey(),
+    }),
+  });
+  ride = body;
+  rideId = body.id;
+  address();
+  render();
+  poll();
+}
+
+async function sendReply(text) {
+  pushEarlier(current, text);
+  current = script.looking;
+  fact = "";
+  phase = "looking";
+  startedIntro = false;
+  say.value = "";
+  await api("/api/rides/" + rideId + "/reply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: text }),
+  });
+  render();
+}
+
+async function retryRide() {
+  await api("/api/rides/" + rideId + "/retry", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+}
+
+async function book(name) {
+  introToken += 1;
+  await api("/api/rides/" + rideId + "/choose", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: name }),
+  });
+  pushEarlier(current, name);
+  current = script.booked;
+  fact = "";
+  phase = "finding";
+  render();
+}
+
+async function fresh() {
+  rideId = "";
   ride = null;
-  mapChoice = "";
-  document.getElementById("ride").hidden = true;
-  document.getElementById("form").hidden = false;
-  document.getElementById("form-error").textContent = "";
-  remember("");
+  destination = null;
+  quoteBody = null;
+  phase = "where";
+  earlier = [];
+  fact = "";
+  results = [];
+  startedIntro = false;
+  lost = false;
+  await locate();
+  current = lost ? script.lost : fill(script.where, { place: placeName(pickup) });
+  address();
+  render();
+}
+
+function placeName(point) {
+  const name = (point && point.name) || "";
+  return name.replace(/^near /, "") || "Ross School of Business";
+}
+
+function hold(ms) {
+  return new Promise(function (resolve) {
+    const timer = setTimeout(resolve, ms);
+    skipIntro = function () { clearTimeout(timer); resolve(); };
+  });
+}
+
+function introChips(option) {
+  replies.replaceChildren();
+  chips([script.take, script.next, script.showMap], function (label) {
+    if (label === script.take) book(option.name);
+    else if (label === script.showMap) { introToken += 1; phase = "choose"; selected = ride.recommend || option.name; render(); }
+    else if (skipIntro) skipIntro();
+  });
+}
+
+async function playIntro(onlyName) {
+  const token = ++introToken;
+  startedIntro = true;
+  phase = "intro";
+  if (!onlyName && ride.remembered) {
+    setSentence(ride.remembered, "");
+    render();
+    introChips(scenicOptions()[0] || directOption() || { name: "" });
+    await hold(3000);
+    if (token !== introToken) return;
+  }
+  const list = onlyName ? [optionNamed(onlyName)].filter(Boolean) : scenicOptions();
+  for (let index = 0; index < list.length; index += 1) {
+    const option = list[index];
+    const places = (option.via || []).slice(0, 2).map(spot).filter(Boolean);
+    const extra = option.extraMinutes || 0;
+    setSentence(option.pitch || option.name, fill(script.fact, { minutes: option.minutes, extra: extra, price: option.price }));
+    const count = scenicOptions().length + (directOption() ? 1 : 0);
+    for (let placeIndex = 0; placeIndex < Math.max(places.length, 1); placeIndex += 1) {
+      if (token !== introToken) return;
+      viewChips("Route " + (index + 1) + " of " + count, places[placeIndex] ? places[placeIndex].name : "");
+      render();
+      introChips(option);
+      if (places[placeIndex]) await showStreet(places[placeIndex]);
+      await hold(6000);
+    }
+  }
+  if (token !== introToken) return;
+  if (!onlyName) {
+    const straight = directOption();
+    const minutes = straight ? straight.minutes : (ride.directMinutes || "");
+    setSentence(fill(script.straight, { minutes: minutes }), "");
+    viewChips("", "");
+    render();
+    if (straight) introChips(straight);
+    mapOf("direct");
+    await hold(3000);
+  }
+  if (token !== introToken) return;
+  phase = "choose";
+  selected = selected || ride.recommend || (directOption() && directOption().name) || "";
+  LongMap.stopTurn();
+  render();
+}
+
+function replay(name) {
+  playIntro(name);
+}
+
+async function poll() {
+  if (!rideId) return;
+  try {
+    ride = await api("/api/rides/" + rideId);
+  } catch (error) {
+    return;
+  }
+  const status = ride.status;
+  if (status === "asking" && phase !== "ask") {
+    pushEarlier(current, "");
+    current = ride.question || "";
+    fact = "";
+    ride.replies = ride.replies || [];
+    phase = "ask";
+    render();
+  } else if (status === "choosing" && !startedIntro && phase !== "choose" && phase !== "intro") {
+    playIntro(false);
+  } else if ((status === "boarded" || status === "dispatching") && phase !== "finding" && phase !== "intro" && phase !== "choose") {
+    phase = "finding";
+    if (current !== script.booked) setSentence(script.booked, "");
+    render();
+  } else if (status === "holding") {
+    phase = "holding";
+    current = ride.riderLine || script.booked;
+    fact = script.holdingFact;
+    render();
+  } else if (status === "assigned" && phase !== "assigned") {
+    phase = "assigned";
+    current = ride.riderLine || "";
+    fact = "";
+    render();
+  } else if (status === "accepted") {
+    phase = "accepted";
+    current = fill(script.accepted, { driver: ride.driverName });
+    render();
+  } else if (status === "started") {
+    phase = "started";
+    current = fill(script.started, { route: ride.chosen });
+    render();
+  } else if (status === "completed" && phase !== "done") {
+    phase = "done";
+    current = fill(script.arrived, { price: ride.price });
+    render();
+  } else if (phase === "looking" || phase === "finding") {
+    const limit = status === "planning" || status === "asking" ? 60 : 45;
+    const late = status === "planning" || status === "asking" ? 120 : 90;
+    if ((ride.seconds || 0) >= late) {
+      current = script.silent;
+      fact = "";
+    } else if ((ride.seconds || 0) >= limit) {
+      fact = script.slow;
+    }
+    render();
+  }
+}
+
+function onType(event) {
+  const text = say.value.trim();
+  if (phase === "where") {
+    clearTimeout(window._search);
+    window._search = setTimeout(async function () {
+      if (!say.value.trim()) { results = []; render(); return; }
+      const body = await api("/api/places/search?q=" + encodeURIComponent(say.value.trim()));
+      results = body.places || [];
+      render();
+      say.value = text;
+    }, 300);
+    return;
+  }
+  if (phase === "choose" && text) {
+    const found = (ride.options || []).find(function (item) { return item.name.toLowerCase() === text.toLowerCase(); });
+    if (found && found.name !== selected) { selected = found.name; render(); say.value = text; }
+  }
+}
+
+function onSend(event) {
+  event.preventDefault();
+  const text = say.value.trim();
+  if (!text) return;
+  if (phase === "where") {
+    const place = results[0];
+    if (place) chooseDestination(place);
+    return;
+  }
+  if (phase === "time") answerTime(text, true);
+  else if (phase === "mood") answerMood(text, true);
+  else if (phase === "talk") answerTalk(text, true);
+  else if (phase === "ask") sendReply(text);
+  else if (phase === "choose") {
+    const found = (ride.options || []).find(function (item) { return item.name.toLowerCase() === text.toLowerCase(); });
+    if (found) { selected = found.name; say.value = ""; render(); }
+  }
+}
+
+async function locate() {
+  if (demoAt === "ross" || demoAt === "union") {
+    const demo = (config.demoPickups || []).find(function (item) { return item.id === demoAt; });
+    pickup = demo || { lat: 42.27274, lng: -83.73754, name: "Ross" };
+    pickup.name = demoAt === "ross" ? "Ross School of Business" : "the Michigan Union";
+    pickupPlaced = true;
+    return;
+  }
+  const point = await new Promise(function (resolve) {
+    if (!navigator.geolocation) { resolve(null); return; }
+    navigator.geolocation.getCurrentPosition(
+      function (pos) { resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }); },
+      function () { resolve(null); },
+      { timeout: 4000 }
+    );
+  });
+  const box = config.box || {};
+  const inside = point && point.lat >= box.south && point.lat <= box.north && point.lng >= box.west && point.lng <= box.east;
+  if (!inside) {
+    lost = true;
+    const ross = (config.demoPickups || []).find(function (item) { return item.id === "ross"; }) || { lat: 42.27274, lng: -83.73754 };
+    pickup = { lat: ross.lat, lng: ross.lng, name: "Ross School of Business" };
+    return;
+  }
+  const near = await api("/api/places/near?lat=" + point.lat + "&lng=" + point.lng);
+  pickup = { lat: point.lat, lng: point.lng, name: (near.name || "").replace(/^near /, "") || "a pinned place" };
+  pickupPlaced = true;
 }
 
 async function boot() {
-  setInterval(() => { document.getElementById("clock").textContent = Desk.clockNow(); }, 1000);
-  document.getElementById("clock").textContent = Desk.clockNow();
-  document.getElementById("form").addEventListener("submit", book);
-  document.getElementById("retry").addEventListener("click", retry);
-  document.getElementById("again").addEventListener("click", again);
-  setInterval(() => { if (ride && waiting(ride)) paintRide(); }, 1000);
-  const health = await fetch("/api/health").then((response) => response.json());
-  crewBase = health.crew || "";
-  const listed = await fetch("/api/catalog").then((response) => response.json());
-  catalog = listed.routes || [];
-  lines = await fetch("/route.json").then((response) => response.json());
-  catalog.forEach((item) => { if (lines[item.id]) lines[item.id].stops = item.stops; });
-  fill(document.getElementById("destinations"), catalog.map((item) => item.label), "chips", "Duderstadt");
-  document.querySelectorAll("#destinations button").forEach((button) => {
-    const item = catalog.find((routeItem) => routeItem.label === button.dataset.value);
-    if (item) button.dataset.value = item.id;
-    button.textContent = item ? item.label : button.dataset.value;
+  if (params.get("frame")) document.getElementById("shell").classList.add("frame");
+  clock();
+  setInterval(clock, 10000);
+  script = await api("/bot/script.json");
+  config = await api("/api/config");
+  if (!config.googleMapsKey) mapsOn = false;
+  else mapsOn = await LongMap.load(config.googleMapsKey);
+  LongMap.listen(function (lat, lng) {
+    if (phase !== "where") return;
+    if (lost && !pickupPlaced) {
+      pickup = { lat: lat, lng: lng, name: "Ross School of Business" };
+      pickupPlaced = true;
+      api("/api/places/near?lat=" + lat + "&lng=" + lng).then(function (body) {
+        pickup.name = (body.name || "").replace(/^near /, "") || pickup.name;
+        current = lost ? script.lost : fill(script.where, { place: placeName(pickup) });
+        render();
+      });
+      return;
+    }
+    chooseDestination({ lat: lat, lng: lng, name: "a pinned place" });
   });
-  const dud = document.querySelector('#destinations button[data-value="duderstadt"]');
-  if (dud) dud.setAttribute("aria-pressed", "true");
-  fill(document.getElementById("spare"), SPARE, "seg", "15");
-  fill(document.getElementById("mood"), MOODS, "chips", "Calm");
-  fill(document.getElementById("talk"), TALKS, "seg", "Silence");
-  drawQuote();
-  const id = params.get("ride");
-    if (id) {
-    await loadRide(id);
+  if (rideId) {
+    ride = await api("/api/rides/" + rideId);
+    pickup = ride.pickupPoint;
+    destination = ride.destinationPoint;
+    quoteBody = { path: ride.directPath, minutes: ride.directMinutes, pickup: ride.pickupPoint, destination: ride.destinationPoint };
+    const had = restore(rideId);
+    if (!had) phaseFromRide();
+    render();
+    if (ride.status === "choosing" && phase === "intro") playIntro(false);
+    poll();
   } else {
-    const all = await fetch("/api/rides").then((response) => response.json());
-    const open = (all.rides || []).filter((item) => item.status !== "completed");
-    if (open.length) await loadRide(open[0].id);
+    await locate();
+    current = lost ? script.lost : fill(script.where, { place: placeName(pickup) });
+    render();
   }
-  setInterval(async () => {
-    if (ride && document.getElementById("ride").hidden === false) await loadRide(ride.id);
-  }, 2000);
+  setInterval(poll, 1000);
 }
 
+function phaseFromRide() {
+  const status = ride.status;
+  earlier = [];
+  if (ride.destination) earlier.push({ text: fill(script.where, { place: ride.pickupName || "Ross" }), answer: ride.destination });
+  if (status === "planning") { phase = "looking"; current = script.looking; }
+  else if (status === "asking") { phase = "ask"; current = ride.question || ""; }
+  else if (status === "choosing") { phase = "choose"; startedIntro = true; selected = ride.recommend || ""; current = ride.riderLine || ""; fact = checkedLine(ride.checked); }
+  else if (status === "boarded" || status === "dispatching") { phase = "finding"; current = script.booked; }
+  else if (status === "holding") { phase = "holding"; current = ride.riderLine || ""; fact = script.holdingFact; }
+  else if (status === "assigned") { phase = "assigned"; current = ride.riderLine || ""; }
+  else if (status === "accepted") { phase = "accepted"; current = fill(script.accepted, { driver: ride.driverName }); }
+  else if (status === "started") { phase = "started"; current = fill(script.started, { route: ride.chosen }); }
+  else if (status === "completed") { phase = "done"; current = fill(script.arrived, { price: ride.price }); }
+}
+
+document.getElementById("answer").addEventListener("submit", onSend);
+document.getElementById("say").addEventListener("keydown", function (event) {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  onSend(event);
+});
+say.addEventListener("input", onType);
 boot();
