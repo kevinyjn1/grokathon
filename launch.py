@@ -3,6 +3,7 @@
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -57,8 +58,20 @@ def archive_ledger():
         print("no ledger to archive")
 
 
-def write_public(url):
-    path = ROOT / ".env"
+def app_env():
+    """The apps read the public address from .env. Do not pin it in the child."""
+    copied = os.environ.copy()
+    copied.pop("LEDGER_PATH", None)
+    copied.pop("PUBLIC_HOST", None)
+    copied.pop("PUBLIC_BASE_URL", None)
+    copied["CUSTOMER_PORT"] = "8642"
+    copied["CREW_PORT"] = "8643"
+    copied["CREW_PUBLIC_PORT"] = "8644"
+    return copied
+
+
+def write_public(url, path=None):
+    path = Path(path) if path else ROOT / ".env"
     lines = path.read_text().splitlines() if path.exists() else []
     found = False
     out = []
@@ -72,7 +85,30 @@ def write_public(url):
             out.append(line)
     if not found:
         out.append(f"PUBLIC_BASE_URL={url}")
-    path.write_text("\n".join(out) + "\n")
+    tmp = path.with_name(f".{path.name}.{time.time_ns()}.tmp")
+    tmp.write_text("\n".join(out) + "\n")
+    os.replace(tmp, path)
+
+
+def stop_recorded_tunnel(path=None):
+    """Stop the cloudflared this launcher recorded. Leave every other process alone."""
+    path = Path(path) if path else PIDS
+    if not path.exists():
+        return
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        return
+    pid = data.get("tunnel")
+    if not pid:
+        return
+    result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], text=True, capture_output=True)
+    if "cloudflared" not in result.stdout:
+        return
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return
 
 
 def wait_ready(url, ok):
@@ -118,6 +154,7 @@ def wait_resolve(url):
 
 
 def open_tunnel():
+    stop_recorded_tunnel()
     tunnel = None
     for attempt in range(5):
         if tunnel and tunnel.poll() is None:
@@ -182,7 +219,32 @@ def probe(url):
         raise SystemExit("The public address is not limited to the Grok callbacks.")
 
 
+def replace_tunnel():
+    """Replace only the tunnel. Both apps keep running."""
+    LOGS.mkdir(exist_ok=True)
+    stop_recorded_tunnel()
+    tunnel, url = open_tunnel()
+    if not tunnel or not url:
+        print((LOGS / "tunnel.log").read_text(errors="replace")[-500:])
+        raise SystemExit("The tunnel did not start.")
+    write_public(url)
+    wait_resolve(url)
+    probe(url)
+    previous = {}
+    if PIDS.exists():
+        try:
+            previous = json.loads(PIDS.read_text())
+        except json.JSONDecodeError:
+            previous = {}
+    previous["tunnel"] = tunnel.pid
+    PIDS.write_text(json.dumps(previous))
+    print(f"Public {url}")
+
+
 def main():
+    if "--tunnel" in sys.argv:
+        replace_tunnel()
+        return
     require_free(8642)
     require_free(8643)
     require_free(8644)
@@ -196,11 +258,7 @@ def main():
     LOGS.mkdir(exist_ok=True)
     customer_log = open(LOGS / "customer.log", "w")
     crew_log = open(LOGS / "crew.log", "w")
-    env = os.environ.copy()
-    env.pop("LEDGER_PATH", None)
-    env.pop("PUBLIC_HOST", None)
-    env["CUSTOMER_PORT"] = "8642"
-    env["CREW_PORT"] = "8643"
+    env = app_env()
     started = []
     try:
         customer = subprocess.Popen(

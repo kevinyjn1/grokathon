@@ -2,13 +2,21 @@
 
 import threading
 import time
-import urllib.error
-
-from ledger import get_ride, issue_token, list_drivers, update_ride
+from ledger import (
+    begin_run,
+    get_ride,
+    issue_token,
+    list_drivers,
+    note_ack,
+    queue_dispatch,
+    tunnel_blocks,
+    update_ride,
+)
 from office import callback_url, check_fields, env, post_webhook
 from pricing import fare
 
 FAILED = "The call to Grok failed before a run started."
+SLOW_ACK = "Grok did not acknowledge within 8 seconds; a run may have started"
 
 
 def spawn(fn, ride_id):
@@ -26,6 +34,8 @@ def spawn(fn, ride_id):
 
 
 def fire_intake_for(ride_id, stops):
+    if tunnel_blocks():
+        return
     url = env("GROK_INTAKE_WEBHOOK_URL")
     token = env("GROK_INTAKE_BEARER")
     if not url or not token:
@@ -59,6 +69,9 @@ def fire_intake_for(ride_id, stops):
 
 
 def fire_dispatch(ride_id):
+    if tunnel_blocks():
+        queue_dispatch(ride_id)
+        return
     url = env("GROK_DISPATCH_WEBHOOK_URL")
     token = env("GROK_DISPATCH_BEARER")
     if not url or not token:
@@ -110,18 +123,28 @@ def _send(kind, url, token, payload, ride_id):
             problems.extend(check_fields("rosterItem", item))
     if problems:
         message = " ".join(problems)
-        update_ride(ride_id, error=message, crew_error=message)
+        update_ride(ride_id, error=message, crew_error=message, rider_message=message)
         print(f"{kind} webhook not sent for {ride_id}: {message}", flush=True)
         return
+    row_id = begin_run(ride_id, kind)
     try:
         status, run, seconds = post_webhook(url, token, payload)
-    except (urllib.error.URLError, TimeoutError):
+    except TimeoutError:
+        note_ack(row_id, None, None, "no answer")
+        update_ride(ride_id, crew_error=SLOW_ACK)
+        print(f"{kind} webhook not acknowledged for {ride_id}", flush=True)
+        return
+    except Exception:
+        note_ack(row_id, None, None, "not started")
         update_ride(ride_id, error=FAILED, crew_error=FAILED, rider_message=FAILED)
         print(f"{kind} webhook failed for {ride_id}", flush=True)
         return
     print(f"{kind} webhook {status} in {seconds:.1f}s run {run or '-'}", flush=True)
     column = "intake_run_id" if kind == "intake" else "dispatch_run_id"
     if status == 200:
+        note_ack(row_id, run, seconds, "no answer")
         update_ride(ride_id, **{column: run})
     else:
-        update_ride(ride_id, error="Grok did not start the run.")
+        note_ack(row_id, run, seconds, "not started")
+        message = "Grok did not start the run."
+        update_ride(ride_id, error=message, crew_error=message, rider_message=message)

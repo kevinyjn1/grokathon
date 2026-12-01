@@ -275,8 +275,10 @@ def main():
             "LEDGER_PATH": ledger.name,
             "CUSTOMER_PORT": str(customer_port),
             "CREW_PORT": str(crew_port),
-            "PUBLIC_BASE_URL": f"http://127.0.0.1:{crew_port}",
+            "PUBLIC_BASE_URL": f"http://127.0.0.1:{public_port}",
             "CREW_PUBLIC_PORT": str(public_port),
+            "SWEEP_SECONDS": "0.4",
+            "TUNNEL_PROBE_SECONDS": "30",
             "GROK_INTAKE_WEBHOOK_URL": f"http://127.0.0.1:{stub_port}/intake",
             "GROK_INTAKE_BEARER": "test-bearer",
             "GROK_DISPATCH_WEBHOOK_URL": f"http://127.0.0.1:{stub_port}/dispatch",
@@ -357,6 +359,15 @@ def run_cases(customer, crew, public_port):
         ("launcher stops", launcher_stops),
         ("contract", contract_shapes),
         ("desk fields", desk_fields),
+        ("routine text", routine_text),
+        ("refusal shape", refusal_shape),
+        ("retry only helps", retry_only_helps),
+        ("slow ack", slow_ack),
+        ("one release", one_release),
+        ("held ride", held_ride),
+        ("office offline", office_offline),
+        ("run record", run_record),
+        ("launch env", launch_env),
     ):
         try:
             fn(customer, crew)
@@ -676,7 +687,8 @@ def wait_marks(customer, crew):
         "dispatch_run_id": None,
     }
     view = present(fake_row(boarded), now)
-    assert view["canRetry"] is True, view
+    assert view["canRetry"] is False, view
+    assert view["crewCanRetry"] is True, view
     late_run = fake_row(
         {
             "status": "booking",
@@ -798,8 +810,12 @@ def unknown_driver(customer, crew):
 
 def past_pickup(customer, crew):
     ride_id = book(customer, note="PAST", spareMinutes=20)
-    wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["error"] and "past" in item["error"])
-    ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+    ride = wait_for(
+        f"{customer}/api/rides/{ride_id}",
+        lambda item: bool(item.get("crewError") and "past" in item["crewError"]),
+    )
+    assert ride["error"] == "The office is sorting out your ride.", ride["error"]
+    assert ride["canRetry"] is False
     assert ride["driverName"] is None
     assert ride["pickupTime"] is None
     print("pass past pickup")
@@ -884,6 +900,9 @@ def fresh_ledger(customer, crew):
 
 class Drip(BaseHTTPRequestHandler):
     def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length:
+            self.rfile.read(length)
         if self.path == "/bounce":
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1/secret")
@@ -978,6 +997,451 @@ def desk_fields(customer, crew):
     status, crew_health = call("GET", f"{crew}/api/health")
     assert status == 200 and crew_health.get("customer") == customer, crew_health
     print("pass desk fields")
+
+
+def seen_count(path, ride_id):
+    with LOCK:
+        return sum(1 for item_path, body in SEEN if item_path == path and body.get("rideId") == ride_id)
+
+
+def routine_text(customer, crew):
+    intake = (ROOT / "bot" / "intake.txt").read_text()
+    dispatch = (ROOT / "bot" / "dispatch.txt").read_text()
+    standing = (ROOT / "bot" / "standing.txt").read_text()
+    readme = (ROOT / "README.md").read_text()
+    assert not intake.startswith("Update your routine"), intake.splitlines()[0]
+    assert not dispatch.startswith("Create a webhook"), dispatch.splitlines()[0]
+    assert "Webhook panel" not in dispatch
+    assert '"urgent":<true or false>' in intake
+    assert '"routeChoice":"<scenic or direct>"' in intake
+    assert '"urgent":false' not in intake.replace(" ", "")
+    assert "scenic or direct" not in intake or '"<scenic or direct>"' in intake
+    assert 'set "answer" to "hold"' in dispatch
+    assert "minutesAway up to 240" in dispatch
+    assert "required for a hold too" in dispatch
+    assert "Do not rewrite it" not in dispatch
+    assert "If rideId or callbackUrl is missing, stop." in dispatch
+    assert "wait for a driver" in standing.lower()
+    assert "Replace the whole instruction of this routine with the text below." in readme
+    for line in (
+        "the Bot's name at the top of the chat",
+        "Details",
+        "the routine",
+        "Edit",
+        "click at the end of the text that appears in the message box",
+        "paste",
+        "send",
+    ):
+        assert line in readme, line
+    print("pass routine text")
+
+
+def refusal_shape(customer, crew):
+    ride_id, target = dispatch_callback(customer)
+    status, body = post(
+        target,
+        {"rideId": ride_id, "driverName": "Maya", "pickupInMinutes": 4, "reason": "Last night's shape."},
+    )
+    assert status == 400, (status, body)
+    text = json.dumps(body)
+    for word in ("answer", "assign", "hold"):
+        assert word in text, (word, body)
+    assert "expected" in body, body
+    for name in ("Maya", "Jonah", "Priya"):
+        call("POST", f"{crew}/api/drivers/{name}", {"shift": "off"})
+    try:
+        held_id, held_target = dispatch_callback(customer)
+        status, body = post(held_target, {"rideId": held_id, "answer": "hold", "reason": "Nobody is free."})
+        assert status == 200, (status, body)
+        ride = call("GET", f"{customer}/api/rides/{held_id}")[1]
+        assert ride["status"] == "holding", ride["status"]
+    finally:
+        for name in ("Maya", "Jonah", "Priya"):
+            call("POST", f"{crew}/api/drivers/{name}", {"shift": "free"})
+    print("pass refusal shape")
+
+
+def retry_only_helps(customer, crew):
+    ride_id, _target = dispatch_callback(customer)
+    late = wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["timedOut"] is True, seconds=4)
+    assert late["canRetry"] is False, late["canRetry"]
+    assert late.get("crewCanRetry") is True, late
+    status, body = call("POST", f"{customer}/api/rides/{ride_id}/retry", {})
+    assert status == 409, (status, body)
+    ride_id = book(customer, note="BAD_DRIVER", spareMinutes=20)
+    refused = wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item.get("crewError"))
+    assert refused["error"] == "The office is sorting out your ride.", refused["error"]
+    assert refused["canRetry"] is False, refused["canRetry"]
+    assert refused["crewCanRetry"] is True
+    ride_id = book(customer, note="SILENT", spareMinutes=20)
+    wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["canRetry"] is True, seconds=4)
+    results = burst([lambda: call("POST", f"{customer}/api/rides/{ride_id}/retry", {}) for _ in range(2)])
+    codes = sorted(item[0] for item in results)
+    assert 200 in codes, results
+    saved = next(item[1] for item in results if item[1].get("canRetry") is False)
+    assert saved["status"] == "booking"
+    print("pass retry only helps")
+
+
+def slow_ack(customer, crew):
+    from calls import fire_intake_for
+    from ledger import create_ride, get_ride, present
+
+    class Hold(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            if length:
+                self.rfile.read(length)
+            time.sleep(12)
+            raw = b'{"runUuid":"late-ack"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, fmt, *args):
+            return
+
+    port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Hold)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    saved = {key: os.environ.get(key) for key in ("GROK_INTAKE_WEBHOOK_URL", "GROK_INTAKE_BEARER", "PUBLIC_BASE_URL", "WAIT_LIMIT_SECONDS")}
+    os.environ["GROK_INTAKE_WEBHOOK_URL"] = f"http://127.0.0.1:{port}/intake"
+    os.environ["GROK_INTAKE_BEARER"] = "test-bearer"
+    os.environ["PUBLIC_BASE_URL"] = f"http://127.0.0.1:{GATE}"
+    try:
+        ride = create_ride(
+            {
+                "mood": "Calm",
+                "destination_id": "union",
+                "destination": "Union",
+                "talk": "Silence",
+                "note": "SLOW",
+                "unsafe": False,
+                "spare_minutes": 20,
+                "direct_minutes": 2,
+                "scenic_minutes": 8,
+                "scenic_extra": 6,
+                "direct_price": 7,
+                "scenic_price": 11,
+            }
+        )
+        fire_intake_for(ride["id"], ["Union"])
+        stored = get_ride(ride["id"])
+        assert stored["error"] != "The call to Grok failed before a run started.", stored["error"]
+        assert stored["crew_error"] == "Grok did not acknowledge within 8 seconds; a run may have started", stored["crew_error"]
+        os.environ["WAIT_LIMIT_SECONDS"] = "45"
+        view = present(get_ride(ride["id"]))
+        assert view["canRetry"] is False, view["canRetry"]
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        server.shutdown()
+    print("pass slow ack")
+
+
+def one_release(customer, crew):
+    from ledger import connect
+
+    for name in ("Maya", "Jonah", "Priya"):
+        call("POST", f"{crew}/api/drivers/{name}", {"shift": "off"})
+    held_id, target = dispatch_callback(customer)
+    status, body = post(
+        target,
+        {"rideId": held_id, "answer": "hold", "driverName": None, "pickupInMinutes": None, "reason": "Nobody is free."},
+    )
+    assert status == 200, (status, body)
+    with connect() as conn:
+        conn.execute("UPDATE drivers SET shift = 'free', busy_until = NULL WHERE name = 'Maya'")
+    before = seen_count("/dispatch", held_id)
+    burst([lambda: call("POST", f"{crew}/api/drivers/Maya", {"shift": "free"}) for _ in range(3)])
+    time.sleep(0.4)
+    assert seen_count("/dispatch", held_id) == before, seen_count("/dispatch", held_id) - before
+    with connect() as conn:
+        conn.execute("UPDATE rides SET status = 'completed', completed_at = ? WHERE id = ?", (time.time(), held_id))
+    for _ in range(3):
+        for name in ("Jonah", "Priya"):
+            call("POST", f"{crew}/api/drivers/{name}", {"shift": "off"})
+        maya = book(customer, talk="Silence", spareMinutes=20)
+        wait_for(f"{customer}/api/rides/{maya}", lambda item: item["status"] == "assigned")
+        call("PATCH", f"{crew}/api/jobs/{maya}", {"action": "accept"})
+        call("PATCH", f"{crew}/api/jobs/{maya}", {"action": "start"})
+        held_id, target = dispatch_callback(customer)
+        status, _ = post(
+            target,
+            {"rideId": held_id, "answer": "hold", "driverName": None, "pickupInMinutes": None, "reason": "Nobody is free."},
+        )
+        assert status == 200, status
+        before = seen_count("/dispatch", held_id)
+        burst(
+            [
+                lambda: call("PATCH", f"{crew}/api/jobs/{maya}", {"action": "complete"}),
+                lambda: call("POST", f"{crew}/api/drivers/Jonah", {"shift": "free"}),
+            ]
+        )
+        deadline = time.time() + 2
+        while time.time() < deadline and seen_count("/dispatch", held_id) < before + 1:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        assert seen_count("/dispatch", held_id) == before + 1, seen_count("/dispatch", held_id) - before
+        call("POST", f"{crew}/api/drivers/Priya", {"shift": "free"})
+        ride = call("GET", f"{customer}/api/rides/{held_id}")[1]
+        if ride["status"] in {"assigned", "accepted", "started"}:
+            finish(crew, held_id)
+        elif ride["status"] == "holding":
+            with connect() as conn:
+                conn.execute("UPDATE rides SET status = 'completed' WHERE id = ?", (held_id,))
+    for name in ("Maya", "Jonah", "Priya"):
+        call("POST", f"{crew}/api/drivers/{name}", {"shift": "free"})
+    print("pass one release")
+
+
+def held_ride(customer, crew):
+    from ledger import connect
+
+    ride_id, target = dispatch_callback(customer)
+    status, body = post(
+        target,
+        {"rideId": ride_id, "answer": "hold", "driverName": None, "pickupInMinutes": None, "reason": "Nobody is free."},
+    )
+    assert status == 400, (status, body)
+    assert "is available" in json.dumps(body), body
+    for name in ("Maya", "Jonah", "Priya"):
+        call("POST", f"{crew}/api/drivers/{name}", {"shift": "off"})
+    try:
+        held_id, held_target = dispatch_callback(customer)
+        status, _ = post(
+            held_target,
+            {"rideId": held_id, "answer": "hold", "reason": "Nobody is free."},
+        )
+        assert status == 200, status
+        with connect() as conn:
+            conn.execute(
+                "UPDATE drivers SET shift = 'busy', busy_until = ? WHERE name = 'Maya'",
+                (time.time() - 1,),
+            )
+        before = seen_count("/dispatch", held_id)
+        deadline = time.time() + 3
+        while time.time() < deadline and seen_count("/dispatch", held_id) == before:
+            time.sleep(0.1)
+        assert seen_count("/dispatch", held_id) == before + 1, seen_count("/dispatch", held_id) - before
+    finally:
+        for name in ("Maya", "Jonah", "Priya"):
+            call("POST", f"{crew}/api/drivers/{name}", {"shift": "free"})
+    for name in ("Maya", "Jonah", "Priya"):
+        call("POST", f"{crew}/api/drivers/{name}", {"shift": "off"})
+    try:
+        held_id, held_target = dispatch_callback(customer)
+        post(held_target, {"rideId": held_id, "answer": "hold", "reason": "Nobody is free."})
+        wait_for(f"{crew}/api/jobs/{held_id}", lambda item: item.get("crewCanRetry") is True, seconds=4)
+        status, body = call("POST", f"{crew}/api/jobs/{held_id}/retry", {})
+        assert status == 200, (status, body)
+        status, body = call("POST", f"{customer}/api/rides/{held_id}/retry", {})
+        assert status == 409, (status, body)
+    finally:
+        for name in ("Maya", "Jonah", "Priya"):
+            call("POST", f"{crew}/api/drivers/{name}", {"shift": "free"})
+    print("pass held ride")
+
+
+def office_offline(customer, crew):
+    probe_port, grok_port = free_port(), free_port()
+    customer_port, crew_port, gate_port = free_port(), free_port(), free_port()
+    ledger = tempfile.NamedTemporaryFile(prefix="tunnel-", suffix=".sqlite", delete=False)
+    ledger.close()
+
+    class Flip(BaseHTTPRequestHandler):
+        down = True
+        posts = []
+
+        def do_GET(self):
+            code = 500 if Flip.down else 405 if self.path.startswith("/api/grok/intake/probe") else 404
+            self.send_response(code)
+            self.end_headers()
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length:
+                self.rfile.read(length)
+            Flip.posts.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, fmt, *args):
+            return
+
+    class Quiet(BaseHTTPRequestHandler):
+        hits = []
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(length) if length else b"{}"
+            Quiet.hits.append((self.path, json.loads(raw)))
+            body = b'{"runUuid":"offline-run"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt, *args):
+            return
+
+    Flip.down = True
+    Flip.posts = []
+    Quiet.hits = []
+    flip = ThreadingHTTPServer(("127.0.0.1", probe_port), Flip)
+    grok = ThreadingHTTPServer(("127.0.0.1", grok_port), Quiet)
+    threading.Thread(target=flip.serve_forever, daemon=True).start()
+    threading.Thread(target=grok.serve_forever, daemon=True).start()
+    env = os.environ.copy()
+    env.update(
+        {
+            "LEDGER_PATH": ledger.name,
+            "CUSTOMER_PORT": str(customer_port),
+            "CREW_PORT": str(crew_port),
+            "CREW_PUBLIC_PORT": str(gate_port),
+            "PUBLIC_BASE_URL": f"http://127.0.0.1:{probe_port}",
+            "GROK_INTAKE_WEBHOOK_URL": f"http://127.0.0.1:{grok_port}/intake",
+            "GROK_INTAKE_BEARER": "test-bearer",
+            "GROK_DISPATCH_WEBHOOK_URL": f"http://127.0.0.1:{grok_port}/dispatch",
+            "GROK_DISPATCH_BEARER": "test-bearer",
+            "TUNNEL_PROBE_SECONDS": "0.3",
+            "TUNNEL_STALE_SECONDS": "90",
+            "WAIT_LIMIT_SECONDS": "30",
+        }
+    )
+    local_customer = f"http://127.0.0.1:{customer_port}"
+    local_crew = f"http://127.0.0.1:{crew_port}"
+    children = [
+        subprocess.Popen([sys.executable, "-u", "customer.py"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT),
+        subprocess.Popen([sys.executable, "-u", "crew.py"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT),
+    ]
+    try:
+        wait_for(f"{local_crew}/api/health", lambda body: "tunnel" in body, seconds=4)
+        time.sleep(1)
+        _status, health = call("GET", f"{local_crew}/api/health")
+        assert health["tunnel"]["ok"] is False, health["tunnel"]
+        status, body = call(
+            "POST",
+            f"{local_customer}/api/rides",
+            {"mood": "Calm", "destinationId": "union", "talk": "Silence", "note": "", "spareMinutes": 0},
+        )
+        assert body.get("error") == "The office is offline right now. Try again in a minute.", (status, body)
+        _status, listed = call("GET", f"{local_customer}/api/rides")
+        assert listed["rides"] == [], listed
+        Flip.down = False
+        wait_for(f"{local_crew}/api/health", lambda item: item.get("tunnel", {}).get("ok") is True, seconds=3)
+        status, ride = call(
+            "POST",
+            f"{local_customer}/api/rides",
+            {"mood": "Calm", "destinationId": "union", "talk": "Silence", "note": "MANUAL", "spareMinutes": 20},
+        )
+        assert status == 201, (status, ride)
+        deadline = time.time() + 3
+        while time.time() < deadline and not any(path == "/intake" for path, _body in Quiet.hits):
+            time.sleep(0.05)
+        intake = next(item for path, item in Quiet.hits if path == "/intake")
+        token = intake["callbackUrl"].rstrip("/").rsplit("/", 1)[-1]
+        Flip.down = True
+        time.sleep(1)
+        before = sum(1 for path, _item in Quiet.hits if path == "/dispatch")
+        status, _reply = post(f"{local_crew}/api/grok/intake/{token}", answer(intake, "direct", False))
+        assert status == 200, status
+        time.sleep(0.6)
+        assert sum(1 for path, _item in Quiet.hits if path == "/dispatch") == before
+        Flip.down = False
+        deadline = time.time() + 3
+        while time.time() < deadline and sum(1 for path, _item in Quiet.hits if path == "/dispatch") == before:
+            time.sleep(0.05)
+        assert sum(1 for path, _item in Quiet.hits if path == "/dispatch") == before + 1
+        customer_health = call("GET", f"{local_customer}/api/health")[1]
+        assert "tunnel" in customer_health
+        saved_ledger = os.environ.get("LEDGER_PATH")
+        os.environ["LEDGER_PATH"] = ledger.name
+        try:
+            from ledger import present as show_ride
+            from ledger import save_tunnel
+
+            save_tunnel(False, 500, time.time(), 2)
+            now = time.time()
+            view = show_ride(
+                fake_row(
+                    {
+                        "status": "booking",
+                        "created_at": now - 100,
+                        "intake_started_at": now - 100,
+                        "intake_run_id": "ran",
+                    }
+                ),
+                now,
+            )
+            assert view["error"] == "Grok cannot reach us", view["error"]
+        finally:
+            if saved_ledger is None:
+                os.environ.pop("LEDGER_PATH", None)
+            else:
+                os.environ["LEDGER_PATH"] = saved_ledger
+    finally:
+        for child in children:
+            child.terminate()
+        flip.shutdown()
+        grok.shutdown()
+        os.unlink(ledger.name)
+    print("pass office offline")
+
+
+def run_record(customer, crew):
+    status, before = call("GET", f"{customer}/api/tonight")
+    assert status == 200, (status, before)
+    for key in ("ridesTonight", "runsTonight", "medianSecondsToAnswer", "lastAssignmentSeconds"):
+        assert key in before, before
+    ride_id = book(customer, note="SILENT", spareMinutes=20)
+    wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item.get("intakeRunId"), seconds=4)
+    mid = call("GET", f"{customer}/api/tonight")[1]
+    wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["canRetry"] is True, seconds=4)
+    call("POST", f"{customer}/api/rides/{ride_id}/retry", {})
+    time.sleep(0.4)
+    after = call("GET", f"{customer}/api/tonight")[1]
+    assert after["runsTonight"] >= mid["runsTonight"] + 1, (mid, after)
+    assert after["runsTonight"] >= before["runsTonight"] + 2, (before, after)
+    ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+    assert ride["intakeRunId"]
+    print("pass run record")
+
+
+def launch_env(customer, crew):
+    import launch
+
+    env = launch.app_env()
+    assert "PUBLIC_BASE_URL" not in env
+    assert env["CREW_PUBLIC_PORT"] == "8644"
+    folder = tempfile.TemporaryDirectory()
+    path = Path(folder.name) / "sample.env"
+    path.write_text("KEEP_ME=yes\nPUBLIC_BASE_URL=http://old\n")
+    errors = []
+
+    def write():
+        for _ in range(40):
+            launch.write_public("http://127.0.0.1/new", path)
+
+    def read():
+        for _ in range(40):
+            text = path.read_text()
+            if text and "KEEP_ME=yes" not in text:
+                errors.append(text)
+
+    threads = [threading.Thread(target=write) for _ in range(4)] + [threading.Thread(target=read) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    folder.cleanup()
+    assert not errors, errors[:1]
+    print("pass launch env")
 
 
 def quote(customer):

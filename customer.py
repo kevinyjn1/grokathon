@@ -4,7 +4,7 @@
 from http.server import ThreadingHTTPServer
 
 from calls import fire_intake_for, spawn
-from ledger import claim_retry, create_ride, get_ride, init, list_rides, present
+from ledger import claim_retry, create_ride, get_ride, init, list_rides, present, tonight_summary, tunnel_blocks, tunnel_view
 from office import env, load_routes, public_catalog, unsafe_phrase
 from serve import Desk
 
@@ -21,7 +21,13 @@ class Customer(Desk):
         path = self.url_path()
         if path == "/api/health":
             port = env("CREW_PORT") or "8643"
-            self.send_json(200, {"ok": True, "role": "customer", "crew": f"http://127.0.0.1:{port}"})
+            self.send_json(
+                200,
+                {"ok": True, "role": "customer", "crew": f"http://127.0.0.1:{port}", "tunnel": tunnel_view()},
+            )
+            return
+        if path == "/api/tonight":
+            self.send_json(200, tonight_summary())
             return
         if path == "/api/catalog":
             self.send_json(200, {"pickup": "Ross", "routes": public_catalog()})
@@ -64,6 +70,8 @@ class Customer(Desk):
 
 
 def book(body):
+    if tunnel_blocks():
+        return 503, {"error": "The office is offline right now. Try again in a minute."}
     routes = load_routes()
     dest = body.get("destinationId")
     if dest not in routes:
@@ -109,11 +117,17 @@ def retry(ride_id):
     ride = get_ride(ride_id)
     if not ride:
         return 404, {"error": "Ride not found"}
+    if ride["status"] != "booking":
+        return 409, {"error": "Intake is still within the wait"}
+    if tunnel_blocks():
+        return 503, {"error": "The office is offline right now. Try again in a minute."}
     view = present(ride)
-    if not view["canRetry"] or ride["status"] != "booking":
+    if not view["canRetry"]:
         return 409, {"error": "Intake is still within the wait"}
     if not claim_retry(ride_id):
-        return 200, present(get_ride(ride_id))
+        saved = present(get_ride(ride_id))
+        saved["canRetry"] = False
+        return 200, saved
     routes = load_routes()
     route = routes[ride["destination_id"]]
     spawn(lambda rid: fire_intake_for(rid, route["stops"]), ride_id)

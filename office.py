@@ -197,6 +197,44 @@ def run_id(raw):
     return None
 
 
+def refusal(kind, ride_id, detail):
+    """A 400 body that tells Grok what to send, plus one filled example per legal answer."""
+    if kind == "dispatch":
+        sentence = f'Send "answer": "assign" or "answer": "hold" ({detail})'
+        expected = [
+            {
+                "rideId": ride_id,
+                "answer": "assign",
+                "driverName": "Maya",
+                "pickupInMinutes": 4,
+                "reason": "One line.",
+            },
+            {"rideId": ride_id, "answer": "hold", "reason": "One line."},
+        ]
+    else:
+        sentence = (
+            'Send "routeChoice": "scenic" or "routeChoice": "direct", and "urgent": true or false'
+            f" ({detail})"
+        )
+        expected = [
+            {
+                "rideId": ride_id,
+                "routeChoice": "scenic",
+                "driverBrief": "Two sentences for the driver. The rider wants this pace.",
+                "riderLine": "This drive matches the time you have.",
+                "urgent": False,
+            },
+            {
+                "rideId": ride_id,
+                "routeChoice": "direct",
+                "driverBrief": "Two sentences for the driver. The rider wants this pace.",
+                "riderLine": "This drive matches the time you have.",
+                "urgent": True,
+            },
+        ]
+    return {"error": sentence, "expected": expected}
+
+
 def callback_url(kind, token):
     base = env("PUBLIC_BASE_URL").rstrip("/")
     return f"{base}/api/grok/{kind}/{token}" if base else ""

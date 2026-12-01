@@ -31,3 +31,17 @@ python3 scripts/live_check.py
 Books one ride through the saved routines. Needs both webhook lines and an https `PUBLIC_BASE_URL` in `.env`.
 
 The hand-in notes are `WRITEUP.md`. A recording order is `SHOTLIST.md`.
+
+## Changing a routine
+
+One routine at a time. Wait for done before the next. Put this sentence on the clipboard, then a blank line, then the file (`bot/intake.txt`, `bot/dispatch.txt`, or `bot/standing.txt`):
+
+Replace the whole instruction of this routine with the text below. Keep its webhook trigger, address and key exactly as they are, keep it active, and do not create a second routine.
+
+the Bot's name at the top of the chat
+Details
+the routine
+Edit
+click at the end of the text that appears in the message box
+paste
+send

@@ -4,24 +4,36 @@
 import json
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import ThreadingHTTPServer
 
-from calls import fire_dispatch, spawn
+from calls import fire_dispatch, fire_intake_for, spawn
 from ledger import (
+    claim_oldest_held,
     claim_retry,
     connect,
+    drivers_available,
+    expire_busy,
     get_ride,
     init,
     list_drivers,
     list_rides,
-    oldest_held,
+    note_answer,
     present,
+    save_tunnel,
     set_shift,
+    take_queued,
+    tunnel_blocks,
+    tunnel_row,
+    tunnel_view,
     update_ride,
 )
-from office import check_fields, env, minute_problem
+from office import check_fields, env, load_routes, minute_problem, refusal
 from pricing import fare
 from serve import Desk
+
+OFFICE = "The office is sorting out your ride."
 
 HOST = "127.0.0.1"
 TRANSITIONS = {
@@ -41,17 +53,28 @@ class Crew(Desk):
         path = self.url_path()
         if path == "/api/health":
             port = env("CUSTOMER_PORT") or "8642"
-            self.send_json(200, {"ok": True, "role": "crew", "customer": f"http://127.0.0.1:{port}"})
+            self.send_json(
+                200,
+                {
+                    "ok": True,
+                    "role": "crew",
+                    "customer": f"http://127.0.0.1:{port}",
+                    "tunnel": tunnel_view(),
+                },
+            )
             return
         if path == "/api/jobs":
-            self.send_json(200, {"jobs": [present(ride) for ride in list_rides()], "drivers": list_drivers()})
+            self.send_json(
+                200,
+                {"jobs": [present(ride, crew=True) for ride in list_rides()], "drivers": list_drivers()},
+            )
             return
         if path.startswith("/api/jobs/"):
             ride = get_ride(path[len("/api/jobs/") :])
             if not ride:
                 self.send_json(404, {"error": "Ride not found"})
                 return
-            self.send_json(200, present(ride))
+            self.send_json(200, present(ride, crew=True))
             return
         if path == "/api/drivers":
             self.send_json(200, {"drivers": list_drivers()})
@@ -102,10 +125,11 @@ class Crew(Desk):
         self.send_json(*advance(path[len("/api/jobs/") :], body))
 
 
-def reject(ride_id, message, rider="Something in the answer needs another try."):
+def reject(ride_id, message, rider=OFFICE, kind="dispatch"):
     update_ride(ride_id, error=rider, crew_error=message, rider_message=rider)
+    note_answer(ride_id, kind, f"refused: {message}")
     print(f"rejected {ride_id}: {message}", flush=True)
-    return 400, {"error": message}
+    return 400, refusal(kind, ride_id, message)
 
 
 def canonical(body):
@@ -128,7 +152,7 @@ def callback_gate(row, kind, body, fresh):
             return 200, present(get_ride(row["ride_id"]))
         return 409, {"error": "This callback was already used."}
     if body.get("rideId") != row["ride_id"]:
-        return 400, {"error": "rideId does not match this callback."}
+        return 400, refusal(kind, row["ride_id"], "rideId does not match this callback.")
     return None
 
 
@@ -159,7 +183,7 @@ def apply_intake(token, body):
             return early
         if problems:
             conn.rollback()
-            return reject(row["ride_id"], " ".join(problems))
+            return reject(row["ride_id"], " ".join(problems), kind="intake")
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
         if ride["status"] != "booking":
             conn.rollback()
@@ -170,7 +194,7 @@ def apply_intake(token, body):
             return reject(
                 ride["id"],
                 "This rider said they don't feel safe. The long way is refused. Send routeChoice direct.",
-                "The long way is not available for this ride.",
+                kind="intake",
             )
         if not claim(conn, token, ride["id"], "intake", fresh):
             conn.rollback()
@@ -199,11 +223,16 @@ def apply_intake(token, body):
         conn.commit()
     finally:
         conn.close()
+    note_answer(ride["id"], "intake", "accepted")
     spawn(fire_dispatch, ride["id"])
     return 200, present(get_ride(ride["id"]))
 
 
 def apply_dispatch(token, body):
+    if isinstance(body, dict) and body.get("answer") == "hold":
+        body = dict(body)
+        body.setdefault("driverName", None)
+        body.setdefault("pickupInMinutes", None)
     fresh = canonical(body)
     problems = check_fields("dispatchCallback", body)
     conn = connect()
@@ -225,7 +254,11 @@ def apply_dispatch(token, body):
             reason = body.get("reason") if isinstance(body.get("reason"), str) else ""
             if not reason.strip():
                 conn.rollback()
-                return reject(ride["id"], "reason must be text.", "The answer needs a correction.")
+                return reject(ride["id"], "reason must be text.")
+            free = drivers_available(conn, time.time())
+            if free:
+                conn.rollback()
+                return reject(ride["id"], f"{free[0]} is available. Assign a driver.")
             if not claim(conn, token, ride["id"], "dispatch", fresh):
                 conn.rollback()
                 return saved_answer(token, fresh)
@@ -233,30 +266,30 @@ def apply_dispatch(token, body):
                 """
                 UPDATE rides
                 SET status = 'holding', driver_name = NULL, pickup_at = NULL, dispatch_reason = ?,
-                    error = NULL, crew_error = NULL, rider_message = NULL
+                    held_at = ?, error = NULL, crew_error = NULL, rider_message = NULL
                 WHERE id = ? AND status IN ('boarded', 'dispatching')
                 """,
-                (reason.strip(), ride["id"]),
+                (reason.strip(), time.time(), ride["id"]),
             ).rowcount
             if wrote != 1:
                 conn.rollback()
                 return 409, {"error": f"This ride is already {ride['status']}."}
             conn.commit()
+            note_answer(ride["id"], "dispatch", "accepted")
             return 200, present(get_ride(ride["id"]))
         minutes, problem = minute_problem(body.get("pickupInMinutes"))
         if problem:
             conn.rollback()
-            rider = "The pickup time is in the past." if "past" in problem else "The pickup time did not work."
-            return reject(ride["id"], problem, rider)
+            return reject(ride["id"], problem)
         name = body.get("driverName")
         if not isinstance(name, str) or not name.strip():
             conn.rollback()
-            return reject(ride["id"], "driverName must be text.", "The answer needs a correction.")
+            return reject(ride["id"], "driverName must be text.")
         name = name.strip()
         driver = conn.execute("SELECT * FROM drivers WHERE name = ?", (name,)).fetchone()
         if not driver:
             conn.rollback()
-            return reject(ride["id"], f"{name} is not on the roster. Pick a driver from the roster.", "We are still choosing a driver.")
+            return reject(ride["id"], f"{name} is not on the roster. Pick a driver from the roster.")
         now = time.time()
         away = driver["minutes_away"] or 0
         if minutes < away:
@@ -264,14 +297,13 @@ def apply_dispatch(token, body):
             return reject(
                 ride["id"],
                 f"pickupInMinutes is sooner than {name} can arrive. {name} is {away} minutes away.",
-                "The pickup time is sooner than that driver can arrive.",
             )
         shift = driver["shift"]
         if shift == "busy" and driver["busy_until"] is not None and driver["busy_until"] <= now:
             shift = "free"
         if shift == "off":
             conn.rollback()
-            return reject(ride["id"], f"{name} is off shift. Pick a driver who is free.", "That driver is off shift.")
+            return reject(ride["id"], f"{name} is off shift. Pick a driver who is free.")
         busy = conn.execute(
             """
             SELECT id FROM rides
@@ -281,7 +313,7 @@ def apply_dispatch(token, body):
         ).fetchone()
         if busy or shift != "free":
             conn.rollback()
-            return reject(ride["id"], f"{name} is busy. Pick a free driver.", "That driver is not free.")
+            return reject(ride["id"], f"{name} is busy. Pick a free driver.")
         if not claim(conn, token, ride["id"], "dispatch", fresh):
             conn.rollback()
             return saved_answer(token, fresh)
@@ -300,6 +332,7 @@ def apply_dispatch(token, body):
         conn.commit()
     finally:
         conn.close()
+    note_answer(ride["id"], "dispatch", "accepted")
     return 200, present(get_ride(ride["id"]))
 
 
@@ -315,16 +348,17 @@ def shift(name, body):
             return 400, {"error": "Say how many minutes the driver is busy"}
         if minutes <= 0:
             return 400, {"error": "Busy time has to be in the future"}
-    driver = set_shift(name, mode, minutes)
-    if not driver:
+    result = set_shift(name, mode, minutes)
+    if not result:
         return 404, {"error": "Driver not found"}
-    if mode == "free":
+    driver, changed = result
+    if changed and mode == "free":
         release_held()
     return 200, driver
 
 
 def release_held():
-    ride_id = oldest_held()
+    ride_id = claim_oldest_held()
     if ride_id:
         spawn(fire_dispatch, ride_id)
 
@@ -333,13 +367,20 @@ def retry_dispatch(ride_id):
     ride = get_ride(ride_id)
     if not ride:
         return 404, {"error": "Ride not found"}
-    view = present(ride)
-    if ride["status"] not in {"boarded", "dispatching"} or not view["canRetry"]:
+    view = present(ride, crew=True)
+    if not view["crewCanRetry"]:
         return 409, {"error": "Dispatch is still within the wait"}
     if not claim_retry(ride_id):
-        return 200, present(get_ride(ride_id))
-    spawn(fire_dispatch, ride_id)
-    return 200, present(get_ride(ride_id))
+        saved = present(get_ride(ride_id), crew=True)
+        saved["canRetry"] = False
+        saved["crewCanRetry"] = False
+        return 200, saved
+    if ride["status"] == "booking":
+        route = load_routes()[ride["destination_id"]]
+        spawn(lambda rid: fire_intake_for(rid, route["stops"]), ride_id)
+    else:
+        spawn(fire_dispatch, ride_id)
+    return 200, present(get_ride(ride_id), crew=True)
 
 
 def advance(ride_id, body):
@@ -361,7 +402,7 @@ def advance(ride_id, body):
         conn.close()
     if wrote == 1 and action == "complete":
         release_held()
-    return 200, present(get_ride(ride_id))
+    return 200, present(get_ride(ride_id), crew=True)
 
 
 class Gate(Desk):
@@ -402,6 +443,65 @@ class Gate(Desk):
         self.send_json(*apply_dispatch(token, body))
 
 
+def probe_once():
+    base = env("PUBLIC_BASE_URL").rstrip("/")
+    status = None
+    if base:
+        url = base + "/api/grok/intake/probe"
+        request = urllib.request.Request(url, method="GET", headers={"User-Agent": "the-long-way/1.0"})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                status = response.status
+        except urllib.error.HTTPError as err:
+            status = err.code
+        except Exception:
+            status = None
+    failures = 0 if status == 405 else tunnel_row()["failures"] + 1
+    save_tunnel(failures < 2, status, time.time(), failures)
+    return status
+
+
+def wait_gate():
+    port = int(env("CREW_PUBLIC_PORT") or "8644")
+    url = f"http://127.0.0.1:{port}/api/grok/intake/probe"
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=0.5)
+        except urllib.error.HTTPError as err:
+            if err.code == 405:
+                return
+        except Exception:
+            time.sleep(0.02)
+
+
+def flush_dispatches():
+    if tunnel_blocks():
+        return
+    for ride_id in take_queued():
+        spawn(fire_dispatch, ride_id)
+
+
+def watch_shifts():
+    while True:
+        time.sleep(float(env("SWEEP_SECONDS") or 15))
+        try:
+            if expire_busy():
+                release_held()
+        except Exception as exc:
+            print(f"sweep failed: {exc}", flush=True)
+
+
+def watch_tunnel():
+    while True:
+        time.sleep(float(env("TUNNEL_PROBE_SECONDS") or 30))
+        try:
+            probe_once()
+            flush_dispatches()
+        except Exception as exc:
+            print(f"probe failed: {exc}", flush=True)
+
+
 def main():
     init()
     port = int(env("CREW_PORT") or "8643")
@@ -409,6 +509,10 @@ def main():
     server = ThreadingHTTPServer((HOST, port), Crew)
     gate = ThreadingHTTPServer((HOST, public_port), Gate)
     threading.Thread(target=gate.serve_forever, daemon=True).start()
+    wait_gate()
+    probe_once()
+    threading.Thread(target=watch_shifts, daemon=True).start()
+    threading.Thread(target=watch_tunnel, daemon=True).start()
     print(f"Crew app at http://{HOST}:{port}", flush=True)
     print(f"Grok callbacks at http://{HOST}:{public_port}", flush=True)
     server.serve_forever()
