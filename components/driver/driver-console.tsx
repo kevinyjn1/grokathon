@@ -157,7 +157,7 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
                 </p>
               ) : null}
 
-              {waiting.length > 1 ? (
+              {showQueue && waiting.length > 1 ? (
                 <div className="mb-4">
                   <p className="mb-2 text-[13px] font-medium text-[var(--driver-text-3)]">Requests</p>
                   <ul className="space-y-1">

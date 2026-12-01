@@ -5,10 +5,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { closeDrivePreview, getDrivePreviewRouteId, subscribeDrivePreview } from "@/lib/drive-preview";
 import { getRoute } from "@/lib/catalog";
 
-const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), {
-  ssr: false,
-  loading: () => <div className="fixed inset-0 z-[90] bg-black" />,
-});
+const DriveFlythrough = dynamic(
+  () => import("@/components/drive-flythrough").then((mod) => mod.DriveFlythrough),
+  {
+    ssr: false,
+    loading: () => <div className="fixed inset-0 z-[90] bg-black" />,
+  },
+);
 
 function useDrivePreviewRouteId() {
   return useSyncExternalStore(subscribeDrivePreview, getDrivePreviewRouteId, () => null);
@@ -35,7 +38,7 @@ export function DrivePreviewHost() {
 
   return (
     <div data-testid="drive-player" data-drive-route={routeId} data-drive-name={route?.name ?? ""}>
-      <div className="pointer-events-none fixed top-0 right-0 left-0 z-[120] flex items-start justify-between gap-3 px-5 pt-5">
+      <div className="pointer-events-none fixed top-0 right-0 left-0 z-[130] flex items-start justify-between gap-3 px-5 pt-5">
         <div className="min-w-0 rounded-[14px] bg-black/70 px-4 py-3">
           <p className="text-[12px] font-medium tracking-[0.08em] text-muted uppercase">Preview</p>
           <p className="mt-1 truncate text-[16px] font-semibold text-ink">{route?.name ?? "Scenic road"}</p>
@@ -49,8 +52,7 @@ export function DrivePreviewHost() {
           Close
         </button>
       </div>
-      {/* Flythrough plugs in here: render <DriveFlythrough routeId=... /> from components/drive-flythrough when present. */}
-      <RouteGlide routeId={routeId} force2d onClose={() => closeDrivePreview()} />
+      <DriveFlythrough routeId={routeId} onClose={closeDrivePreview} />
     </div>
   );
 }

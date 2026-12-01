@@ -30,7 +30,15 @@ export function useDriverBoard() {
           return { rides, activity: body.activity };
         });
         setOpenId((current) => {
-          if (current && body.rides.some((ride) => ride.rideId === current)) return current;
+          if (current && body.rides.some((ride) => ride.rideId === current && ride.status !== "done")) {
+            return current;
+          }
+          const waiting = body.rides.find((ride) => ride.status === "assigned" && !ride.accepted);
+          if (waiting) return waiting.rideId;
+          const active = body.rides.find(
+            (ride) => ride.status === "en_route" || (ride.status === "assigned" && ride.accepted),
+          );
+          if (active) return active.rideId;
           return body.rides.find((ride) => ride.status !== "done")?.rideId ?? body.rides[0]?.rideId ?? null;
         });
       } catch {

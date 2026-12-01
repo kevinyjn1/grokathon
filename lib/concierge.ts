@@ -90,7 +90,7 @@ function lastGrok(messages: RideMessage[]) {
 export function iterationKind(text: string) {
   const line = text.trim();
   if (/^(silence|0|8|15|only if i start|a chat|if i start)$/i.test(line)) return null;
-  if (/\bmore nature\b|\bmore trees\b|\bsomewhere green\b/i.test(line)) return "nature" as const;
+  if (/\bmore nature\b|\bmore trees\b|\bsomewhere green/i.test(line)) return "nature" as const;
   if (/\bmore lights\b|\bholiday lights\b/i.test(line)) return "lights" as const;
   if (/\bskip downtown\b|\bnot downtown\b|\bavoid downtown\b/i.test(line)) return "skip" as const;
   if (/\bmake it 5\b|\b5 min\b|\bfive min/i.test(line)) return "short" as const;
