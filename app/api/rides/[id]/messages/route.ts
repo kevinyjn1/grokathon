@@ -1,6 +1,7 @@
 import { connection, type NextRequest } from "next/server";
 import { skipFallback } from "@/lib/auth";
 import { callbackBaseFrom, readJson, respond } from "@/lib/http";
+import { cleanRiderId } from "@/lib/riders";
 import { postRiderMessage } from "@/lib/store";
 
 type Context = { params: Promise<{ id: string }> };
@@ -14,6 +15,7 @@ export async function POST(req: NextRequest, context: Context) {
     const ride = await postRiderMessage(id, text, {
       skipFallback: skipFallback(req),
       callbackBaseUrl: callbackBaseFrom(req),
+      riderId: cleanRiderId(req.headers.get("x-rider-id")),
     });
     return { ride };
   });

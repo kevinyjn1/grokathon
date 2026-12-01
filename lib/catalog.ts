@@ -1,7 +1,8 @@
 import type { DriverProfile, RouteRecord, Soundtrack } from "@/lib/types";
 
-// Real Ann Arbor coordinates, in leg order. The line is a clean trace through
-// those places, not a turn-by-turn road geometry.
+// These traces are place-to-place sketches, including paths a car cannot drive
+// (the Diag, the Law Quad). The ride map does not draw them. A line appears
+// only when data/routes.json or the Routes API supplies a road polyline.
 export const routes: RouteRecord[] = [
   {
     routeId: "fuller-direct",
@@ -125,7 +126,10 @@ export const drivers: DriverProfile[] = [
 
 export function getRoute(routeId: string | null | undefined) {
   if (!routeId) return null;
-  return routes.find((route) => route.routeId === routeId) ?? null;
+  const base = routes.find((route) => route.routeId === routeId);
+  if (!base) return null;
+  // The baked-in coordinates are sketches, not drivable roads. The map ignores them.
+  return { ...base, road: false as const };
 }
 
 export function directRouteFor(destination: string) {

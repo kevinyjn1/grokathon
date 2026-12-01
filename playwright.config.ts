@@ -14,5 +14,6 @@ export default defineConfig({
     url: "http://127.0.0.1:4721/api/health",
     reuseExistingServer: true,
     timeout: 120_000,
+    env: { ...process.env, LONG_WAY_SKIP_REMOTE: "1" },
   },
 });

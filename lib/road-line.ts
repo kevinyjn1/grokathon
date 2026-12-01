@@ -1,0 +1,63 @@
+import { distanceMeters } from "@/lib/route-path";
+
+/** A drawable drive is a dense trace along streets, not a shortcut between places. */
+const MIN_POINTS = 6;
+const MAX_SEGMENT_METERS = 800;
+
+export function decodePolyline(encoded: string): [number, number][] {
+  const points: [number, number][] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+    shift = 0;
+    result = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+    points.push([lat / 1e5, lng / 1e5]);
+  }
+  return points;
+}
+
+/**
+ * Returns the polyline only when it is dense enough to be a road trace.
+ * Never invents, simplifies into, or replaces it with a straight line.
+ */
+export function drawableRoadLine(points: [number, number][] | null | undefined): [number, number][] | null {
+  if (!points || points.length < MIN_POINTS) return null;
+  for (let index = 1; index < points.length; index += 1) {
+    const [lat, lng] = points[index];
+    const [prevLat, prevLng] = points[index - 1];
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    const gap = distanceMeters({ lat: prevLat, lng: prevLng }, { lat, lng });
+    if (gap > MAX_SEGMENT_METERS) return null;
+  }
+  return points;
+}
+
+export const ROAD_LINE_RULES = { minPoints: MIN_POINTS, maxSegmentMeters: MAX_SEGMENT_METERS };
+
+/** The line the ride map may paint. Sketches and sparse jumps return null. */
+export function lineForMap(
+  route: { road?: boolean; coordinates: [number, number][] } | null,
+  explicit?: [number, number][] | null,
+) {
+  const given = drawableRoadLine(explicit ?? null);
+  if (given) return given;
+  if (route?.road) return drawableRoadLine(route.coordinates);
+  return null;
+}

@@ -1,6 +1,7 @@
 import { connection, type NextRequest } from "next/server";
 import { skipFallback } from "@/lib/auth";
 import { callbackBaseFrom, readJson, respond } from "@/lib/http";
+import { cleanRiderId } from "@/lib/riders";
 import { catchUpBoard, listActivity, listBoard, postRiderMessage } from "@/lib/store";
 
 export async function GET() {
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
     const ride = await postRiderMessage(null, text, {
       skipFallback: skipFallback(req),
       callbackBaseUrl: callbackBaseFrom(req),
+      riderId: cleanRiderId(req.headers.get("x-rider-id")),
     });
     return { ride };
   }, 201);

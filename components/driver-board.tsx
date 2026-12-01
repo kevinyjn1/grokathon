@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { Clock } from "@/components/clock";
 import { LegThumbnails } from "@/components/leg-thumbnails";
-import { RideMap } from "@/components/ride-map";
+import { ScenicMap } from "@/components/scenic-map";
 import { SiteHeader } from "@/components/site-header";
 import { StatusPill } from "@/components/status-pill";
 import { Button, TextLink } from "@/components/ui/button";
@@ -66,10 +66,11 @@ export function DriverBoard() {
 
   const open = board?.rides.find((ride) => ride.rideId === openId) ?? null;
   const route = getRoute(open?.plan?.routeId);
+  const scenicTitle = open?.scenic?.title;
   const waiting = Boolean(open && open.status === "filed" && !open.plan);
   const urgent = Boolean(open && open.urgent && open.status !== "done");
 
-  async function run(action: Action) {
+  async function run(action: Action | "accept-change", suggestionId?: string) {
     if (!open || pending) return;
     setPending(true);
     setError(null);
@@ -77,7 +78,7 @@ export function DriverBoard() {
       const response = await fetch(`/api/rides/${open.rideId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, suggestionId }),
       });
       const body = (await response.json()) as { ride?: Ride; error?: string };
       if (!response.ok || !body.ride) throw new Error(body.error || "That didn't update");
@@ -161,7 +162,7 @@ export function DriverBoard() {
                       <p className="mt-2 text-sm font-semibold text-maize">Waiting on Grok dispatch</p>
                     ) : (
                       <p className="mt-2 text-sm text-muted">
-                        {rideRoute?.name ?? "No route"} · {ride.plan?.driverName ?? "Unassigned"}
+                        {rideRoute?.name ?? ride.scenic?.title ?? "No route"} · {ride.plan?.driverName ?? "Unassigned"}
                       </p>
                     )}
                   </button>
@@ -197,7 +198,7 @@ export function DriverBoard() {
                   <h1 className="mt-8 max-w-3xl font-display text-brief text-pretty">{open.plan?.brief ?? "No brief yet."}</h1>
                 )}
                 <div className="mt-8 flex flex-wrap items-baseline justify-between gap-4">
-                  <h2 className="text-title font-semibold">{route?.name ?? "No route"}</h2>
+                  <h2 className="text-title font-semibold">{route?.name ?? scenicTitle ?? "No route"}</h2>
                   <p className="text-title font-semibold">{open.plan?.soundtrackName ?? "No soundtrack"}</p>
                 </div>
                 {route ? <p className="mt-4 text-muted">{route.legs.join("  ·  ")}</p> : null}
@@ -206,6 +207,21 @@ export function DriverBoard() {
                     <Button variant="secondary" onClick={() => setPreview(true)}>
                       Preview
                     </Button>
+                  </div>
+                ) : null}
+                {open.suggestions.some((item) => item.status === "open") ? (
+                  <div className="mt-8 rounded-card border border-line bg-raised p-4">
+                    <p className="text-sm font-semibold text-maize">Change of plan</p>
+                    {open.suggestions
+                      .filter((item) => item.status === "open")
+                      .map((item) => (
+                        <div key={item.id} className="mt-4">
+                          <p>{item.text}</p>
+                          <Button className="mt-4" disabled={pending} onClick={() => run("accept-change", item.id)}>
+                            Take this way
+                          </Button>
+                        </div>
+                      ))}
                   </div>
                 ) : null}
                 {open.plan?.driverName ? (
@@ -217,7 +233,11 @@ export function DriverBoard() {
                 ) : null}
                 {open.plan ? (
                   <div className="mt-8">
-                    <RideMap key={open.plan.routeId} routeId={open.plan.routeId} />
+                    <ScenicMap
+                      routeId={open.plan.routeId}
+                      polyline={open.scenic?.polyline}
+                      stops={open.scenic?.stops ?? []}
+                    />
                     <LegThumbnails routeId={open.plan.routeId} />
                   </div>
                 ) : null}

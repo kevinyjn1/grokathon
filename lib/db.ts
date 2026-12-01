@@ -34,12 +34,32 @@ function open() {
       DROP TABLE IF EXISTS activity;
       DROP TABLE IF EXISTS messages;
       DROP TABLE IF EXISTS rides;
+      DROP TABLE IF EXISTS riders;
       DROP TABLE IF EXISTS meta;
     `);
     migrate(db);
     seed(db);
   }
+  ensureConcierge(db);
   return db;
+}
+
+function ensureConcierge(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(rides)").all() as { name?: string }[];
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("scenic")) db.exec("ALTER TABLE rides ADD COLUMN scenic TEXT");
+  if (!names.has("rider_id")) db.exec("ALTER TABLE rides ADD COLUMN rider_id TEXT");
+  if (!names.has("suggestions")) db.exec("ALTER TABLE rides ADD COLUMN suggestions TEXT");
+  if (!names.has("story")) db.exec("ALTER TABLE rides ADD COLUMN story TEXT");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS riders (
+      id TEXT PRIMARY KEY,
+      name TEXT,
+      profile TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
 }
 
 function migrate(db: DatabaseSync) {
