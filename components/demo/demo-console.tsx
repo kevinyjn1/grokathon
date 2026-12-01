@@ -48,7 +48,7 @@ const EMPTY: DemoState = {
   drivers: [
     { id: "alex", name: "Alex", car: "Model Y", duty: "free" },
     { id: "sam", name: "Sam", car: "Model 3", duty: "free" },
-    { id: "priya", name: "Priya", car: "Model Y", duty: "free" },
+    { id: "priya", name: "Priya", car: "Model Y", duty: "off" },
     { id: "y14", name: "Robotaxi Y-14", car: "Model Y", duty: "free", robotaxi: true },
   ],
   assignedDriverId: null,
@@ -188,6 +188,8 @@ export function DemoConsole() {
   }
 
   const riderSrc = useMemo(() => (state.rideId ? `/ride?id=${state.rideId}` : "/ride?new=1"), [state.rideId]);
+  // Pass ride id when present; /driver may ignore it until the other agent adds support.
+  const driverSrc = useMemo(() => (state.rideId ? `/driver?id=${state.rideId}` : "/driver"), [state.rideId]);
   const riding = state.ridePhase === "riding";
   const showMap = Boolean(state.reasoning && state.reasoning.polyline.length >= 2);
 
@@ -271,19 +273,21 @@ export function DemoConsole() {
 
             {state.reasoning ? (
               <div className="demo-reasoning" data-testid="demo-reasoning">
-                <div className="demo-reasoning-title">Grok&apos;s reasoning</div>
-                <ul className="demo-reasoning-list">
-                  {state.reasoning.options.map((option) => (
-                    <li key={option.id} data-selected={option.selected}>
-                      <span className="demo-reasoning-check">{option.selected ? <CheckIcon /> : null}</span>
-                      <span className="demo-reasoning-label">
-                        {option.label}
-                        <span className="demo-reasoning-detail"> · {option.detail}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="demo-reasoning-why">{state.reasoning.why}</p>
+                <div className="demo-reasoning-copy">
+                  <div className="demo-reasoning-title">Grok&apos;s reasoning</div>
+                  <ul className="demo-reasoning-list">
+                    {state.reasoning.options.map((option) => (
+                      <li key={option.id} data-selected={option.selected}>
+                        <span className="demo-reasoning-check">{option.selected ? <CheckIcon /> : null}</span>
+                        <span className="demo-reasoning-label">
+                          {option.label}
+                          <span className="demo-reasoning-detail"> · {option.detail}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="demo-reasoning-why">{state.reasoning.why}</p>
+                </div>
                 {showMap ? (
                   <DemoLiveMap
                     key={state.reasoning.routeId ?? "route"}
@@ -325,7 +329,7 @@ export function DemoConsole() {
           </div>
           <div className="demo-col-label">Driver</div>
           <div className="demo-phone-wrap">
-            <PhoneFrame src="/driver" testId="demo-driver-frame" bump={state.iframeBump} />
+            <PhoneFrame src={driverSrc} testId="demo-driver-frame" bump={state.iframeBump} />
           </div>
         </section>
       </div>

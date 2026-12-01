@@ -1,5 +1,6 @@
 import { connection, type NextRequest } from "next/server";
-import { beginDemoRun, pickFreeDriver } from "@/lib/demo/drivers";
+import { beginDemoRun, prepareRosterForRun } from "@/lib/demo/drivers";
+import { clearDemoRides } from "@/lib/demo/rides";
 import { buildScriptedBookingOption } from "@/lib/demo/script";
 import { buildDemoState } from "@/lib/demo/state";
 import { HttpError } from "@/lib/errors";
@@ -9,7 +10,9 @@ import { bookRide } from "@/lib/store";
 export async function POST(req: NextRequest) {
   await connection();
   return respond(async () => {
-    const driver = pickFreeDriver();
+    // Clean roster (respect presenter toggles) and wipe stale rides first.
+    clearDemoRides();
+    const driver = prepareRosterForRun();
     if (!driver) throw new HttpError(409, "No free drivers");
     const booking = await buildScriptedBookingOption();
     const ride = await bookRide({

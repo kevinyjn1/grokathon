@@ -1,6 +1,6 @@
 import approved from "@/data/routes.json";
 import { getDb } from "@/lib/db";
-import { getDemoMeta, listDemoDrivers } from "@/lib/demo/drivers";
+import { getDemoMeta, listDemoDrivers, releaseAssignedDriverIfDone } from "@/lib/demo/drivers";
 import {
   dispatchBrief,
   intakeAnswer,
@@ -201,14 +201,21 @@ export function buildDemoState(): DemoState {
   const startedAt = meta.runStartedAt;
   const rideId = startedAt ? latestRideId(meta.runRideId) : null;
   const ride = rideId ? getPublicRide(rideId) : null;
+  // Finished ride frees its driver so the next run can pick a human.
+  if (ride?.status === "done") releaseAssignedDriverIfDone(true);
   const elapsedMs = startedAt ? Math.max(0, Date.now() - Date.parse(startedAt)) : 0;
   const drivers = listDemoDrivers();
+  const assignedId = getDemoMeta().assignedDriverId ?? meta.assignedDriverId;
   const assigned = startedAt
-    ? drivers.find((driver) => driver.id === meta.assignedDriverId) ??
-      drivers.find((driver) => driver.duty === "busy") ??
+    ? drivers.find((driver) => driver.id === assignedId) ??
+      drivers.find((driver) => driver.id === meta.assignedDriverId) ??
+      (ride?.plan?.driverName
+        ? drivers.find((driver) => driver.name === ride.plan?.driverName)
+        : null) ??
       null
-    : drivers.find((driver) => driver.id === meta.assignedDriverId) ?? null;
-  const driverName = assigned?.name ?? "Alex";
+    : drivers.find((driver) => driver.id === assignedId) ?? null;
+  // Prefer the roster assignee; fall back to the ride plan name so dispatch matches the phones.
+  const driverName = assigned?.name ?? ride?.plan?.driverName ?? "Alex";
   const intake = intakeAnswer(ride);
   const brief = dispatchBrief(ride, driverName);
 
@@ -261,9 +268,9 @@ export function buildDemoState(): DemoState {
     elapsedMs: startedAt ? elapsedMs : 0,
     workflows,
     rideStatus: buildRideStatus(ride, Boolean(startedAt)),
-    drivers,
-    assignedDriverId: meta.assignedDriverId,
-    iframeBump: meta.iframeBump,
+    drivers: listDemoDrivers(),
+    assignedDriverId: assigned?.id ?? assignedId,
+    iframeBump: getDemoMeta().iframeBump,
     reasoning,
     ridePhase: startedAt ? phaseFromRide(ride) : null,
   };
