@@ -1,0 +1,246 @@
+{
+  "places": [
+    {
+      "id": "geddes",
+      "name": "Geddes Avenue",
+      "kind": "road",
+      "lat": 42.2731,
+      "lng": -83.7124,
+      "via": {
+        "lat": 42.2731,
+        "lng": -83.7124
+      },
+      "lookAt": {
+        "lat": 42.2724,
+        "lng": -83.7124
+      },
+      "line": "A tree-lined street of houses, with the road falling toward the river.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 135
+      }
+    },
+    {
+      "id": "arb",
+      "name": "Nichols Arboretum",
+      "kind": "park",
+      "lat": 42.28052,
+      "lng": -83.72841,
+      "via": {
+        "lat": 42.28052,
+        "lng": -83.72841
+      },
+      "lookAt": {
+        "lat": 42.2798,
+        "lng": -83.7276
+      },
+      "line": "Only the trees at the Washington Heights gate show from the road.",
+      "afterDark": "dark",
+      "photo": "photos/arboretum.jpg",
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "cedar-bend",
+      "name": "Cedar Bend Drive",
+      "kind": "road",
+      "lat": 42.2861,
+      "lng": -83.7354,
+      "via": {
+        "lat": 42.2861,
+        "lng": -83.7354
+      },
+      "lookAt": {
+        "lat": 42.2861,
+        "lng": -83.7346
+      },
+      "line": "A narrow wooded switchback above the river.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "broadway",
+      "name": "the Broadway bridge",
+      "kind": "bridge",
+      "lat": 42.2882,
+      "lng": -83.7462,
+      "via": {
+        "lat": 42.2882,
+        "lng": -83.7462
+      },
+      "lookAt": {
+        "lat": 42.2876,
+        "lng": -83.7454
+      },
+      "line": "The river crossing into the north side, with the depot roofs nearby.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "gandy",
+      "name": "the Gandy Dancer depot",
+      "kind": "downtown",
+      "lat": 42.2857,
+      "lng": -83.7434,
+      "via": {
+        "lat": 42.2857,
+        "lng": -83.7434
+      },
+      "lookAt": {
+        "lat": 42.2851,
+        "lng": -83.7426
+      },
+      "line": "The old stone depot and its canopy, from Depot Street.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "kerrytown",
+      "name": "Kerrytown market",
+      "kind": "market",
+      "lat": 42.285,
+      "lng": -83.7475,
+      "via": {
+        "lat": 42.285,
+        "lng": -83.7475
+      },
+      "lookAt": {
+        "lat": 42.285,
+        "lng": -83.7462
+      },
+      "line": "The market sheds and brick shops along Detroit Street.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "main-street",
+      "name": "Main Street",
+      "kind": "downtown",
+      "lat": 42.2804,
+      "lng": -83.7486,
+      "via": {
+        "lat": 42.2804,
+        "lng": -83.7486
+      },
+      "lookAt": {
+        "lat": 42.2804,
+        "lng": -83.7478
+      },
+      "line": "Shopfronts and the clock, close to the curb.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "michigan-theater",
+      "name": "the Michigan Theater marquee",
+      "kind": "downtown",
+      "lat": 42.2789,
+      "lng": -83.7421,
+      "via": {
+        "lat": 42.2789,
+        "lng": -83.7421
+      },
+      "lookAt": {
+        "lat": 42.2795,
+        "lng": -83.7414
+      },
+      "line": "The lit marquee over the sidewalk on East Liberty.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "old-west-side",
+      "name": "the Old West Side",
+      "kind": "downtown",
+      "lat": 42.2752,
+      "lng": -83.7554,
+      "via": {
+        "lat": 42.2752,
+        "lng": -83.7554
+      },
+      "lookAt": {
+        "lat": 42.274,
+        "lng": -83.7546
+      },
+      "line": "Porches and old houses along West Liberty.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 0
+      }
+    },
+    {
+      "id": "washtenaw",
+      "name": "Washtenaw Avenue",
+      "kind": "road",
+      "lat": 42.2704,
+      "lng": -83.7288,
+      "via": {
+        "lat": 42.2704,
+        "lng": -83.7288
+      },
+      "lookAt": {
+        "lat": 42.2698,
+        "lng": -83.728
+      },
+      "line": "Storefronts and street lights on the way east.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 49
+      }
+    },
+    {
+      "id": "union",
+      "name": "the Michigan Union",
+      "kind": "campus",
+      "lat": 42.27517,
+      "lng": -83.74091,
+      "via": {
+        "lat": 42.27517,
+        "lng": -83.74091
+      },
+      "lookAt": {
+        "lat": 42.27517,
+        "lng": -83.7408
+      },
+      "line": "The stone front of the Union on State Street.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "union": 49
+      }
+    }
+  ]
+}
