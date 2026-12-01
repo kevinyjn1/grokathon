@@ -18,8 +18,11 @@ export function DemoLiveMap({
   const carRef = useRef<L.CircleMarker | null>(null);
   const rafRef = useRef<number | null>(null);
   const polyRef = useRef(polyline);
-  polyRef.current = polyline;
   const key = polyline.map((point) => `${point[0].toFixed(5)},${point[1].toFixed(5)}`).join(";");
+
+  useEffect(() => {
+    polyRef.current = polyline;
+  }, [polyline]);
 
   useEffect(() => {
     const element = node.current;
@@ -125,7 +128,7 @@ export function DemoLiveMap({
     layersRef.current = [glow, path, car];
     carRef.current = car;
     try {
-      map.fitBounds(path.getBounds(), { padding: [18, 18], maxZoom: 13 });
+      map.fitBounds(path.getBounds(), { padding: [28, 28], maxZoom: 13 });
     } catch {
       // ignore
     }

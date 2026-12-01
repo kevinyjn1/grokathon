@@ -186,7 +186,7 @@ async function demoPath(browser) {
   });
 
   // Seed a leftover Kerrytown ride, then Reset must clear it.
-  await fetch(`${BASE}/api/book`, {
+  await fetch(`${BASE}/api/rides/book`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -208,7 +208,7 @@ async function demoPath(browser) {
         waypoints: [],
       },
     }),
-  }).catch(() => null);
+  }).catch((err) => logLine(`[demo] seed leftover failed: ${err?.message || err}`));
 
   await page.goto(`${BASE}/demo?shoot=1`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForSelector('[data-testid="demo-run"]', { timeout: 30000 });

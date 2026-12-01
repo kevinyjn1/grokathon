@@ -5,16 +5,33 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { tiles } from "@/lib/palette";
 
+const EDGE_PAD = 28;
+
 export function DriverRouteMap({
   line,
   className = "h-full w-full",
+  fitPadBottom = 120,
 }: {
   line: [number, number][] | null;
   className?: string;
+  fitPadBottom?: number;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const boundsRef = useRef<L.LatLng[] | null>(null);
+  const padBottomRef = useRef(fitPadBottom);
   const lineKey = line?.map((point) => point.join(",")).join(";") ?? "";
+  padBottomRef.current = fitPadBottom;
+
+  function fitRoute(map: L.Map) {
+    const bounds = boundsRef.current;
+    if (!bounds || bounds.length < 2) return;
+    map.fitBounds(L.latLngBounds(bounds), {
+      paddingTopLeft: [EDGE_PAD, EDGE_PAD],
+      paddingBottomRight: [EDGE_PAD, Math.max(EDGE_PAD, padBottomRef.current)],
+      maxZoom: 15,
+    });
+  }
 
   useEffect(() => {
     const element = node.current;
@@ -35,6 +52,7 @@ export function DriverRouteMap({
     const syncSize = () => {
       if (mapRef.current !== map) return;
       map.invalidateSize({ animate: false });
+      fitRoute(map);
     };
     const frame = requestAnimationFrame(syncSize);
     const late = window.setTimeout(syncSize, 120);
@@ -56,6 +74,7 @@ export function DriverRouteMap({
     if (!map) return;
     const drawn: L.Layer[] = [];
     const latLngs = (line ?? []).map(([lat, lng]) => L.latLng(lat, lng));
+    boundsRef.current = latLngs.length >= 2 ? latLngs : null;
     if (latLngs.length >= 2) {
       drawn.push(
         L.polyline(latLngs, {
@@ -83,10 +102,11 @@ export function DriverRouteMap({
           fillOpacity: 1,
         }).addTo(map),
       );
-      map.fitBounds(path.getBounds(), { padding: [36, 36], maxZoom: 15 });
+      fitRoute(map);
       const frame = requestAnimationFrame(() => {
         if (mapRef.current !== map) return;
         map.invalidateSize();
+        fitRoute(map);
       });
       return () => {
         cancelAnimationFrame(frame);
@@ -96,7 +116,7 @@ export function DriverRouteMap({
     return () => {
       for (const layer of drawn) layer.remove();
     };
-  }, [line, lineKey]);
+  }, [line, lineKey, fitPadBottom]);
 
   return (
     <div className={`relative overflow-hidden bg-[#0b0b0c] ${className}`} data-testid="driver-route-map">

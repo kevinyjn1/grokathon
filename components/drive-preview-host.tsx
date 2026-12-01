@@ -1,8 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, type ErrorInfo, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
-import { closeDrivePreview, getDrivePreviewRouteId, subscribeDrivePreview } from "@/lib/drive-preview";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import {
+  closeDrivePreview,
+  getDrivePreviewState,
+  subscribeDrivePreview,
+} from "@/lib/drive-preview";
 import { getRoute } from "@/lib/catalog";
 
 type PreviewProps = { routeId: string; onClose?: () => void };
@@ -75,37 +79,55 @@ class PreviewBoundary extends Component<
   }
 }
 
-function useDrivePreviewRouteId() {
-  return useSyncExternalStore(subscribeDrivePreview, getDrivePreviewRouteId, () => null);
+function useDrivePreviewState() {
+  return useSyncExternalStore(subscribeDrivePreview, getDrivePreviewState, () => ({
+    active: null as string | null,
+    warm: null as string | null,
+  }));
+}
+
+function useIsClient() {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 }
 
 /** Mount once in root layout. Every "Play the drive" button calls openDrivePreview(). */
 export function DrivePreviewHost() {
-  const routeId = useDrivePreviewRouteId();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const { active, warm } = useDrivePreviewState();
+  const mounted = useIsClient();
+  const routeId = active ?? warm;
+  const visible = Boolean(active);
 
   useEffect(() => {
-    if (!routeId) return;
+    if (!visible) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeDrivePreview();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [routeId]);
+  }, [visible]);
 
   if (!mounted || !routeId) return null;
   const route = getRoute(routeId);
 
   return (
     <div
-      data-testid="drive-player"
+      data-testid={visible ? "drive-player" : "drive-player-preload"}
       data-drive-route={routeId}
       data-drive-name={route?.name ?? ""}
-      className="fixed inset-0 z-[90] bg-black"
+      data-drive-warm={visible ? "0" : "1"}
+      aria-hidden={!visible}
+      className={
+        visible
+          ? "fixed inset-0 z-[90] bg-black"
+          : "pointer-events-none fixed top-0 left-[-120vw] z-0 h-[100vh] w-[100vw] overflow-hidden opacity-0"
+      }
     >
       <PreviewBoundary routeId={routeId}>
+        {/* Keep capture=false so warm→open does not remount / reload tiles. */}
         <DriveFlythroughLazy routeId={routeId} onClose={closeDrivePreview} />
       </PreviewBoundary>
     </div>

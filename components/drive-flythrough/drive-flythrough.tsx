@@ -101,12 +101,15 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
   const steadyRef = useRef(false);
   const finishedRef = useRef(false);
 
-  const [unavailable, setUnavailable] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const missing = !route || !path;
+  const [unavailable, setUnavailable] = useState(missing);
+  const [loading, setLoading] = useState(!missing);
   const [fading, setFading] = useState(false);
   const [finished, setFinished] = useState(false);
 
-  pathRef.current = path;
+  useEffect(() => {
+    pathRef.current = path;
+  }, [path]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -117,11 +120,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
   }, [onClose, capture]);
 
   useEffect(() => {
-    if (!route || !path) {
-      setUnavailable(true);
-      setLoading(false);
-      return;
-    }
+    if (!route || !path) return;
     const activeRoute = route;
     const activePath = path;
 
@@ -142,10 +141,6 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
     progressRef.current = 0;
     elapsedRef.current = 0;
     lastTsRef.current = 0;
-    setFinished(false);
-    setLoading(true);
-    setFading(false);
-    setUnavailable(false);
 
     const rangeM = activePath.cameraRangeM;
 
