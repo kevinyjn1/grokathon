@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { listScenicRoutes } from "@/lib/catalog";
-import { ButtonLink, TextLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 
 const HERO = "/hero/huron-river.jpg";
@@ -29,22 +30,43 @@ export default function Home() {
           </header>
           <div id="content" className="mt-auto px-5 pb-10 md:px-8 md:pb-14">
             <h1 className="max-w-xl text-[34px] leading-[38px] font-semibold tracking-[-0.02em] text-white">Take the long way.</h1>
-            <p className="mt-3 max-w-md text-[16px] leading-[22px] text-[#e8e8ed]">Grok picks the scenic road. You just ride.</p>
-            <div className="mt-8 flex flex-col items-start gap-4">
-              <ButtonLink href="/ride?new=1" size="lg" className="min-w-[220px]" data-testid="cta-plan">
+            <p className="mt-3 max-w-md text-[16px] leading-[22px] text-[#e8e8ed]">
+              A scenic ride. Grok picks the road. Your driver keeps 80%.
+            </p>
+            <div className="mt-8 flex w-full max-w-md flex-col gap-3">
+              <ButtonLink href="/ride?new=1" size="lg" className="w-full" data-testid="cta-plan">
                 Plan a ride
               </ButtonLink>
-              <TextLink href="/driver" data-testid="cta-driver" className="text-[13px] text-[#a1a1a6]">
-                I drive
-              </TextLink>
+              <div className="grid grid-cols-2 gap-3">
+                <Link
+                  href="/driver"
+                  data-testid="cta-driver"
+                  className="rounded-[16px] border border-white/15 bg-black/55 px-4 py-3 text-white"
+                >
+                  <span className="block text-[15px] font-semibold">I drive</span>
+                  <span className="mt-1 block text-[13px] leading-snug text-[#a1a1a6]">Keep 80% of the fare</span>
+                </Link>
+                <Link
+                  href="/tours"
+                  data-testid="cta-tours"
+                  className="rounded-[16px] border border-white/15 bg-black/55 px-4 py-3 text-white"
+                >
+                  <span className="block text-[15px] font-semibold">Campus tours</span>
+                  <span className="mt-1 block text-[13px] leading-snug text-[#a1a1a6]">For admissions</span>
+                </Link>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-5xl px-5 py-12 md:px-8">
-        <h2 className="text-[22px] leading-[26px] font-semibold tracking-[-0.02em]">Roads tonight</h2>
-        <ul className="mt-6 grid gap-4 md:grid-cols-3">
+      {scenic.length > 0 ? (
+        <section className="mx-auto w-full max-w-5xl px-5 py-12 md:px-8">
+          <h2 className="text-[22px] leading-[26px] font-semibold tracking-[-0.02em]">Roads tonight</h2>
+          <p className="mt-2 max-w-xl text-[15px] leading-snug text-muted">
+            Grok chooses among these. Scenic time is a premium on the $11 base fare.
+          </p>
+          <ul className="mt-6 grid gap-4 md:grid-cols-3">
           {scenic.map((route) => {
             const point = route.coordinates[Math.floor(route.coordinates.length * 0.35)] ?? route.coordinates[0];
             const photo = `/api/streetview?lat=${point[0]}&lng=${point[1]}&heading=35`;
@@ -59,8 +81,9 @@ export default function Home() {
               </li>
             );
           })}
-        </ul>
-      </section>
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

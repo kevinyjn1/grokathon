@@ -111,12 +111,10 @@ async function googleOptions(origin: LatLng, destination: LatLng): Promise<Route
 }
 
 function scenicOptions(origin: LatLng, destination: LatLng, fastestMinutes: number | null): RouteOption[] {
-  const curated = loadCuratedRoutes().filter((route) => !route.direct && nearEndpoint(route, origin, destination));
-  const ranked = curated.length
-    ? curated
-    : loadCuratedRoutes()
-        .filter((route) => !route.direct)
-        .slice(0, 2);
+  // Only roads that actually start and end at this pickup and drop-off.
+  // A North Campus trace must not be offered for a trip that ends somewhere else.
+  const ranked = loadCuratedRoutes().filter((route) => !route.direct && nearEndpoint(route, origin, destination));
+  if (!ranked.length) return [];
   // Modest scenic first (Arb & River) so Grok's default pick is +4 min, not the long river.
   const preferred = [...ranked].sort((a, b) => {
     const rank = (route: CuratedRoute) => {

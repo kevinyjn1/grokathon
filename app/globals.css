@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, "Inter Tight", sans-serif;
-  --font-display: var(--font-geist), ui-sans-serif, system-ui, "Inter Tight", sans-serif;
+  --font-sans: var(--font-geist), Arial, ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist), Arial, ui-sans-serif, system-ui, sans-serif;
   --color-canvas: #000000;
   --color-surface: #161618;
   --color-raised: #1f1f22;
@@ -74,6 +74,9 @@
     background: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
     font-variant-numeric: tabular-nums;
   }
 
@@ -97,6 +100,10 @@
   label {
     overflow-wrap: anywhere;
   }
+}
+
+html[data-started="1"] [data-startup] {
+  display: none;
 }
 
 .leaflet-container {

@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
-import { Inter_Tight } from "next/font/google";
+import localFont from "next/font/local";
 import { AgentationToolbar } from "@/components/agentation-toolbar";
 import { DrivePreviewHost } from "@/components/drive-preview-host";
+import { STARTUP_BOOT, Startup } from "@/components/startup";
 import { THEME_BOOT } from "@/lib/theme";
 import "./globals.css";
 
-const sans = Inter_Tight({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const gtaArtDeco = localFont({
+  src: [
+    { path: "./fonts/gta-art-deco-regular.ttf", weight: "400", style: "normal" },
+    { path: "./fonts/gta-art-deco-medium.ttf", weight: "500", style: "normal" },
+    { path: "./fonts/gta-art-deco-medium.ttf", weight: "600", style: "normal" },
+  ],
   variable: "--font-geist",
   display: "swap",
+  adjustFontFallback: "Arial",
+  fallback: ["Arial", "ui-sans-serif", "system-ui", "sans-serif"],
 });
 
 export const metadata: Metadata = {
@@ -20,11 +26,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} h-full antialiased`}>
+    <html lang="en" suppressHydrationWarning className={`${gtaArtDeco.variable} h-full antialiased`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <script dangerouslySetInnerHTML={{ __html: STARTUP_BOOT }} />
       </head>
       <body className="min-h-full bg-canvas font-sans text-base font-normal text-ink">
+        <Startup />
         {children}
         <DrivePreviewHost />
         <AgentationToolbar />

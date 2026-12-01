@@ -3,13 +3,17 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { BackButton } from "@/components/back-button";
+import { CrewRoster } from "@/components/driver/crew-roster";
 import { useDriverBoard } from "@/components/driver/use-driver-board";
 import { FleetConsole } from "@/components/robotaxi/fleet-console";
 import { getDriver, getRoute } from "@/lib/catalog";
+import { fareParts } from "@/lib/interpret";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
 import { getFleetRoute, resolveScenicRouteId } from "@/lib/fleet-sim";
 import { friendlyRideLabel, routeDisplayName, scenicDeltaLabel, shortDriverBrief } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import "@/components/driver/driver-theme.css";
 
 const DriverRouteMap = dynamic(
@@ -50,6 +54,42 @@ function activeRouteName(ride: Ride, override?: string | null) {
   return routeDisplayName(ride);
 }
 
+const DRIVER_STEPS = ["Accept", "Arrived", "Start", "Finish"] as const;
+
+/** index 0–3 is the live step. -1 is the empty legend. 4 means the ride is finished. */
+function DriverSteps({ index }: { index: number }) {
+  return (
+    <ol aria-label="Ride steps" className="grid grid-cols-4 gap-2">
+      {DRIVER_STEPS.map((label, step) => {
+        const state = step < index ? "done" : step === index ? "now" : "next";
+        return (
+          <li key={label} aria-current={state === "now" ? "step" : undefined} className="min-w-0">
+            <span
+              className={cn(
+                "mb-2 block h-0.5 rounded-full",
+                state === "now" ? "bg-[#f5b544]" : state === "done" ? "bg-white/70" : "bg-white/15",
+              )}
+              aria-hidden
+            />
+            <span
+              className={cn(
+                "block truncate text-[12px] leading-4",
+                state === "now"
+                  ? "font-semibold text-[#f5b544]"
+                  : state === "done"
+                    ? "font-medium text-white"
+                    : "font-medium text-[var(--driver-text-3)]",
+              )}
+            >
+              {label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function DriverConsole({ embed = false, rideId = null }: { embed?: boolean; rideId?: string | null }) {
   const { board, open, openId, setOpenId, error, setError, pending, run } = useDriverBoard(rideId);
   const [robotaxi, setRobotaxi] = useState(false);
@@ -72,12 +112,12 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
     if (playId) warmDrivePreview(playId);
   }, [playId]);
 
-  const driverProfile = getDriver(open?.plan?.driverName);
+  const driverProfile = getDriver(open?.plan?.driverName) ?? getDriver("Alex");
   const youAre = driverProfile
     ? `${driverProfile.name} · ${driverProfile.car}`
     : open?.plan?.driverName
       ? open.plan.driverName
-      : "Alex · Honda Accord";
+      : "Alex · Model Y";
 
   async function acceptRide() {
     if (!open) return;
@@ -116,13 +156,29 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
   const showInRide = Boolean(open && (open.status === "en_route" || (open.accepted && open.status === "assigned")));
   const showDone = Boolean(open && open.status === "done");
   const waiting = queue.filter((ride) => ride.status === "assigned" && !ride.accepted);
+  const todayEarnings = (board?.rides ?? [])
+    .filter((ride) => ride.status === "done")
+    .reduce((sum, ride) => sum + fareParts(ride.extraMinutes ?? 0, ride.urgent).driver, 0);
+  const offerPay = open ? fareParts(open.extraMinutes ?? 0, open.urgent) : null;
+  const stepIndex = showDone ? 4 : showQueue ? 0 : showInRide ? (!arrived ? 1 : !tripStarted ? 2 : 3) : -1;
+  const inRidePhase = tripStarted ? "Riding" : arrived ? "At pickup" : "To pickup";
+  const inRideDetail = tripStarted
+    ? "The car is on the road."
+    : arrived
+      ? "Start when the rider is in. The car stays until then."
+      : "Drive to the pickup.";
 
   return (
     <div className="driver-shell relative min-h-dvh" data-testid="driver-console">
+      {robotaxi && !embed ? (
+        <BackButton onClick={() => setRobotaxi(false)} />
+      ) : (
+        <BackButton href="/" />
+      )}
       {robotaxi ? (
         <div className="flex min-h-dvh flex-col">
           {!embed ? (
-            <header className="flex items-center justify-between gap-3 px-5 py-4">
+            <header className="flex items-center justify-between gap-3 py-4 pr-5 pl-[128px]">
               <p className="text-[15px] font-semibold">Tesla Robotaxi</p>
               <button
                 type="button"
@@ -156,38 +212,47 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
 
           <div className="relative z-20 flex w-full shrink-0 flex-col lg:max-w-[480px] lg:border-l lg:border-[var(--driver-line)]">
             {!embed ? (
-              <div className="flex items-center justify-between gap-3 px-5 pt-5">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pt-4">
+                <div className="min-w-0">
                   <p className="text-[13px] font-medium text-[var(--driver-text-3)]">The Long Way</p>
-                  <p className="text-[16px] font-semibold">Driver</p>
-                  <p className="mt-1 text-[13px] text-[var(--driver-text-2)]" data-testid="driver-identity">
+                  <p className="text-[22px] leading-[26px] font-semibold">Driver</p>
+                  <p className="mt-1 truncate text-[14px] text-[var(--driver-text-2)]" data-testid="driver-identity">
                     {youAre}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Link href="/ride?new=1" className="driver-text-btn">
-                    Rider
-                  </Link>
-                  <button
-                    type="button"
-                    className="driver-ghost !h-10 !min-h-10 !w-auto px-4 text-[13px]"
-                    aria-pressed={robotaxi}
-                    onClick={() => setRobotaxi(true)}
-                    data-testid="robotaxi-toggle"
-                  >
-                    Robotaxi
-                  </button>
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  <p className="text-right" data-testid="driver-today">
+                    <span className="block text-[12px] font-medium text-[var(--driver-text-3)]">Earned today</span>
+                    <span className="text-[18px] leading-6 font-semibold">${todayEarnings}</span>
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Link href="/ride?new=1" className="driver-text-btn">
+                      Rider
+                    </Link>
+                    <button
+                      type="button"
+                      className="driver-ghost !h-10 !min-h-10 !w-auto px-4 text-[13px]"
+                      aria-pressed={robotaxi}
+                      onClick={() => setRobotaxi(true)}
+                      data-testid="robotaxi-toggle"
+                    >
+                      Robotaxi
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="px-5 pt-4">
-                <p className="text-[13px] text-[var(--driver-text-2)]" data-testid="driver-identity">
+              <div className="flex items-center justify-between gap-3 px-5 pt-4">
+                <p className="min-w-0 truncate text-[14px] text-[var(--driver-text-2)]" data-testid="driver-identity">
                   {youAre}
+                </p>
+                <p className="shrink-0 text-[13px] text-[var(--driver-text-2)]" data-testid="driver-today">
+                  Today ${todayEarnings}
                 </p>
               </div>
             )}
 
-            <section className="sheet sheet-solid sheet-enter flex max-h-[58dvh] flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1 lg:max-h-none lg:min-h-[calc(100dvh-96px)] lg:rounded-none lg:border-0">
+            <section className="sheet sheet-solid sheet-enter flex max-h-[58dvh] flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1 lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0">
               <div className="sheet-handle lg:hidden" aria-hidden />
 
               {error ? (
@@ -199,10 +264,17 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               {!board ? <p className="text-[14px] text-[var(--driver-text-2)]">Loading…</p> : null}
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                {open && stepIndex >= 0 ? (
+                  <div className="mb-4">
+                    <DriverSteps index={stepIndex} />
+                  </div>
+                ) : null}
+
                 {showQueue && open ? (
                   <div data-testid="driver-request">
+                    <p className="text-[13px] font-semibold text-[#f5b544]">New request</p>
                     {thumbs.length > 0 ? (
-                      <div className="mb-3 flex gap-2">
+                      <div className="mt-3 flex gap-2">
                         {thumbs.map((thumb) => (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -217,16 +289,22 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                         ))}
                       </div>
                     ) : null}
-                    <p className="truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
-                    <p className="mt-2 text-[14px] text-[var(--driver-text-2)]">
+                    <p className="mt-3 truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
+                    <p className="mt-2 text-[15px] leading-snug text-[var(--driver-text-2)]">
                       {scenicDeltaLabel(open)} · {activeRouteName(open, routeOverride)}
                     </p>
-                    <p className="mt-3 text-[16px]">{shortDriverBrief(open.plan?.brief)}</p>
+                    <p className="mt-3 text-[16px] leading-snug">{shortDriverBrief(open.plan?.brief)}</p>
+                    {offerPay ? (
+                      <p className="mt-3 text-[15px]" data-testid="driver-earn">
+                        <span className="font-semibold">You earn ${offerPay.driver}</span>
+                        <span className="text-[var(--driver-text-2)]"> · 80% · rider pays ${offerPay.total}</span>
+                      </p>
+                    ) : null}
                     <div className="mt-3 flex gap-2 overflow-x-auto">
                       {chipsFor(open).map((chip) => (
                         <span
                           key={chip}
-                          className="rounded-full bg-[#1f1f22] px-3 py-1.5 text-[15px] font-medium text-white"
+                          className="inline-flex h-9 items-center rounded-full bg-[#1f1f22] px-3 text-[14px] font-medium text-white"
                         >
                           {chip}
                         </span>
@@ -235,7 +313,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                     {playId ? (
                       <button
                         type="button"
-                        className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-[#1f1f22] px-5 text-[15px] font-semibold text-white"
+                        className="driver-ghost mt-4"
                         data-testid="play-drive"
                         onClick={() => openDrivePreview(playId)}
                       >
@@ -256,7 +334,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                           <li key={ride.rideId}>
                             <button
                               type="button"
-                              className="flex w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left text-[14px] hover:bg-[#1f1f22]"
+                              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[12px] px-3 text-left text-[14px] hover:bg-[#1f1f22]"
                               onClick={() => {
                                 setOpenId(ride.rideId);
                                 setKeptSuggestionId(null);
@@ -284,7 +362,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                         data-testid="reroute-banner"
                       >
                         <p className="text-[16px] font-semibold">{openSuggestion.text}</p>
-                        <div className="mt-4 flex gap-3">
+                        <div className="driver-row mt-4 flex gap-3">
                           <button
                             type="button"
                             className="driver-cta"
@@ -320,21 +398,46 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                       </p>
                     ) : null}
 
-                    <p className="truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
-                    <p className="mt-2 text-[14px] text-[var(--driver-text-2)]">
-                      {tripStarted ? "Riding" : arrived ? "At pickup" : "En route"} · {activeRouteName(open, routeOverride)}
-                    </p>
+                    <p className="text-[13px] font-semibold text-[#f5b544]">{inRidePhase}</p>
+                    <p className="mt-2 truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
+                    <p className="mt-2 text-[15px] leading-snug text-[var(--driver-text-2)]">{inRideDetail}</p>
+                    <p className="mt-2 text-[15px] text-[var(--driver-text-2)]">{activeRouteName(open, routeOverride)}</p>
+                    {offerPay ? (
+                      <p className="mt-3 text-[15px]" data-testid="driver-earn">
+                        <span className="font-semibold">You earn ${offerPay.driver}</span>
+                        <span className="text-[var(--driver-text-2)]"> · 80%</span>
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
 
                 {showDone && open ? (
                   <div data-testid="driver-done">
-                    <p className="text-[22px] font-semibold">Ride complete</p>
-                    <p className="mt-2 text-[14px] text-[var(--driver-text-2)]">{friendlyRideLabel(open)}</p>
+                    <p className="text-[13px] font-medium text-[var(--driver-text-3)]">Finished</p>
+                    <p className="mt-2 text-[22px] leading-[26px] font-semibold">Ride complete</p>
+                    <p className="mt-2 text-[15px] text-[var(--driver-text-2)]">{friendlyRideLabel(open)}</p>
+                    {offerPay ? (
+                      <p className="mt-3 text-[15px]">
+                        <span className="font-semibold">You earned ${offerPay.driver}</span>
+                        <span className="text-[var(--driver-text-2)]"> · 80%</span>
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
 
-                {!open && board ? <p className="text-[16px]">No rides waiting.</p> : null}
+                {!open && board ? (
+                  <div data-testid="driver-empty">
+                    <p className="text-[22px] leading-[26px] font-semibold">No rides waiting</p>
+                    <p className="mt-2 text-[15px] leading-[21px] text-[var(--driver-text-2)]">
+                      Grok sends the next job here. Accept it, arrive, start the ride, then finish.
+                    </p>
+                    <div className="mt-5">
+                      <DriverSteps index={-1} />
+                    </div>
+                  </div>
+                ) : null}
+
+                {!embed ? <CrewRoster /> : null}
               </div>
 
               {showQueue && open ? (

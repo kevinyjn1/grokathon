@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BackButton } from "@/components/back-button";
+import { playableRouteId } from "@/lib/drive-preview";
 import { googleMapsKey, loadGoogleMaps } from "@/lib/google-maps";
 import { getGlideRoute, sightDistances } from "@/lib/polyline";
 import {
@@ -65,10 +67,11 @@ function applyCamera(map: Map3D, pose: SmoothedPose, rangeM: number) {
 }
 
 export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlythroughProps) {
-  const route = useMemo(() => getGlideRoute(routeId), [routeId]);
+  const glideId = useMemo(() => playableRouteId(routeId), [routeId]);
+  const route = useMemo(() => getGlideRoute(glideId), [glideId]);
   const path = useMemo(
-    () => (route ? buildFlythroughPath(route.coordinates, routeId, route.sights) : null),
-    [route, routeId],
+    () => (route ? buildFlythroughPath(route.coordinates, glideId, route.sights) : null),
+    [route, glideId],
   );
   const sights = useMemo(() => {
     if (!route || !path) return [] as Array<{ name: string; distance: number }>;
@@ -481,6 +484,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
   if (!route) {
     return (
       <div className="flythrough" role="dialog" aria-modal="true" aria-label="Drive flythrough">
+        {!capture ? <BackButton onClick={onClose} layer="player" /> : null}
         <div className="flythrough__fallback">
           <p>Route not found.</p>
           <button type="button" className="flythrough__action" onClick={onClose} data-testid="flythrough-close">
@@ -503,6 +507,8 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
         <div ref={progressFillRef} className="flythrough__progress-fill" />
       </div>
 
+      {!capture ? <BackButton onClick={onClose} layer="player" /> : null}
+
       <div className="flythrough__top-left">
         <p className="flythrough__route-name">{route.name}</p>
       </div>
@@ -520,7 +526,6 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
       ) : null}
 
       <div ref={hostRef} className="flythrough__map" style={{ pointerEvents: "none" }} />
-      {!unavailable ? <div className="flythrough__car" aria-hidden /> : null}
 
       <div ref={captionRef} className="flythrough__caption" aria-live="polite" />
 

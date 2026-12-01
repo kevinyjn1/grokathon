@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { after, test } from "node:test";
-import { postSignedJson, WEBHOOK_TIMEOUT_MS, webhookSignature } from "../lib/webhook";
+import { bearerForWebhook, postSignedJson, WEBHOOK_TIMEOUT_MS, webhookSignature } from "../lib/webhook";
 
 const saved = {
   secret: process.env.GROK_WEBHOOK_SECRET,
@@ -79,6 +79,17 @@ test("postSignedJson signs the exact body against an echo server", async () => {
     assert.equal(unsigned.signed, false);
     assert.equal(echo.hits[2]?.headers["x-test-sig"], undefined);
     assert.equal(echo.hits[2]?.headers["x-longway-signature"], undefined);
+
+    const intakeUrl = `http://127.0.0.1:${echo.port}/intake`;
+    process.env.GROK_WEBHOOK_URL_INTAKE = intakeUrl;
+    process.env.GROK_WEBHOOK_KEY_INTAKE = "routine-secret";
+    const authed = await postSignedJson(intakeUrl, { event: "intake.message", ok: true });
+    assert.equal(authed.signed, true);
+    assert.equal(echo.hits[3]?.headers.authorization, "Bearer routine-secret");
+    assert.equal(bearerForWebhook(intakeUrl), "routine-secret");
+    assert.equal(bearerForWebhook(`http://127.0.0.1:${echo.port}/other`), "");
+    delete process.env.GROK_WEBHOOK_URL_INTAKE;
+    delete process.env.GROK_WEBHOOK_KEY_INTAKE;
   } finally {
     await echo.close();
   }

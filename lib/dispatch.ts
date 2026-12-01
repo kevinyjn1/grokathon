@@ -1,4 +1,5 @@
 import { directRouteFor, getDriver, getRoute, getSoundtrack } from "@/lib/catalog";
+import { pickFreeDriver } from "@/lib/demo/drivers";
 import { HttpError } from "@/lib/errors";
 import { pickupLabel } from "@/lib/format";
 import { pickRouteIdForPrefs, pickSoundtrackForPrefs, writePersonaBrief } from "@/lib/persona-route";
@@ -80,7 +81,7 @@ export function buildPlan(filing: Filing): RidePlan {
     direct: filing.urgent || route.direct || filing.rideType === "direct",
     urgent: filing.urgent,
   });
-  const driverName = filing.urgent ? "Jordan" : "Alex";
+  const driverName = pickFreeDriver()?.name ?? null;
   return {
     routeId: route.routeId,
     soundtrackId: sound.soundtrackId,

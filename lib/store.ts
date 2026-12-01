@@ -1,8 +1,10 @@
 import { catalogForAgent, drivers, getRoute, soundtracks } from "@/lib/catalog";
 import { loadCuratedRoutes } from "@/lib/curated-routes";
+import { companionTurn } from "@/lib/companion";
 import { decideTurn, type CustomFile } from "@/lib/concierge";
 import { getCampusPlace } from "@/lib/campus-places";
 import { getDb } from "@/lib/db";
+import { availableDriverName, followLiveRide, listDemoDrivers, releaseDriverByName } from "@/lib/demo/drivers";
 import { buildPlan, chooseRoute, planFrom, shortenedBrief } from "@/lib/dispatch";
 import { HttpError } from "@/lib/errors";
 import { chooseFare, confirmation, filingFrom, missingFields, riderTranscript } from "@/lib/interpret";
@@ -324,9 +326,10 @@ function saveFiling(rideId: string, filing: Filing) {
 
 function savePlan(rideId: string, plan: RidePlan) {
   const now = new Date().toISOString();
+  const status = plan.driverName ? "assigned" : "filed";
   db()
-    .prepare("UPDATE rides SET status = 'assigned', plan = ?, updated_at = ? WHERE id = ?")
-    .run(JSON.stringify(plan), now, rideId);
+    .prepare("UPDATE rides SET status = ?, plan = ?, updated_at = ? WHERE id = ?")
+    .run(status, JSON.stringify(plan), now, rideId);
 }
 
 function alignWithRoute(filing: Filing) {
@@ -389,7 +392,9 @@ function applyPlan(id: string, plan: RidePlan) {
   const route = getRoute(plan.routeId);
   logActivity({
     kind: "agent",
-    title: `Plan for ${id} · ${plan.driverName} · ${plan.routeId} · ${plan.soundtrackName ?? "no soundtrack"}`,
+    title: plan.driverName
+      ? `Plan for ${id} · ${plan.driverName} · ${plan.routeId} · ${plan.soundtrackName ?? "no soundtrack"}`
+      : `Waiting for a free driver · ${id}`,
     detail: plan,
     rideId: id,
   });
@@ -398,17 +403,20 @@ function applyPlan(id: string, plan: RidePlan) {
     addMessage(
       id,
       "grok",
-      confirmation({
-        urgent: ride.urgent,
-        driverName: plan.driverName ?? "Your driver",
-        routeName: route?.name ?? plan.routeId,
-        soundtrackName: plan.soundtrackName,
-        pickup: ride.pickup ?? "Central Campus",
-        pickupTime: plan.pickupTime,
-        fare: ride.fare ?? "",
-      }),
+      plan.driverName
+        ? confirmation({
+            urgent: ride.urgent,
+            driverName: plan.driverName,
+            routeName: route?.name ?? plan.routeId,
+            soundtrackName: plan.soundtrackName,
+            pickup: ride.pickup ?? "Central Campus",
+            pickupTime: plan.pickupTime,
+            fare: ride.fare ?? "",
+          })
+        : "Waiting for a free driver.",
     );
   }
+  followLiveRide(id, plan.driverName);
 }
 
 export function planRide(id: string, input: Record<string, unknown>) {
@@ -443,16 +451,22 @@ async function fileCustom(id: string, custom: CustomFile, callbackBaseUrl?: stri
   const existing = requireRide(id);
   if (existing.status === "done" || existing.status === "en_route") throw new HttpError(409, "This ride can't be filed now");
   const now = new Date().toISOString();
-  const plan = { ...custom.plan, routeId: custom.plan.routeId || "awaiting-roads" };
+  const driverName = availableDriverName(custom.plan.driverName);
+  const plan = {
+    ...custom.plan,
+    routeId: custom.plan.routeId || "awaiting-roads",
+    driverName,
+  };
   const firstFile = existing.status === "talking" || existing.status === "filed";
   db()
     .prepare(
       `UPDATE rides SET
-        status = 'assigned', pickup = ?, destination = ?, mood = ?, talk = ?, extra_minutes = ?, ride_type = ?,
+        status = ?, pickup = ?, destination = ?, mood = ?, talk = ?, extra_minutes = ?, ride_type = ?,
         urgent = ?, fare = ?, accepted = ?, plan = ?, updated_at = ?
        WHERE id = ?`,
     )
     .run(
+      driverName ? "assigned" : "filed",
       custom.pickup,
       custom.destination,
       custom.mood,
@@ -460,12 +474,13 @@ async function fileCustom(id: string, custom: CustomFile, callbackBaseUrl?: stri
       custom.extraMinutes,
       custom.rideType,
       custom.urgent ? 1 : 0,
-      custom.fare,
+      chooseFare(custom.extraMinutes, custom.urgent),
       existing.accepted ? 1 : 0,
       JSON.stringify(plan),
       now,
       id,
     );
+  followLiveRide(id, driverName);
   logActivity({
     kind: "agent",
     title: `Filed ${id} · ${custom.destination} · ${custom.extraMinutes} min · ${custom.talk}`,
@@ -544,9 +559,9 @@ async function runConcierge(id: string, callbackBaseUrl?: string) {
 export function replyToRider(id: string, raw: string) {
   const text = typeof raw === "string" ? raw.trim() : "";
   if (!text) throw new HttpError(400, "Reply is empty");
-  if (text.length > 300) throw new HttpError(400, "Reply must be 300 characters or fewer");
+  if (text.length > 500) throw new HttpError(400, "Reply must be 500 characters or fewer");
   const ride = requireRide(id);
-  if (ride.status !== "talking") throw new HttpError(409, "Grok can only reply while the ride is still talking");
+  if (ride.status === "done") throw new HttpError(409, "This ride is already done");
   addMessage(id, "grok", text);
   const snippet = text.length > 80 ? `${text.slice(0, 79)}…` : text;
   logActivity({
@@ -693,7 +708,7 @@ export async function bookRide(input: {
     routeId: input.option.routeId || (rideType === "direct" ? "fuller-direct" : "huron-river-drive"),
     soundtrackId: sound.soundtrackId,
     soundtrackName: sound.soundtrackName,
-    driverName: input.driverName?.trim() || "Alex",
+    driverName: availableDriverName(input.driverName),
     brief: writePersonaBrief({ mood, persona, major, occasion, routeName, urgent: false }),
     pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
   };
@@ -725,10 +740,11 @@ export async function bookRide(input: {
       `INSERT INTO rides (
         id, status, pickup, destination, mood, talk, extra_minutes, ride_type, urgent, fare, accepted,
         plan, scenic, rider_id, persona, major, occasion, created_at, updated_at
-      ) VALUES (?, 'assigned', ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
+      plan.driverName ? "assigned" : "filed",
       pickup.name,
       destination.name,
       mood,
@@ -746,7 +762,14 @@ export async function bookRide(input: {
       now,
     );
 
-  addMessage(id, "grok", scenic.changeLine ?? input.option.reason.replace(/^Grok:\s*/i, "Grok: "));
+  addMessage(
+    id,
+    "grok",
+    plan.driverName
+      ? scenic.changeLine ?? input.option.reason.replace(/^Grok:\s*/i, "Grok: ")
+      : "Waiting for a free driver.",
+  );
+  followLiveRide(id, plan.driverName);
   logActivity({
     kind: "agent",
     title: `Booked ${friendlyBookLabel(pickup.name, destination.name)}`,
@@ -773,12 +796,68 @@ export async function bookRide(input: {
   return toPublic(requireRide(id));
 }
 
+/** Give the oldest filed ride that still needs a driver to someone who just became free. */
+export function claimWaitingRide(driverName: string) {
+  const name = driverName.trim();
+  if (!name) return null;
+  const crew = listDemoDrivers().find((driver) => driver.name === name && driver.duty === "free");
+  if (!crew) return null;
+  const rows = db().prepare(`SELECT id FROM rides WHERE status = 'filed' ORDER BY created_at ASC`).all() as { id: string }[];
+  for (const row of rows) {
+    const ride = requireRide(row.id);
+    if (ride.status !== "filed") continue;
+    let plan = ride.plan;
+    if (plan?.driverName) continue;
+    if (!plan) {
+      const filing = filingFromStored(ride);
+      if (!filing) continue;
+      plan = { ...buildPlan(filing), driverName: name };
+    } else {
+      plan = { ...plan, driverName: name };
+    }
+    const now = new Date().toISOString();
+    const updated = db()
+      .prepare(`UPDATE rides SET status = 'assigned', plan = ?, updated_at = ? WHERE id = ? AND status = 'filed'`)
+      .run(JSON.stringify(plan), now, row.id);
+    if (updated.changes !== 1) continue;
+    const route = getRoute(plan.routeId);
+    addMessage(
+      row.id,
+      "grok",
+      confirmation({
+        urgent: ride.urgent,
+        driverName: name,
+        routeName: route?.name ?? plan.routeId,
+        soundtrackName: plan.soundtrackName,
+        pickup: ride.pickup ?? "Central Campus",
+        pickupTime: plan.pickupTime,
+        fare: ride.fare ?? "",
+      }),
+    );
+    logActivity({
+      kind: "agent",
+      title: `${name} is free · taking ${row.id}`,
+      detail: { driverName: name },
+      rideId: row.id,
+    });
+    followLiveRide(row.id, name);
+    return toPublic(requireRide(row.id));
+  }
+  return null;
+}
+
 function friendlyBookLabel(pickup: string, destination: string) {
   return `${pickup} → ${destination}`;
 }
 
-/** Mid-ride mood request: updates scenic to River Road and opens a driver suggestion. */
-export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet") {
+function defaultMoodLine(mood: "nature" | "lights" | "quiet") {
+  if (mood === "nature") return "The river on your left for 4 minutes.";
+  if (mood === "lights") return "South Main lights, then the river road.";
+  return "Quieter streets. River road ahead.";
+}
+
+/** Mid-ride mood request: updates the scenic road and opens a driver suggestion. */
+export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet", line?: string) {
   const ride = requireRide(id);
   if (ride.status !== "assigned" && ride.status !== "en_route") {
     throw new HttpError(409, "Ride is not active");
@@ -829,6 +908,7 @@ export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet")
   if (ride.plan) {
     const plan: RidePlan = {
       ...ride.plan,
+      routeId: curated.routeId,
       brief: `${curated.name}. Quiet ride.`,
     };
     db()
@@ -850,15 +930,7 @@ export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet")
   };
   const suggestions = [...ride.suggestions.filter((item) => item.status === "open"), added].slice(-3);
   saveSuggestions(id, suggestions);
-  addMessage(
-    id,
-    "grok",
-    mood === "nature"
-      ? "The river on your left for 4 minutes."
-      : mood === "lights"
-        ? "South Main lights, then the river road."
-        : "Quieter streets. River road ahead.",
-  );
+  addMessage(id, "grok", line?.trim() || defaultMoodLine(mood));
   logActivity({ kind: "agent", title: suggestionText, detail: { mood, routeId: curated.routeId }, rideId: id });
   return toPublic(requireRide(id));
 }
@@ -894,7 +966,7 @@ export async function postRiderMessage(
   addMessage(id, "rider", body);
   const current = requireRide(id);
   const base = callbackBase(options?.callbackBaseUrl);
-  await deliver(
+  const delivery = deliver(
     "GROK_WEBHOOK_URL_INTAKE",
     process.env.GROK_WEBHOOK_URL_INTAKE,
     {
@@ -907,10 +979,32 @@ export async function postRiderMessage(
     },
     id,
   );
-  if (!options?.skipFallback && shouldFallback(process.env.GROK_WEBHOOK_URL_INTAKE)) {
-    await runConcierge(id, options?.callbackBaseUrl);
+  if (!options?.skipFallback) {
+    if (current.status === "talking") {
+      if (shouldFallback(process.env.GROK_WEBHOOK_URL_INTAKE)) {
+        await runConcierge(id, options?.callbackBaseUrl);
+      } else {
+        const turn = companionTurn(current, body);
+        if (turn.reply) addMessage(id, "grok", turn.reply);
+      }
+    } else {
+      answerLiveRide(id, body);
+    }
   }
+  await Promise.race([delivery, new Promise((resolve) => setTimeout(resolve, 800))]);
   return toPublic(requireRide(id));
+}
+
+function answerLiveRide(id: string, text: string) {
+  const ride = requireRide(id);
+  const turn = companionTurn(ride, text);
+  if (turn.mood && (ride.status === "assigned" || ride.status === "en_route")) {
+    requestRideMood(id, turn.mood);
+    return;
+  }
+  const reply = turn.reply ?? "I'm here. Tell me if you want the river, more lights, or a quiet street.";
+  addMessage(id, "grok", reply);
+  logActivity({ kind: "agent", title: `Grok replied to ${id}`, detail: { reply }, rideId: id });
 }
 
 function setStatus(id: string, status: RideStatus) {
@@ -919,7 +1013,14 @@ function setStatus(id: string, status: RideStatus) {
 
 export function applyAction(id: string, action: string, suggestionId?: string) {
   const ride = requireRide(id);
-  if (action === "accept") {
+  if (action === "cancel") {
+    if (ride.status === "done") throw new HttpError(409, "This ride is already done");
+    if (ride.plan?.tripStarted) throw new HttpError(409, "The ride has started");
+    const now = new Date().toISOString();
+    db().prepare("UPDATE rides SET status = 'done', story = ?, updated_at = ? WHERE id = ?").run("Cancelled", now, id);
+    if (ride.plan?.driverName) releaseDriverByName(ride.plan.driverName);
+    logActivity({ kind: "system", title: `Rider cancelled ${id}`, rideId: id });
+  } else if (action === "accept") {
     if (ride.status !== "assigned") throw new HttpError(409, "This ride isn't ready to accept");
     if (ride.accepted) throw new HttpError(409, "Already accepted");
     if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");
@@ -931,7 +1032,7 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     });
   } else if (action === "start") {
     if (!ride.accepted) throw new HttpError(409, "Accept the ride first");
-    if (!ride.plan) throw new HttpError(409, "This ride has no plan yet");
+    if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");
     if (!ride.plan.pickupArrived) throw new HttpError(409, "Mark arrived before starting the ride");
     if (ride.plan.tripStarted) throw new HttpError(409, "Ride already started");
     const startedAt = new Date().toISOString();
@@ -942,6 +1043,7 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     logActivity({ kind: "driver", title: `${ride.plan.driverName ?? "Driver"} started ${id}`, rideId: id });
   } else if (action === "arrived") {
     if (!ride.accepted) throw new HttpError(409, "Accept the ride first");
+    if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");
     if (ride.status !== "assigned" && ride.status !== "en_route") {
       throw new HttpError(409, "This ride can't mark arrived");
     }
@@ -991,7 +1093,8 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     addMessage(id, "grok", "Your driver has the new way.");
   } else if (action === "complete") {
     if (ride.status !== "en_route") throw new HttpError(409, "Start the ride before completing it");
-    if (!ride.plan?.tripStarted) throw new HttpError(409, "Start the ride before completing it");
+    if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");
+    if (!ride.plan.tripStarted) throw new HttpError(409, "Start the ride before completing it");
     const story = postcardLine(ride);
     db()
       .prepare("UPDATE rides SET status = 'done', story = ?, updated_at = ? WHERE id = ?")

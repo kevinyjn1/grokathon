@@ -51,58 +51,75 @@ function pointAlong(line: L.LatLng[], t: number) {
   return line[line.length - 1];
 }
 
-/** Cluster pins that would overlap in screen space, or spread them with pixel offsets. */
-function placePins(map: L.Map, stops: Pin[]) {
-  if (stops.length === 0) return [] as { stop: Pin; latlng: L.LatLng; label: string }[];
-  const projected = stops.map((stop, index) => ({
-    stop,
-    number: stop.number ?? index + 1,
-    point: map.latLngToLayerPoint(L.latLng(stop.lat, stop.lng)),
-  }));
+const PIN_GAP = 26;
 
-  const clusters: { members: typeof projected; point: L.Point }[] = [];
-  const THRESHOLD = 28;
-  for (const item of projected) {
-    const hit = clusters.find((cluster) => cluster.point.distanceTo(item.point) < THRESHOLD);
-    if (hit) {
-      hit.members.push(item);
-      const sum = hit.members.reduce(
-        (acc, member) => ({ x: acc.x + member.point.x, y: acc.y + member.point.y }),
-        { x: 0, y: 0 },
-      );
-      hit.point = L.point(sum.x / hit.members.length, sum.y / hit.members.length);
-    } else {
-      clusters.push({ members: [item], point: item.point });
+/** Nearest point on the drawn route, measured in screen pixels so it sits on the yellow line. */
+function closestOnLine(map: L.Map, line: L.LatLng[], target: L.LatLng) {
+  const points = line.map((latlng) => map.latLngToLayerPoint(latlng));
+  const here = map.latLngToLayerPoint(target);
+  let bestDist = Infinity;
+  let bestAlong = 0;
+  let walked = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1];
+    const end = points[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSq = dx * dx + dy * dy;
+    const length = Math.sqrt(lengthSq);
+    const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((here.x - start.x) * dx + (here.y - start.y) * dy) / lengthSq));
+    const x = start.x + dx * t;
+    const y = start.y + dy * t;
+    const dist = (here.x - x) ** 2 + (here.y - y) ** 2;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestAlong = walked + length * t;
     }
+    walked += length;
   }
+  return { along: bestAlong, total: walked };
+}
 
-  const placed: { stop: Pin; latlng: L.LatLng; label: string }[] = [];
-  for (const cluster of clusters) {
-    if (cluster.members.length === 1) {
-      const only = cluster.members[0];
-      placed.push({
-        stop: only.stop,
-        latlng: L.latLng(only.stop.lat, only.stop.lng),
-        label: String(only.number),
-      });
-      continue;
+function pointAt(map: L.Map, line: L.LatLng[], distance: number) {
+  const points = line.map((latlng) => map.latLngToLayerPoint(latlng));
+  let walked = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1];
+    const end = points[index];
+    const length = start.distanceTo(end);
+    if (walked + length >= distance || index === points.length - 1) {
+      const share = length === 0 ? 0 : Math.max(0, Math.min(1, (distance - walked) / length));
+      return map.layerPointToLatLng(L.point(start.x + (end.x - start.x) * share, start.y + (end.y - start.y) * share));
     }
-    // Always spread close pins — never blob into a "1–3" chip on the map.
-    const radius = 20 + Math.max(0, cluster.members.length - 2) * 6;
-    cluster.members.forEach((member, index) => {
-      const angle = (Math.PI * 2 * index) / cluster.members.length - Math.PI / 2;
-      const offset = L.point(
-        cluster.point.x + Math.cos(angle) * radius,
-        cluster.point.y + Math.sin(angle) * radius,
-      );
-      placed.push({
-        stop: member.stop,
-        latlng: map.layerPointToLatLng(offset),
-        label: String(member.number),
-      });
-    });
+    walked += length;
   }
-  return placed;
+  return line[line.length - 1];
+}
+
+/** Put each number on the yellow line. If two stops would overlap, separate them along the road. */
+function placePins(map: L.Map, stops: Pin[], line: L.LatLng[]) {
+  if (stops.length === 0) return [] as { latlng: L.LatLng; label: string }[];
+  if (line.length < 2) {
+    return stops.map((stop, index) => ({
+      latlng: L.latLng(stop.lat, stop.lng),
+      label: String(stop.number ?? index + 1),
+    }));
+  }
+  const snapped = stops.map((stop, index) => {
+    const hit = closestOnLine(map, line, L.latLng(stop.lat, stop.lng));
+    return { along: hit.along, total: hit.total, label: String(stop.number ?? index + 1) };
+  });
+  snapped.sort((a, b) => a.along - b.along);
+  for (let index = 1; index < snapped.length; index += 1) {
+    const min = snapped[index - 1].along + PIN_GAP;
+    if (snapped[index].along < min) snapped[index].along = min;
+  }
+  const total = snapped[0]?.total ?? 0;
+  const overflow = (snapped[snapped.length - 1]?.along ?? 0) - total;
+  if (overflow > 0) {
+    for (const pin of snapped) pin.along = Math.max(0, pin.along - overflow);
+  }
+  return snapped.map((pin) => ({ latlng: pointAt(map, line, pin.along), label: pin.label }));
 }
 
 export default function RideMapInner({
@@ -130,6 +147,7 @@ export default function RideMapInner({
   const boundsRef = useRef<L.LatLng[]>([]);
   const padBottomRef = useRef(fitPadBottom);
   const lastLineKey = useRef("");
+  const drawPinsRef = useRef<() => void>(() => {});
   const lineKey = line?.map((point) => point.join(",")).join(";") ?? "";
   const altKey = alts.map((item) => `${item.id}:${item.selected ? 1 : 0}:${item.line.length}`).join("|");
   const stopKey = stops.map((stop) => `${stop.id}:${stop.lat}:${stop.lng}`).join("|");
@@ -177,6 +195,7 @@ export default function RideMapInner({
       safeMapCall(map, mountedRef.current, (alive) => {
         alive.invalidateSize?.({ animate: false });
         fitRoute(alive as L.Map);
+        drawPinsRef.current();
       });
     };
     const frame = requestAnimationFrame(syncSize);
@@ -267,12 +286,18 @@ export default function RideMapInner({
       carRef.current = dot;
     }
 
-    for (const placed of placePins(map, stops)) {
-      L.marker(placed.latlng, { icon: pinIcon(placed.label) }).addTo(overlay);
-      bounds.push(placed.latlng);
-    }
-
     boundsRef.current = bounds;
+
+    const drawPins = () => {
+      if (!isMapAlive(map, mountedRef.current)) return;
+      overlay.eachLayer((layer) => {
+        if (layer instanceof L.Marker) layer.remove();
+      });
+      for (const placed of placePins(map, stops, latLngs)) {
+        L.marker(placed.latlng, { icon: pinIcon(placed.label) }).addTo(overlay);
+      }
+    };
+    drawPinsRef.current = drawPins;
 
     const frames: number[] = [];
     const scheduleFit = (animateStroke: boolean) => {
@@ -280,6 +305,7 @@ export default function RideMapInner({
         safeMapCall(map, mountedRef.current, (alive) => {
           (alive as L.Map).invalidateSize();
           fitRoute(alive as L.Map);
+          drawPins();
           if (!animateStroke || !path) return;
           const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
           const shape = path.getElement();
@@ -304,10 +330,12 @@ export default function RideMapInner({
     } else if (bounds.length === 1) {
       safeMapCall(map, mountedRef.current, (alive) => {
         (alive as L.Map).setView(bounds[0], 14);
+        drawPins();
       });
     } else if (bounds.length === 0) {
       safeMapCall(map, mountedRef.current, (alive) => {
         (alive as L.Map).setView([42.2808, -83.743], 13);
+        drawPins();
       });
     } else {
       scheduleFit(false);

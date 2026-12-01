@@ -68,14 +68,25 @@ export function webhookSummary(payload: { event?: string; [key: string]: unknown
   return payload.event ?? "webhook";
 }
 
+export function bearerForWebhook(url: string) {
+  const target = url?.trim() ?? "";
+  const intake = process.env.GROK_WEBHOOK_URL_INTAKE?.trim();
+  const dispatch = process.env.GROK_WEBHOOK_URL_DISPATCH?.trim();
+  if (intake && target === intake) return process.env.GROK_WEBHOOK_KEY_INTAKE?.trim() || "";
+  if (dispatch && target === dispatch) return process.env.GROK_WEBHOOK_KEY_DISPATCH?.trim() || "";
+  return "";
+}
+
 export async function postSignedJson(url: string, payload: unknown) {
   const rawBody = JSON.stringify(payload);
   const headers: Record<string, string> = { "content-type": "application/json" };
   const secret = process.env.GROK_WEBHOOK_SECRET?.trim();
-  const signed = Boolean(secret);
+  const bearer = bearerForWebhook(url);
+  const signed = Boolean(secret || bearer);
   if (secret) {
     headers[signatureHeaderName()] = webhookSignature(secret, rawBody).header;
   }
+  if (bearer) headers.authorization = `Bearer ${bearer}`;
   const started = Date.now();
   const response = await fetch(url, {
     method: "POST",

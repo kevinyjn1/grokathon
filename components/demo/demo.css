@@ -17,7 +17,7 @@
   overflow: hidden;
   background: var(--demo-bg);
   color: var(--demo-text);
-  font-family: var(--font-geist), "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-geist), Arial, ui-sans-serif, system-ui, sans-serif;
 }
 
 .demo-root *,

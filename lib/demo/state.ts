@@ -1,12 +1,7 @@
 import approved from "@/data/routes.json";
 import { getDb } from "@/lib/db";
 import { getDemoMeta, listDemoDrivers, releaseAssignedDriverIfDone } from "@/lib/demo/drivers";
-import {
-  dispatchBrief,
-  intakeAnswer,
-  rideLabel,
-  webhooksConfigured,
-} from "@/lib/demo/script";
+import { dispatchBrief, intakeAnswer, rideLabel } from "@/lib/demo/script";
 import type {
   DemoReasoning,
   DemoRideStatus,
@@ -18,9 +13,6 @@ import type {
 } from "@/lib/demo/types";
 import { listActivityRows, getPublicRide } from "@/lib/store";
 import type { Ride } from "@/lib/types";
-
-const INTAKE_MS = [0, 400, 900, 1400] as const;
-const DISPATCH_MS = [1700, 2200, 2700, 3200] as const;
 
 type ApprovedRoute = {
   id: string;
@@ -43,76 +35,165 @@ function latestRideId(metaRideId: string | null): string | null {
   return row?.id ?? null;
 }
 
-function stepState(elapsed: number, startAt: number, nextAt: number | null): StepState {
-  if (elapsed < startAt) return "todo";
-  if (nextAt == null || elapsed < nextAt) return "active";
-  return "done";
+type ActivityRow = ReturnType<typeof listActivityRows>[number];
+
+function activityFor(rideId: string | null): ActivityRow[] {
+  if (!rideId) return [];
+  return listActivityRows(200).filter((row) => row.rideId === rideId);
 }
 
-function stamp(startedAt: string | null, offsetMs: number, elapsed: number) {
-  if (!startedAt || elapsed < offsetMs) return null;
-  return new Date(Date.parse(startedAt) + offsetMs).toISOString();
+/** Newest matching webhook. A 2xx delivery is the only success. Titles never include the URL. */
+function webhookDelivery(rows: ActivityRow[], label: "Intake" | "Dispatch") {
+  const row = rows.find((item) => item.kind === "webhook" && item.title.startsWith(`${label} webhook`));
+  if (!row) return { ok: false, failed: false, at: null as string | null };
+  const match = /delivered \((\d+)\)/.exec(row.title);
+  const status = match ? Number(match[1]) : null;
+  const ok = status != null && status >= 200 && status < 300;
+  return { ok, failed: !ok, at: ok ? row.createdAt : null };
 }
 
-function realCallbackArrived(rideId: string | null, workflow: "intake" | "dispatch") {
-  if (!rideId) return false;
-  const rows = listActivityRows(80).filter((row) => row.rideId === rideId);
-  if (workflow === "intake") {
-    return rows.some(
-      (row) =>
-        row.kind === "agent" &&
-        (row.title.startsWith("Filed ") ||
-          row.title.startsWith("Grok asked") ||
-          row.title.startsWith("Grok replied") ||
-          row.title.startsWith("Booked ")),
-    );
-  }
-  return rows.some((row) => row.kind === "agent" && (row.title.startsWith("Plan for") || /accepted/.test(row.title)));
+function clip(text: string) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= 110) return clean;
+  return `${clean.slice(0, 109)}…`;
 }
 
-function buildWorkflow(input: {
-  id: "intake" | "dispatch";
-  title: string;
-  labels: string[];
-  offsets: readonly number[];
-  answer: string;
-  elapsed: number;
+function idleWorkflow(id: "intake" | "dispatch", title: string, labels: string[]): DemoWorkflow {
+  return {
+    id,
+    title,
+    steps: labels.map((label, index) => ({
+      id: `${id}-${index}`,
+      label,
+      detail: null,
+      state: "todo" as const,
+      at: null,
+      scripted: false,
+    })),
+  };
+}
+
+function buildIntake(input: { startedAt: string | null; ride: Ride | null; rows: ActivityRow[] }): DemoWorkflow {
+  const labels = ["Intake webhook", "Read the request", "Pick the scenic road", "Answer"];
+  if (!input.startedAt) return idleWorkflow("intake", "Intake", labels);
+
+  const webhook = webhookDelivery(input.rows, "Intake");
+  const fallback = input.rows.some((row) => row.kind === "system" && row.title.startsWith("Fallback intake"));
+  const asked = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Grok asked"));
+  const replied = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Grok replied"));
+  const filed = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Filed "));
+  const heard = Boolean(asked || replied || filed);
+  const fromGrok = heard && !fallback;
+  const roadKnown = Boolean(input.ride?.scenic?.title || input.ride?.plan?.routeId);
+  const filedLine = filed ? filed.title.split(" · ").slice(1).join(" · ") : "";
+  const answerText = filed ? (roadKnown ? intakeAnswer(input.ride) : filedLine) : null;
+  const waiting = webhook.ok && !heard;
+  const heardAt = (filed ?? replied ?? asked)?.createdAt ?? null;
+
+  const steps: DemoWorkflowStep[] = [
+    {
+      id: "intake-0",
+      label: labels[0]!,
+      detail: webhook.failed ? "failed" : null,
+      state: webhook.ok ? "done" : "todo",
+      at: webhook.at,
+      scripted: false,
+    },
+    {
+      id: "intake-1",
+      label: labels[1]!,
+      detail: null,
+      state: heard ? "done" : waiting ? "active" : "todo",
+      at: heard ? heardAt : null,
+      scripted: Boolean(heard && !fromGrok),
+    },
+    {
+      id: "intake-2",
+      label: labels[2]!,
+      detail: null,
+      state: filed ? "done" : "todo",
+      at: filed ? filed.createdAt : null,
+      scripted: Boolean(filed && !fromGrok),
+    },
+    {
+      id: "intake-3",
+      label: answerText ? `Answer: "${clip(answerText)}"` : "Answer",
+      detail: null,
+      state: filed ? "done" : "todo",
+      at: filed ? filed.createdAt : null,
+      scripted: Boolean(filed && !fromGrok),
+    },
+  ];
+  return { id: "intake", title: "Intake", steps };
+}
+
+function buildDispatch(input: {
   startedAt: string | null;
-  rideId: string | null;
+  ride: Ride | null;
+  rows: ActivityRow[];
+  fare: string | null;
 }): DemoWorkflow {
-  const useScripted = !webhooksConfigured() || input.elapsed >= 3000 || !realCallbackArrived(input.rideId, input.id);
-  const steps: DemoWorkflowStep[] = input.labels.map((label, index) => {
-    const atMs = input.offsets[index] ?? 0;
-    const next = input.offsets[index + 1] ?? null;
-    const isAnswer = index === input.labels.length - 1;
-    const state = stepState(input.elapsed, atMs, next);
-    const detail = isAnswer && state !== "todo" ? input.answer : null;
-    let resolved: StepState = state;
-    if (state === "active" && next == null && input.elapsed >= atMs + 500) resolved = "done";
-    return {
-      id: `${input.id}-${index}`,
-      label: isAnswer && detail ? `Answer: "${detail}"` : label,
-      detail,
-      state: resolved,
-      at: stamp(input.startedAt, atMs, input.elapsed),
-      scripted: Boolean(isAnswer && state !== "todo" && useScripted),
-    };
-  });
-  const lastOffset = input.offsets[input.offsets.length - 1] ?? 0;
-  if (input.elapsed >= lastOffset + 400) {
-    for (const step of steps) {
-      if (step.state !== "todo") step.state = "done";
-    }
-  } else {
-    let sawActive = false;
-    for (const step of steps) {
-      if (step.state === "active") {
-        if (sawActive) step.state = "todo";
-        else sawActive = true;
-      }
-    }
+  if (!input.startedAt) {
+    return idleWorkflow("dispatch", "Dispatch", ["Dispatch webhook", "Check free drivers", "Assign driver", "Answer"]);
   }
-  return { id: input.id, title: input.title, steps };
+
+  const webhook = webhookDelivery(input.rows, "Dispatch");
+  const fallback = input.rows.some((row) => row.kind === "system" && row.title.startsWith("Fallback dispatch"));
+  const planRow = input.rows.find(
+    (row) =>
+      row.kind === "agent" &&
+      (row.title.startsWith("Plan for ") || row.title.startsWith("Waiting for a free driver")),
+  );
+  const fromGrok = Boolean(planRow) && !fallback;
+  const builtin = Boolean(input.ride?.plan || input.ride?.fare || input.ride?.scenic) && !fromGrok;
+  const settled = fromGrok || Boolean(planRow && fallback) || builtin;
+  const waiting = webhook.ok && !settled;
+  const planDriver = input.ride?.plan?.driverName?.trim() ?? "";
+  const hasDriver = planDriver.length > 0;
+  const brief = input.ride?.plan?.brief?.trim() || null;
+  const answerText = hasDriver
+    ? brief || (settled ? dispatchBrief(input.ride, planDriver) : null)
+    : settled
+      ? "Waiting for a free driver."
+      : null;
+  const at = planRow?.createdAt ?? (builtin ? input.startedAt : null);
+  const assignLabel = hasDriver ? `Assign ${planDriver}` : settled || waiting ? "Waiting for a free driver" : "Assign driver";
+
+  const steps: DemoWorkflowStep[] = [
+    {
+      id: "dispatch-0",
+      label: "Dispatch webhook",
+      detail: webhook.failed ? "failed" : null,
+      state: webhook.ok ? "done" : "todo",
+      at: webhook.at,
+      scripted: false,
+    },
+    {
+      id: "dispatch-1",
+      label: "Check free drivers",
+      detail: null,
+      state: settled ? "done" : waiting ? "active" : "todo",
+      at: settled ? at : null,
+      scripted: Boolean(settled && !fromGrok),
+    },
+    {
+      id: "dispatch-2",
+      label: assignLabel,
+      detail: null,
+      state: settled && hasDriver ? "done" : "todo",
+      at: settled && hasDriver ? at : null,
+      scripted: Boolean(settled && hasDriver && !fromGrok),
+    },
+    {
+      id: "dispatch-3",
+      label: answerText && settled ? `Answer: "${clip(answerText)}"` : "Answer",
+      detail: input.fare,
+      state: answerText && settled ? "done" : "todo",
+      at: answerText && settled ? at : null,
+      scripted: Boolean(answerText && settled && !fromGrok),
+    },
+  ];
+  return { id: "dispatch", title: "Dispatch", steps };
 }
 
 /** Mirror the live ride row. Never advance on the wall clock alone. */
@@ -126,6 +207,7 @@ function phaseFromRide(ride: Ride | null): RideStatusKey | null {
     if (age >= 2500) return "arriving";
     return "riding";
   }
+  if (!ride.plan?.driverName) return "requested";
   if (ride.accepted) return "on_way";
   if (ride.status === "assigned" || ride.plan) return "assigned";
   return "requested";
@@ -170,44 +252,41 @@ function buildReasoning(ride: Ride | null, running: boolean): DemoReasoning | nu
     (ride.scenic?.scenicMinutes != null && ride.scenic?.deltaMinutes != null
       ? Math.max(1, ride.scenic.scenicMinutes - ride.scenic.deltaMinutes)
       : 11);
-  const riverExtra = river?.extraMinutes ?? 17;
-  const arbExtra = arb?.extraMinutes ?? 4;
   const polyline = (chosen?.coordinates ?? river?.coordinates ?? ride.scenic?.polyline ?? []) as [number, number][];
 
-  const selectedId =
-    chosenId === "arb-and-river"
-      ? "arb-and-river"
-      : chosenId === "fuller-direct" || chosenId === "fastest"
-        ? "fastest"
-        : chosenId === "huron-river-drive"
-          ? "huron-river-drive"
-          : "arb-and-river";
-
-  const why =
-    selectedId === "huron-river-drive"
+  const known = chosenId ? routes.find((route) => route.id === chosenId) ?? null : null;
+  const why = !known
+    ? "Straight there when you need speed."
+    : known.id === "huron-river-drive"
       ? "The river on your left for 4 minutes."
-      : selectedId === "fastest"
-        ? "Straight there when you need speed."
-        : "A little greener, only 4 minutes more.";
+      : known.id === "main-street-lights"
+        ? "Holiday lights on South Main."
+        : known.id === "washtenaw-hill-burns-park"
+          ? "Hill Street houses and the Rock."
+          : known.id === "geddes-dixboro"
+            ? "Country stretch on Dixboro."
+            : "A little greener, only 4 minutes more.";
+
+  const options: DemoReasoning["options"] = [
+    { id: "fastest", label: "Fastest", detail: `${fastestMin} min`, selected: !known },
+  ];
+  const extras = [known, arb, river].filter((route): route is ApprovedRoute => Boolean(route));
+  const seen = new Set<string>();
+  for (const route of extras) {
+    if (seen.has(route.id) || options.length >= 3) continue;
+    seen.add(route.id);
+    options.push({
+      id: route.id,
+      label: route.name,
+      detail: `+${route.extraMinutes} min`,
+      selected: known?.id === route.id,
+    });
+  }
 
   return {
-    options: [
-      { id: "fastest", label: "Fastest", detail: `${fastestMin} min`, selected: selectedId === "fastest" },
-      {
-        id: "arb-and-river",
-        label: arb?.name ?? "Arb & River",
-        detail: `+${arbExtra} min`,
-        selected: selectedId === "arb-and-river",
-      },
-      {
-        id: "huron-river-drive",
-        label: river?.name ?? "The River Road",
-        detail: `+${riverExtra} min`,
-        selected: selectedId === "huron-river-drive",
-      },
-    ],
+    options,
     why,
-    routeId: chosenId ?? "arb-and-river",
+    routeId: known?.id ?? chosenId ?? "arb-and-river",
     polyline,
   };
 }
@@ -222,6 +301,7 @@ export function buildDemoState(): DemoState {
   const elapsedMs = startedAt ? Math.max(0, Date.now() - Date.parse(startedAt)) : 0;
   const drivers = listDemoDrivers();
   const assignedId = getDemoMeta().assignedDriverId ?? meta.assignedDriverId;
+  // Prefer the roster assignee; fall back to the ride plan name so the crew column matches the phones.
   const assigned = startedAt
     ? drivers.find((driver) => driver.id === assignedId) ??
       drivers.find((driver) => driver.id === meta.assignedDriverId) ??
@@ -230,50 +310,11 @@ export function buildDemoState(): DemoState {
         : null) ??
       null
     : drivers.find((driver) => driver.id === assignedId) ?? null;
-  // Prefer the roster assignee; fall back to the ride plan name so dispatch matches the phones.
-  const driverName = assigned?.name ?? ride?.plan?.driverName ?? "Alex";
-  const intake = intakeAnswer(ride);
-  const brief = dispatchBrief(ride, driverName);
-
+  const rows = startedAt && rideId ? activityFor(rideId) : [];
   const workflows = [
-    buildWorkflow({
-      id: "intake",
-      title: "Intake",
-      labels: ["Webhook received", "Read the request", "Pick the scenic road", "Answer"],
-      offsets: INTAKE_MS,
-      answer: intake,
-      elapsed: startedAt ? elapsedMs : -1,
-      startedAt,
-      rideId,
-    }),
-    buildWorkflow({
-      id: "dispatch",
-      title: "Dispatch",
-      labels: [
-        "Webhook received",
-        "Check free drivers",
-        assigned ? `Assign ${assigned.name}` : "Assign driver",
-        "Answer",
-      ],
-      offsets: DISPATCH_MS,
-      answer: brief,
-      elapsed: startedAt ? elapsedMs : -1,
-      startedAt,
-      rideId,
-    }),
+    buildIntake({ startedAt, ride, rows }),
+    buildDispatch({ startedAt, ride, rows, fare: ride?.fare ?? null }),
   ];
-
-  if (!startedAt) {
-    for (const workflow of workflows) {
-      for (const step of workflow.steps) {
-        step.state = "todo";
-        step.at = null;
-        step.scripted = false;
-        if (step.id.endsWith("-3")) step.label = "Answer";
-        if (step.id === "dispatch-2") step.label = "Assign driver";
-      }
-    }
-  }
 
   const reasoning = buildReasoning(ride, Boolean(startedAt));
 

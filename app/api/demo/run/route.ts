@@ -7,7 +7,6 @@ import {
 import { clearDemoRides } from "@/lib/demo/rides";
 import { buildScriptedBookingOption } from "@/lib/demo/script";
 import { buildDemoState } from "@/lib/demo/state";
-import { HttpError } from "@/lib/errors";
 import { callbackBaseFrom, respond } from "@/lib/http";
 import { bookRide } from "@/lib/store";
 
@@ -25,7 +24,6 @@ export async function POST(req: NextRequest) {
     // Reset leftover persona / prior demo rides so only this scripted booking exists.
     clearDemoRides();
     const driver = preferRobotaxi ? prepareRosterForRobotaxiRun() : prepareRosterForRun();
-    if (!driver) throw new HttpError(409, "No free drivers");
 
     const booking = await buildScriptedBookingOption();
     const ride = await bookRide({
@@ -35,9 +33,9 @@ export async function POST(req: NextRequest) {
         ...booking.option,
       },
       callbackBaseUrl: callbackBaseFrom(req),
-      driverName: driver.name,
+      driverName: driver?.name ?? null,
     });
-    beginDemoRun(ride.rideId, driver.id);
+    beginDemoRun(ride.rideId, driver?.id ?? null);
     return { ok: true, ride, state: buildDemoState() };
   }, 201);
 }

@@ -86,8 +86,17 @@ export function nextQuestion(text: string) {
 
 export function chooseFare(extra: number, urgent: boolean) {
   if (urgent || extra === 0) return "$11";
-  if (extra === 8) return "$14";
+  if (extra <= 10) return "$14";
   return "$18";
+}
+
+/** Base fare is $11. Scenic time is its own premium. The driver keeps 80%. */
+export function fareParts(extra: number, urgent = false) {
+  const total = Number(chooseFare(extra, urgent).slice(1));
+  const base = 11;
+  const premium = Math.max(0, total - base);
+  const driver = Math.round(total * 0.8);
+  return { base, premium, total, driver, label: `$${total}` };
 }
 
 function chooseRideType(urgent: boolean, extra: 0 | 8 | 15, mood: string | null): RideType {
@@ -141,8 +150,7 @@ export function filingFrom(messages: RideMessage[], input: Record<string, unknow
   }
   if (rideType === "reset" && extraMinutes === 0) rideType = "direct";
 
-  const sentFare = clean(input.fare, 8);
-  const fare = /^\$\d{1,3}$/.test(sentFare) ? sentFare : chooseFare(extraMinutes, urgent);
+  const fare = chooseFare(extraMinutes, urgent);
 
   return { pickup, destination, mood: mood || null, talk, extraMinutes, rideType, urgent, fare };
 }

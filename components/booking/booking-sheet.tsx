@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { BackButton } from "@/components/back-button";
 import { RideMap } from "@/components/ride-map";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
+import { fareParts } from "@/lib/interpret";
 import { pickRouteIdForPrefs } from "@/lib/persona-route";
 import { pickByMood, type RouteOption } from "@/lib/route-option-types";
 import type { RiderPersona } from "@/lib/types";
@@ -32,7 +34,7 @@ const FEELINGS: { id: NonNullable<Feeling>; label: string }[] = [
   { id: "celebrating", label: "Celebrating" },
 ];
 
-export function BookingSheet({ embed = false }: { embed?: boolean }) {
+export function BookingSheet({ embed = false, tour = false }: { embed?: boolean; tour?: boolean }) {
   const router = useRouter();
   const [from, setFrom] = useState<CampusPlace>(DEFAULT_FROM);
   const [to, setTo] = useState<CampusPlace | null>(null);
@@ -44,8 +46,8 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [persona, setPersona] = useState<RiderPersona>("current_student");
-  const [feeling, setFeeling] = useState<Feeling>("tired");
+  const [persona, setPersona] = useState<RiderPersona>(tour ? "prospective_student" : "current_student");
+  const [feeling, setFeeling] = useState<Feeling>(tour ? "celebrating" : "tired");
   const [major, setMajor] = useState("");
 
   const placeList = useMemo(() => {
@@ -180,6 +182,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
 
   return (
     <div className="night-stage flex h-dvh flex-col bg-black text-ink">
+      <BackButton href="/" />
       <div className="relative min-h-0 flex-1 basis-0">
         <div className="absolute inset-0">
           <RideMap
@@ -202,7 +205,12 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
           </div>
         ) : null}
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain">
+          <p className="text-[15px] leading-snug text-muted">
+            {tour
+              ? "Admissions tour. Grok picks a campus road and narrates it for their major."
+              : "Grok picks the road. Base fare is $11."}
+          </p>
           <div className="space-y-3">
             <label className="block">
               <span className="text-[13px] font-medium text-muted">{from.label ?? "From"}</span>
@@ -255,6 +263,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
           {from && to && !active ? (
             <div className="space-y-3">
               {loading ? <p className="text-[13px] text-muted">Finding roads…</p> : null}
+              {!loading && options.length === 0 ? (
+                <p className="text-[13px] text-muted">No filmed road runs between these two stops.</p>
+              ) : null}
               {!loading && options.length > 0 && options.length < 3 ? (
                 <p className="text-[13px] text-muted">One scenic road fits this trip.</p>
               ) : null}
@@ -271,17 +282,30 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                         data-route-id={option.routeId ?? option.id}
                         onClick={() => setSelectedId(option.id)}
                         className={cn(
-                          "flex w-full items-stretch gap-3 overflow-hidden rounded-[16px] border bg-raised p-3 text-left",
-                          selectedOption ? "border-[#F5B544]" : "border-line",
+                          "flex w-full items-stretch gap-3 overflow-hidden rounded-[23px] border bg-raised p-3 text-left",
+                          selectedOption ? "border-white" : "border-line",
                         )}
+                        aria-pressed={selectedOption}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo} alt="" className="h-12 w-12 shrink-0 rounded-[10px] object-cover" />
+                        <img
+                          src={photo}
+                          alt=""
+                          className="h-12 w-12 shrink-0 rounded-[10px] object-cover outline outline-1 outline-offset-[-1px] outline-white/10"
+                        />
                         <span className="min-w-0">
                           <span className="block text-[15px] font-semibold">
                             {option.kind === "fastest" ? `Fastest · ${option.durationMinutes} min` : option.subtitle}
                           </span>
-                          {selectedOption ? <span className="mt-0.5 block text-[12px] text-muted">{option.reason}</span> : null}
+                          <span className="mt-1 block text-[14px] font-medium" data-testid="route-price">
+                            {(() => {
+                              const price = fareParts(option.extraMinutes);
+                              return price.premium > 0
+                                ? `$${price.base} + $${price.premium} scenic · $${price.total}`
+                                : `$${price.total}`;
+                            })()}
+                          </span>
+                          {selectedOption ? <span className="mt-1 block text-[13px] leading-snug text-muted">{option.reason}</span> : null}
                         </span>
                       </button>
                     </li>
@@ -300,9 +324,10 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                       data-feeling={item.id}
                       onClick={() => onFeeling(item.id)}
                       className={cn(
-                        "shrink-0 rounded-full border px-4 py-2 text-[13px] font-medium",
-                        feeling === item.id ? "border-[#F5B544] bg-raised text-ink" : "border-line bg-raised text-ink",
+                        "inline-flex h-11 shrink-0 items-center rounded-full border bg-raised px-4 text-[14px] font-medium",
+                        feeling === item.id ? "border-white font-semibold" : "border-line",
                       )}
+                      aria-pressed={feeling === item.id}
                     >
                       {item.label}
                     </button>
@@ -311,7 +336,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
               </div>
 
               <div>
-                <p className="mb-2 text-[13px] font-medium text-muted">Who are you?</p>
+                <p className="mb-2 text-[13px] font-medium text-muted">Riding as</p>
                 <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {PERSONAS.map((item) => (
                     <button
@@ -321,9 +346,10 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                       data-persona={item.id}
                       onClick={() => setPersona(item.id)}
                       className={cn(
-                        "shrink-0 rounded-full border px-4 py-2 text-[13px] font-medium",
-                        persona === item.id ? "border-[#F5B544] bg-raised text-ink" : "border-line bg-raised text-ink",
+                        "inline-flex h-11 shrink-0 items-center rounded-full border bg-raised px-4 text-[14px] font-medium",
+                        persona === item.id ? "border-white font-semibold" : "border-line",
                       )}
+                      aria-pressed={persona === item.id}
                     >
                       {item.label}
                     </button>
@@ -344,7 +370,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                 </label>
               ) : null}
 
-              <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div>
+                <p className="mb-2 text-[13px] font-medium text-muted">Change the road</p>
+                <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {(
                   [
                     ["nature", "More nature"],
@@ -358,22 +386,25 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                     data-testid="mood-chip"
                     data-mood={mood}
                     onClick={() => onMood(mood)}
-                    className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium text-ink"
+                    className="inline-flex h-11 shrink-0 items-center rounded-full border border-line bg-raised px-4 text-[14px] font-medium text-ink"
                   >
                     {label}
                   </button>
                 ))}
+                </div>
               </div>
 
               {selected?.routeId ? (
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="lg"
                   data-testid="play-drive"
-                  className="inline-flex h-11 w-full items-center justify-center rounded-full bg-[#1f1f22] px-5 text-[15px] font-semibold text-white"
+                  className="w-full"
                   onClick={() => openDrivePreview(selected.routeId!)}
                 >
                   Play the drive
-                </button>
+                </Button>
               ) : null}
               <div className="h-2" aria-hidden />
             </div>

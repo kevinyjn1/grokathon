@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { TextLink } from "@/components/ui/button";
 import { formatClock } from "@/lib/format";
+import { fareParts } from "@/lib/interpret";
 import { friendlyRideLabel } from "@/lib/ride-label";
 import { cn } from "@/lib/utils";
 import type { OpsEvent, OpsWaiting, Ride } from "@/lib/types";
@@ -95,6 +96,12 @@ export function OpsTimeline() {
     };
   }, []);
 
+  const rides = snapshot?.rides ?? [];
+  const done = rides.filter((ride) => ride.status === "done");
+  const revenue = rides.reduce((sum, ride) => sum + fareParts(ride.extraMinutes ?? 0, ride.urgent).total, 0);
+  const premium = rides.reduce((sum, ride) => sum + fareParts(ride.extraMinutes ?? 0, ride.urgent).premium, 0);
+  const scenicShare = rides.length === 0 ? 0 : Math.round((rides.filter((ride) => (ride.extraMinutes ?? 0) > 0).length / rides.length) * 100);
+
   const events = (snapshot?.events ?? []).filter((event) => {
     if (filter === "all") return true;
     if (filter === "Driver") return event.workflow === "Driver" || event.workflow === "Board";
@@ -110,6 +117,24 @@ export function OpsTimeline() {
       <main className="mx-auto w-full max-w-5xl px-5 pb-16 md:px-8">
         <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Ops</h1>
         <p className="mt-2 text-[13px] text-muted">Webhook and callback log</p>
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4" data-testid="ops-totals">
+          <div>
+            <dt className="text-muted">Rides</dt>
+            <dd className="text-[16px] font-semibold">{rides.length}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Finished</dt>
+            <dd className="text-[16px] font-semibold">{done.length}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Revenue</dt>
+            <dd className="text-[16px] font-semibold">${revenue}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Scenic premium</dt>
+            <dd className="text-[16px] font-semibold">${premium} · {scenicShare}%</dd>
+          </div>
+        </dl>
 
         <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter the log">
           {FILTERS.map((item) => (

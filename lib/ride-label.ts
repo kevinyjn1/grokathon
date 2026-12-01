@@ -1,4 +1,6 @@
 import { getRoute } from "@/lib/catalog";
+import { playableRouteId } from "@/lib/drive-preview";
+import { getGlideRoute } from "@/lib/polyline";
 import type { Ride } from "@/lib/types";
 
 function shortPlace(name: string | null | undefined) {
@@ -43,5 +45,10 @@ export function scenicDeltaLabel(ride: Pick<Ride, "scenic" | "plan" | "extraMinu
 }
 
 export function routeDisplayName(ride: Pick<Ride, "scenic" | "plan">) {
-  return getRoute(ride.scenic?.routeId || ride.plan?.routeId)?.name || ride.scenic?.title || "Scenic road";
+  const filmed = getGlideRoute(ride.scenic?.routeId) ?? getGlideRoute(ride.plan?.routeId);
+  if (filmed) return filmed.name;
+  const title = ride.scenic?.title?.trim();
+  if (title && !/^(fastest|scenic|fuller direct)$/i.test(title)) return title;
+  const standIn = getGlideRoute(playableRouteId(ride.scenic?.routeId || ride.plan?.routeId || title || ""));
+  return standIn?.name || "Scenic road";
 }

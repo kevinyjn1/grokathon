@@ -30,24 +30,25 @@ export function useDriverBoard(preferredRideId?: string | null) {
           return { rides, activity: body.activity };
         });
         setOpenId((current) => {
+          const named = (ride: Ride) => Boolean(ride.plan?.driverName);
           // Prefer the URL/embed ride even when it is done so the demo Done beat
           // does not fall back to a leftover Accept / queue item.
-          if (preferredRideId && body.rides.some((ride) => ride.rideId === preferredRideId)) {
+          if (preferredRideId && body.rides.some((ride) => ride.rideId === preferredRideId && named(ride))) {
             return preferredRideId;
           }
           if (current && body.rides.some((ride) => ride.rideId === current)) {
             const stillOpen = body.rides.find((ride) => ride.rideId === current);
-            if (stillOpen && stillOpen.status !== "done") return current;
+            if (stillOpen && stillOpen.status !== "done" && named(stillOpen)) return current;
           }
           const waiting = [...body.rides]
-            .filter((ride) => ride.status === "assigned" && !ride.accepted)
+            .filter((ride) => named(ride) && ride.status === "assigned" && !ride.accepted)
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
           if (waiting) return waiting.rideId;
           const active = body.rides.find(
-            (ride) => ride.status === "en_route" || (ride.status === "assigned" && ride.accepted),
+            (ride) => named(ride) && (ride.status === "en_route" || (ride.status === "assigned" && ride.accepted)),
           );
           if (active) return active.rideId;
-          return body.rides.find((ride) => ride.status !== "done")?.rideId ?? body.rides[0]?.rideId ?? null;
+          return body.rides.find((ride) => named(ride) && ride.status !== "done")?.rideId ?? null;
         });
       } catch {
         if (!stop) setError("The board did not load.");

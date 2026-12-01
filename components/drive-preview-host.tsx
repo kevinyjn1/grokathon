@@ -132,7 +132,7 @@ export function DrivePreviewHost() {
       aria-hidden={!visible}
       className={
         visible
-          ? "fixed inset-0 z-[90] bg-black"
+          ? "fixed inset-0 z-[1300] bg-black"
           : "pointer-events-none fixed top-0 left-[-2000px] z-0 h-[844px] w-[390px] overflow-hidden opacity-0"
       }
     >
