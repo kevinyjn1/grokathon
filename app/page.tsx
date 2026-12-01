@@ -1,74 +1,62 @@
-import { RouteStill } from "@/components/route-still";
-import { ScenicMap } from "@/components/scenic-map";
-import { SiteHeader } from "@/components/site-header";
-import { ButtonLink, TextLink } from "@/components/ui/button";
 import { listScenicRoutes } from "@/lib/catalog";
+import { ButtonLink, TextLink } from "@/components/ui/button";
+import { Wordmark } from "@/components/wordmark";
+
+const HERO = "/hero/huron-river.jpg";
 
 export default function Home() {
-  const scenic = listScenicRoutes();
+  const scenic = listScenicRoutes().slice(0, 3);
 
   return (
-    <div className="bg-canvas text-ink">
+    <div className="night-stage min-h-dvh bg-black text-ink">
       <a
         href="#content"
-        className="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:h-12 focus:items-center focus:overflow-visible focus:bg-gold focus:px-4 focus:text-gold-ink"
+        className="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:h-12 focus:items-center focus:overflow-visible focus:bg-white focus:px-4 focus:text-black"
       >
         Skip to content
       </a>
-      <section className="night-stage relative min-h-dvh">
-        <RouteStill src={null} variant="hero" alt="South Main Street at dusk, a canopy of warm string lights" className="absolute inset-0" />
+      <section className="relative min-h-dvh overflow-hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={HERO} alt="Huron River Drive along the river" className="absolute inset-0 h-full w-full object-cover" />
+        <div className="hero-scrim absolute inset-0" />
         <div className="relative z-10 flex min-h-dvh flex-col">
-          <SiteHeader>
-            <ButtonLink href="/ride?new=1">Plan a ride</ButtonLink>
-          </SiteHeader>
-          <div className="flex flex-1 flex-col justify-end px-4 pb-16 md:px-8">
-            <div className="max-w-xl">
-              <p className="text-[13px] font-medium text-maize">The Long Way</p>
-              <h1 className="mt-4 text-brief font-medium text-ink md:text-display">Take the long way home.</h1>
-              <p className="mt-4 max-w-md text-muted">Grok picks real scenic roads in Ann Arbor. One calm guide. One gold line on the map.</p>
-              <div className="mt-8 flex flex-col gap-4 sm:flex-row">
-                <ButtonLink href="/ride?new=1">Plan a ride</ButtonLink>
-                <ButtonLink href="/drive" variant="secondary">
-                  Driver board
-                </ButtonLink>
-              </div>
+          <header className="px-5 pt-5 md:px-8">
+            <Wordmark />
+          </header>
+          <div id="content" className="mt-auto px-5 pb-10 md:px-8 md:pb-14">
+            <h1 className="max-w-xl text-[34px] leading-[38px] font-semibold tracking-[-0.02em]">Take the long way.</h1>
+            <p className="mt-3 max-w-md text-[16px] leading-[22px] text-[#a1a1a6]">Grok picks the scenic road. You just ride.</p>
+            <div className="mt-8 flex flex-col items-start gap-4">
+              <ButtonLink href="/ride?new=1" size="lg" className="min-w-[220px]" data-testid="cta-plan">
+                Plan a ride
+              </ButtonLink>
+              <TextLink href="/driver" data-testid="cta-driver" className="text-[13px] text-[#a1a1a6]">
+                I drive
+              </TextLink>
             </div>
           </div>
         </div>
       </section>
 
-      <main id="content" className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 py-16 md:px-8">
-        <section>
-          <h2 className="text-headline font-medium">The five roads</h2>
-          <p className="mt-3 max-w-xl text-muted">Approved Google Routes geometry. The map draws only these polylines.</p>
-          <ul className="mt-8 grid gap-4 md:grid-cols-2">
-            {scenic.map((route) => (
-              <li key={route.routeId} className="overflow-hidden rounded-card border border-line bg-surface">
-                <ScenicMap routeId={route.routeId} polyline={route.coordinates} stops={[]} className="h-40" />
+      <section className="mx-auto w-full max-w-5xl px-5 py-12 md:px-8">
+        <h2 className="text-[22px] leading-[26px] font-semibold tracking-[-0.02em]">Roads tonight</h2>
+        <ul className="mt-6 grid gap-4 md:grid-cols-3">
+          {scenic.map((route) => {
+            const point = route.coordinates[Math.floor(route.coordinates.length * 0.35)] ?? route.coordinates[0];
+            const photo = `/api/streetview?lat=${point[0]}&lng=${point[1]}&heading=35`;
+            return (
+              <li key={route.routeId} className="overflow-hidden rounded-[20px] border border-line bg-surface">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photo} alt="" className="h-36 w-full object-cover outline outline-1 outline-offset-[-1px] outline-white/10" />
                 <div className="p-4">
-                  <h3 className="text-headline font-medium">{route.name}</h3>
-                  <p className="mt-2 text-[13px] text-muted">{route.destination}</p>
-                  <p className="mt-3 font-semibold text-maize">+{route.extraMinutes} min</p>
+                  <h3 className="text-[16px] font-semibold">{route.name}</h3>
+                  <p className="mt-1 text-[13px] text-muted">+{route.extraMinutes} min scenic</p>
                 </div>
               </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="rounded-card border border-line bg-surface p-4 md:p-8">
-          <h2 className="text-headline font-medium">If you don’t feel safe</h2>
-          <p className="mt-3 max-w-xl text-muted">Say so. Grok files a direct ride with no soundtrack and no extra minutes.</p>
-        </section>
-
-        <section className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <ButtonLink href="/ride?new=1">Plan a ride</ButtonLink>
-          <ButtonLink href="/drive" variant="secondary">
-            Driver board
-          </ButtonLink>
-          <TextLink href="/ops">Grok activity</TextLink>
-        </section>
-        <p className="text-[13px] text-muted">AIET × SpaceXSI Grokathon</p>
-      </main>
+            );
+          })}
+        </ul>
+      </section>
     </div>
   );
 }

@@ -8,19 +8,23 @@ import { cn } from "@/lib/utils";
 
 const Inner = dynamic(() => import("@/components/ride-map-inner"), {
   ssr: false,
-  loading: () => <div className="h-full w-full bg-[#0E0F12]" />,
+  loading: () => <div className="h-full w-full bg-[#0b0b0c]" />,
 });
 
 export function RideMap({
   routeId,
   polyline,
   stops = [],
+  alts = [],
   className = "h-64",
+  testId,
 }: {
   routeId?: string | null;
   polyline?: [number, number][] | null;
   stops?: ScenicStop[];
+  alts?: { id: string; line: [number, number][]; selected?: boolean }[];
   className?: string;
+  testId?: string;
 }) {
   const route = routeId ? getRoute(routeId) : null;
   const line = lineForMap(route, polyline);
@@ -31,17 +35,24 @@ export function RideMap({
     <div
       role="img"
       aria-label={label}
+      data-testid={testId}
       data-route-id={routeId || "live"}
       data-road-line={line ? "true" : "false"}
-      className={cn("relative overflow-hidden rounded-card bg-[#0E0F12]", className)}
+      className={cn("relative overflow-hidden bg-[#0b0b0c]", className)}
     >
       <Inner
         line={line}
-        stops={stops.map((stop) => ({ id: stop.id, name: stop.name, short: stop.short, lat: stop.lat, lng: stop.lng, blurb: stop.blurb }))}
+        alts={alts}
+        stops={stops.map((stop, index) => ({
+          id: stop.id,
+          name: stop.name,
+          short: stop.short,
+          lat: stop.lat,
+          lng: stop.lng,
+          blurb: stop.blurb,
+          number: index + 1,
+        }))}
       />
-      {!line && stops.length === 0 ? (
-        <p className="pointer-events-none absolute inset-x-4 bottom-8 z-10 text-sm text-muted">Direct. No extra stops, and no sketched line.</p>
-      ) : null}
     </div>
   );
 }

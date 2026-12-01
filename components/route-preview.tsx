@@ -167,8 +167,10 @@ function RoutePlayer({
     getPlaying: () => playback.current.playing,
     getSpeed: () => playback.current.speed,
   });
-  bridge.current.sample = glide.sample;
-  bridge.current.durationMs = glide.durationMs;
+  useEffect(() => {
+    bridge.current.sample = glide.sample;
+    bridge.current.durationMs = glide.durationMs;
+  }, [glide]);
 
   const flyStatus = useRef<Availability>(force2d || !key ? "no" : "pending");
   const streetStatus = useRef<Availability>(force2d || !key ? "no" : "pending");

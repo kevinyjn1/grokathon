@@ -4,13 +4,18 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "@/components/scenic-pin.css";
-import { useResolvedTheme } from "@/components/theme";
 import { palette, tiles } from "@/lib/palette";
 
-type Pin = { id: string; name: string; short?: string; lat: number; lng: number; blurb?: string };
+type Pin = { id: string; name: string; short?: string; lat: number; lng: number; blurb?: string; number?: number };
+type AltLine = { id: string; line: [number, number][]; selected?: boolean };
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
+function pinIcon(number: number) {
+  return L.divIcon({
+    className: "scenic-pin-wrap",
+    html: `<div class="scenic-pin">${number}</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+  });
 }
 
 function pointAlong(line: L.LatLng[], t: number) {
@@ -35,26 +40,23 @@ function pointAlong(line: L.LatLng[], t: number) {
   return line[line.length - 1];
 }
 
-function pinIcon(label: string, leaving = false) {
-  return L.divIcon({
-    className: "scenic-pin-wrap",
-    html: `<div class="${leaving ? "scenic-pin-out" : "scenic-pin"}"></div><div class="scenic-label">${escapeHtml(label)}</div>`,
-    iconSize: [18, 18],
-    iconAnchor: [9, 9],
-  });
-}
-
-export default function RideMapInner({ line, stops }: { line: [number, number][] | null; stops: Pin[] }) {
+export default function RideMapInner({
+  line,
+  stops,
+  alts = [],
+}: {
+  line: [number, number][] | null;
+  stops: Pin[];
+  alts?: AltLine[];
+}) {
   const node = useRef<HTMLDivElement>(null);
-  const theme = useResolvedTheme();
-  const mapTheme = "dark";
-  const ink = palette[mapTheme];
+  const ink = palette.dark;
   const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
   const overlayRef = useRef<L.LayerGroup | null>(null);
   const motionRef = useRef(0);
   const lastLineKey = useRef("");
   const lineKey = line?.map((point) => point.join(",")).join(";") ?? "";
+  const altKey = alts.map((item) => `${item.id}:${item.selected ? 1 : 0}:${item.line.length}`).join("|");
   const stopKey = stops.map((stop) => `${stop.id}:${stop.lat}:${stop.lng}`).join("|");
 
   useEffect(() => {
@@ -67,14 +69,13 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
       dragging: true,
     });
     map.setView([42.2808, -83.743], 13);
-    const tile = L.tileLayer(tiles.dark, {
+    L.tileLayer(tiles.dark, {
       attribution: "&copy; Esri, HERE, Garmin, OSM",
       maxZoom: 16,
       className: "map-tiles-dark",
     }).addTo(map);
     const overlay = L.layerGroup().addTo(map);
     mapRef.current = map;
-    tileRef.current = tile;
     overlayRef.current = overlay;
     const frame = requestAnimationFrame(() => map.invalidateSize());
     const fit = () => map.invalidateSize();
@@ -85,7 +86,6 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
       window.removeEventListener("resize", fit);
       map.remove();
       mapRef.current = null;
-      tileRef.current = null;
       overlayRef.current = null;
     };
   }, []);
@@ -97,6 +97,21 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
     cancelAnimationFrame(motionRef.current);
     overlay.clearLayers();
 
+    const bounds: L.LatLng[] = [];
+    for (const alt of alts) {
+      if (alt.selected) continue;
+      const latLngs = alt.line.map(([lat, lng]) => L.latLng(lat, lng));
+      if (latLngs.length < 2) continue;
+      L.polyline(latLngs, {
+        color: ink.mute,
+        weight: 4,
+        opacity: 0.85,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(overlay);
+      bounds.push(...latLngs);
+    }
+
     const latLngs = (line ?? []).map(([lat, lng]) => L.latLng(lat, lng));
     const lineChanged = lineKey !== lastLineKey.current;
     lastLineKey.current = lineKey;
@@ -105,7 +120,7 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
       L.polyline(latLngs, {
         color: ink.route,
         weight: 14,
-        opacity: 0.28,
+        opacity: 0.22,
         lineCap: "round",
         lineJoin: "round",
       }).addTo(overlay);
@@ -116,17 +131,11 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
         lineCap: "round",
         lineJoin: "round",
       }).addTo(overlay);
-      const start = latLngs[0];
-      const end = latLngs[latLngs.length - 1];
-      if (start) {
-        L.circleMarker(start, { radius: 6, color: ink.ink, weight: 2, fillColor: ink.route, fillOpacity: 1 }).addTo(overlay);
-      }
-      if (end && start && start.distanceTo(end) > 40) {
-        L.circleMarker(end, { radius: 6, color: ink.route, weight: 2, fillColor: ink.canvas, fillOpacity: 1 }).addTo(overlay);
-      }
+      bounds.push(...latLngs);
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const start = latLngs[0];
       const dot = start
-        ? L.circleMarker(start, { radius: 7, color: ink.canvas, weight: 2, fillColor: ink.route, fillOpacity: 1 }).addTo(overlay)
+        ? L.circleMarker(start, { radius: 6, color: "#000", weight: 2, fillColor: ink.route, fillOpacity: 1 }).addTo(overlay)
         : null;
       if (lineChanged) {
         requestAnimationFrame(() => {
@@ -137,7 +146,7 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
           if (!length) return;
           shape.style.strokeDasharray = `${length}`;
           shape.style.strokeDashoffset = `${length}`;
-          shape.style.transition = "stroke-dashoffset 700ms cubic-bezier(0.22, 1, 0.36, 1)";
+          shape.style.transition = "stroke-dashoffset 600ms cubic-bezier(0.23, 1, 0.32, 1)";
           requestAnimationFrame(() => {
             shape.style.strokeDashoffset = "0";
           });
@@ -152,24 +161,22 @@ export default function RideMapInner({ line, stops }: { line: [number, number][]
         motionRef.current = requestAnimationFrame(tick);
       };
       if (!reduce && dot) motionRef.current = requestAnimationFrame(tick);
-      for (const stop of stops) {
-        const marker = L.marker([stop.lat, stop.lng], { icon: pinIcon(stop.short || stop.name) }).addTo(overlay);
-        marker.bindTooltip(stop.blurb ? `${stop.name}. ${stop.blurb}` : stop.name, { direction: "top", offset: [0, -8] });
-      }
-      if (lineChanged) map.fitBounds(path.getBounds(), { padding: [36, 36], maxZoom: 15 });
-      return;
     }
 
-    const group: L.LatLng[] = [...latLngs];
-    for (const stop of stops) {
-      const marker = L.marker([stop.lat, stop.lng], { icon: pinIcon(stop.short || stop.name) }).addTo(overlay);
-      marker.bindTooltip(stop.blurb ? `${stop.name}. ${stop.blurb}` : stop.name, { direction: "top", offset: [0, -8] });
-      group.push(marker.getLatLng());
-    }
-    if (latLngs.length < 2 && group.length === 1) map.setView(group[0], 14);
-    else if (latLngs.length < 2 && group.length > 1) map.fitBounds(L.latLngBounds(group), { padding: [36, 36], maxZoom: 14 });
-    else if (latLngs.length < 2) map.setView([42.2808, -83.743], 13);
-  }, [ink, lineKey, stopKey, line, stops, theme]);
+    stops.forEach((stop, index) => {
+      const number = stop.number ?? index + 1;
+      L.marker([stop.lat, stop.lng], { icon: pinIcon(number) }).addTo(overlay);
+      bounds.push(L.latLng(stop.lat, stop.lng));
+    });
 
-  return <div ref={node} className="absolute inset-0 bg-[#0E0F12]" />;
+    if (bounds.length > 1) {
+      map.fitBounds(L.latLngBounds(bounds), { padding: [40, 40], maxZoom: 14 });
+    } else if (bounds.length === 1) {
+      map.setView(bounds[0], 14);
+    } else {
+      map.setView([42.2808, -83.743], 13);
+    }
+  }, [ink, lineKey, altKey, stopKey, line, stops, alts]);
+
+  return <div ref={node} className="absolute inset-0 bg-[#0b0b0c]" />;
 }

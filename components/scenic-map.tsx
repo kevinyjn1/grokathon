@@ -50,15 +50,11 @@ function PinSequence({
   stops: ScenicStop[];
   className?: string;
 }) {
-  const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce =
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const visible = Math.min(3, stops.length);
   const [count, setCount] = useState(reduce ? visible : Math.min(1, visible));
   const dinged = useRef(0);
-
-  useEffect(() => {
-    setCount(reduce ? visible : Math.min(1, visible));
-    dinged.current = 0;
-  }, [reduce, visible, stops.map((stop) => stop.id).join("|")]);
 
   useEffect(() => {
     if (reduce || visible <= 1) return;
@@ -66,7 +62,7 @@ function PinSequence({
       window.setTimeout(() => setCount(index + 2), STAGGER_MS * (index + 1)),
     );
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [reduce, visible, stops.map((stop) => stop.id).join("|")]);
+  }, [reduce, visible]);
 
   useEffect(() => {
     if (count <= 0 || count <= dinged.current) return;
@@ -88,7 +84,10 @@ export function ScenicMap({
   stops: ScenicStop[];
   className?: string;
 }) {
-  return <PinSequence routeId={routeId} polyline={polyline} stops={stops} className={className} />;
+  const stopKey = stops.map((stop) => stop.id).join("|");
+  return (
+    <PinSequence key={stopKey || "empty"} routeId={routeId} polyline={polyline} stops={stops} className={className} />
+  );
 }
 
 export function ChimeToggle() {
@@ -108,7 +107,7 @@ export function ChimeToggle() {
         window.localStorage.setItem("long-way-chime", on ? "off" : "on");
         window.dispatchEvent(new Event(CHIME_EVENT));
       }}
-      className="inline-flex min-h-12 items-center rounded-control border border-line bg-raised px-4 text-sm font-medium text-ink hover:bg-raised-hover"
+      className="inline-flex min-h-12 items-center rounded-full border border-line bg-raised px-4 text-sm font-medium text-ink hover:bg-raised-hover"
     >
       {on ? "Chime on" : "Chime off"}
     </button>

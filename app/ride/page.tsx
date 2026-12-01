@@ -1,4 +1,5 @@
-import { CustomerThread } from "@/components/customer-thread";
+import { BookingSheet } from "@/components/booking/booking-sheet";
+import { RideScreen } from "@/components/ride/ride-screen";
 
 export const metadata = { title: "Ride" };
 
@@ -8,7 +9,9 @@ export default async function RidePage({
   searchParams: Promise<{ id?: string; new?: string }>;
 }) {
   const query = await searchParams;
-  const fresh = query.new === "1";
-  const rideId = fresh ? null : query.id || "r_100";
-  return <CustomerThread key={fresh ? "new" : rideId} rideId={rideId} />;
+  if (query.new === "1" || (!query.id && query.new !== undefined)) {
+    return <BookingSheet />;
+  }
+  const rideId = query.id || "r_100";
+  return <RideScreen rideId={rideId} />;
 }
