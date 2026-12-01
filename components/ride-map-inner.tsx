@@ -3,114 +3,71 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { MapProps } from "@/lib/types";
+import { getRoute } from "@/lib/catalog";
 
-export default function RideMapInner({
-  scenic,
-  fast,
-  waypoints,
-  landmarks,
-  activeId,
-  focus,
-  showWaypoints,
-  interactive = true,
-  className,
-}: MapProps) {
+export default function RideMapInner({ routeId }: { routeId: string }) {
   const node = useRef<HTMLDivElement>(null);
-  const signature = JSON.stringify({ scenic, fast, waypoints, landmarks, activeId, focus, showWaypoints, interactive });
 
   useEffect(() => {
     const element = node.current;
-    if (!element) return;
-    const scenicLine = scenic.map(([lat, lng]) => L.latLng(lat, lng));
-    const fastLine = fast.map(([lat, lng]) => L.latLng(lat, lng));
+    const route = getRoute(routeId);
+    if (!element || !route || route.coordinates.length < 2) return;
+
     const map = L.map(element, {
-      zoomControl: interactive,
-      scrollWheelZoom: false,
-      dragging: interactive,
+      zoomControl: false,
       attributionControl: true,
+      scrollWheelZoom: false,
+      dragging: true,
     });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      maxZoom: 19,
+    L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      {
+        attribution: "&copy; Esri, HERE, Garmin, OSM",
+        maxZoom: 16,
+      },
+    ).addTo(map);
+
+    const line = route.coordinates.map(([lat, lng]) => L.latLng(lat, lng));
+    const path = L.polyline(line, {
+      color: "#FFCB05",
+      weight: 4,
+      opacity: 1,
+      lineCap: "round",
+      lineJoin: "round",
     }).addTo(map);
 
-    if (fastLine.length > 1) {
-      L.polyline(fastLine, {
-        color: "#8d7b6b",
-        weight: 3,
-        opacity: 0.9,
-        dashArray: "1 10",
-        lineCap: "round",
-      }).addTo(map);
-    }
-    if (scenicLine.length > 1) {
-      L.polyline(scenicLine, { color: "#f0a202", weight: 12, opacity: 0.22 }).addTo(map);
-      L.polyline(scenicLine, { color: "#ffd78a", weight: 4.5, opacity: 0.95 }).addTo(map);
-    }
-    if (scenicLine[0]) {
-      L.circleMarker(scenicLine[0], {
+    const start = line[0];
+    const end = line[line.length - 1];
+    if (start) {
+      L.circleMarker(start, {
         radius: 6,
-        color: "#1a120c",
+        color: "#1A1406",
         weight: 2,
-        fillColor: "#f0a202",
+        fillColor: "#FFCB05",
         fillOpacity: 1,
       }).addTo(map);
     }
-    const end = scenicLine[scenicLine.length - 1];
-    if (end && scenicLine[0] && scenicLine[0].distanceTo(end) > 80) {
+    if (end && start && start.distanceTo(end) > 40) {
       L.circleMarker(end, {
-        radius: 5,
-        color: "#ffd78a",
+        radius: 6,
+        color: "#FFCB05",
         weight: 2,
-        fillColor: "#1a120c",
+        fillColor: "#101114",
         fillOpacity: 1,
       }).addTo(map);
     }
-    if (showWaypoints && waypoints) {
-      waypoints.forEach((waypoint, index) => {
-        const icon = L.divIcon({
-          className: "lumen-wp",
-          html: `<span>${index + 1}</span>`,
-          iconSize: [22, 22],
-          iconAnchor: [11, 11],
-        });
-        L.marker([waypoint.lat, waypoint.lng], { icon, keyboard: false })
-          .bindTooltip(waypoint.instruction, { direction: "top", opacity: 1 })
-          .addTo(map);
-      });
-    }
-    landmarks?.forEach((landmark) => {
-      const active = landmark.id === activeId;
-      const icon = L.divIcon({
-        className: "lumen-pin",
-        html: `<span class="${active ? "is-active" : ""}"></span>`,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8],
-      });
-      const marker = L.marker([landmark.lat, landmark.lng], { icon, keyboard: true, zIndexOffset: active ? 800 : 0 });
-      marker.bindPopup(
-        `<strong>${landmark.name}</strong>${landmark.tip ? `<p>${landmark.tip}</p>` : ""}`,
-      );
-      marker.addTo(map);
-      if (active) marker.openPopup();
-    });
 
-    if (focus) {
-      map.setView([focus.lat, focus.lng], 15);
-    } else {
-      const bounds = L.latLngBounds([...scenicLine, ...fastLine]);
-      if (bounds.isValid()) map.fitBounds(bounds, { padding: [28, 28] });
-    }
-    const refresh = () => map.invalidateSize();
-    const timer = window.setTimeout(refresh, 80);
-    window.addEventListener("resize", refresh);
+    map.fitBounds(path.getBounds(), { padding: [36, 36], maxZoom: 15 });
+    const fit = () => map.invalidateSize();
+    const frame = requestAnimationFrame(fit);
+    window.addEventListener("resize", fit);
+
     return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("resize", refresh);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", fit);
       map.remove();
     };
-  }, [signature, scenic, fast, waypoints, landmarks, activeId, focus, showWaypoints, interactive]);
+  }, [routeId]);
 
-  return <div ref={node} className={`lumen-map ${className ?? "h-full w-full"}`} />;
+  return <div ref={node} className="absolute inset-0" />;
 }

@@ -1,5 +1,7 @@
 import { DriverBoard } from "@/components/driver-board";
 
-export default function DriverPage() {
+export const metadata = { title: "Drive" };
+
+export default function DrivePage() {
   return <DriverBoard />;
 }

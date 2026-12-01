@@ -1,7 +1,7 @@
 import { connection, type NextRequest } from "next/server";
-import { HttpError } from "@/lib/errors";
+import { skipFallback } from "@/lib/auth";
 import { readJson, respond } from "@/lib/http";
-import { reviewRide } from "@/lib/store";
+import { postRiderMessage } from "@/lib/store";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -10,9 +10,8 @@ export async function POST(req: NextRequest, context: Context) {
   const { id } = await context.params;
   return respond(async () => {
     const body = await readJson(req);
-    if (typeof body.rating !== "number") throw new HttpError(400, "rating is required");
-    const comment = typeof body.comment === "string" ? body.comment : undefined;
-    const ride = reviewRide(id, body.rating, comment);
+    const text = typeof body.text === "string" ? body.text : typeof body.message === "string" ? body.message : "";
+    const ride = await postRiderMessage(id, text, { skipFallback: skipFallback(req) });
     return { ride };
   });
 }

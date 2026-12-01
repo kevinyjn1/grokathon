@@ -1,13 +1,8 @@
-# Lumen
+# The Long Way
 
-Scenic rides in Ann Arbor, with Grok in the passenger seat. People book a mood and a little about who they are. Grok picks the road, a playlist, and a narration script. A staff driver takes the wheel. During the ride the script is tied to real landmarks and can be spoken with the browser's speech API.
+Campus rides in Ann Arbor. A rider tells Grok how they feel and where they are going. Grok files the job, then assigns a driver, a route, and a soundtrack. The driver reads a short brief and can shorten the ride to the direct road.
 
-Two rides are set up for a demo:
-
-- **Campus tour for Ross** — a prospective student aiming at the Ross School of Business.
-- **Date night on Main** — South Main Street holiday lights.
-
-## Run locally
+## Run
 
 Node.js 22 or newer.
 
@@ -16,227 +11,137 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:4721](http://127.0.0.1:4721) for the customer app and [http://127.0.0.1:4721/driver](http://127.0.0.1:4721/driver) for dispatch.
+[http://127.0.0.1:4721](http://127.0.0.1:4721) is the front door. [http://127.0.0.1:4721/ride](http://127.0.0.1:4721/ride) is the rider. [http://127.0.0.1:4721/drive](http://127.0.0.1:4721/drive) is the driver board.
 
-In development the database is `/tmp/lumen-rides/lumen.db` (outside the project, so saving a ride does not restart the dev server). In production it is `data/lumen.db`. Set `LUMEN_DB_PATH` to choose another file. Delete the file to reseed.
+The dev database is `/tmp/long-way/rides.db`, outside the project so a save does not restart the dev server. Production uses `data/rides.db`. Set `LONG_WAY_DB_PATH` to choose another file. Delete the file and restart to reseed.
+
+## Demo
+
+Two rides are already filed:
+
+1. **r_100** — “I'm sad, I need to go to North Campus,” 8 extra minutes, silence. Maya, the Arboretum route, Soft Landing, pickup at Ross at 6:22 PM, $14.
+2. **r_200** — “I don't feel safe.” Urgent, so it sits at the top of the board. Jordan, Union Direct, no soundtrack.
+
+Shorten **r_100** from the driver board. The rider map reads the same `plan.routeId` and switches to Fuller Direct. No Grok call.
+
+A new ride starts at `/ride?new=1`. Grok asks for a destination, extra minutes (0, 8, or 15), and talk (`silence`, `if_they_start`, or `chat`), then files and dispatches.
+
+## Status
+
+`talking` → `filed` → `assigned` → `en_route` → `done`
+
+`talk` is `silence`, `if_they_start`, or `chat`. `rideType` is `direct`, `scenic`, or `reset`. Reset is a scenic road plus a soundtrack. A direct ride has `extraMinutes` 0. An unsafe rider is `urgent: true`, `rideType: "direct"`, `extraMinutes: 0`, and no soundtrack.
 
 ## Environment
 
-Copy `.env.example` if you want to override the defaults. The app runs with no env file.
+The app runs with no env file. Copy `.env.example` to override.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `4721` | Dev and production port |
-| `AGENT_API_KEY` | `lumen-demo-key` | Shared secret. Send `X-Agent-Key` or `Authorization: Bearer` |
-| `GROK_WEBHOOK_URL_BOOKING` | unset | Workflow 1. New booking, including mood and profile |
-| `GROK_WEBHOOK_URL_RIDE_EVENT` | unset | Workflow 2. Ride started, completed, cancelled, or driver issue |
-| `GROK_DEMO_AGENT` | unset | `true` always runs the in-process stand-in. `false` never does. Unset runs it only when that webhook URL is empty |
+| `AGENT_API_KEY` | `long-way-demo-key` | `X-Agent-Key` or `Authorization: Bearer` on Grok callbacks |
+| `GROK_WEBHOOK_URL_INTAKE` | unset | Workflow 1. Each rider message |
+| `GROK_WEBHOOK_URL_DISPATCH` | unset | Workflow 2. The filed job, plus the route catalog |
+| `GROK_DEMO_AGENT` | unset | `true` always runs the fallback. `false` never does. Unset runs it only when that webhook URL is empty |
+| `LONG_WAY_DB_PATH` | see above | SQLite file |
 
-When a webhook URL is empty, the payload is still written to the driver activity feed. A fallback tour plan (route, playlist, narration, rider brief) is stored immediately so the demo works before any bot answers. If the demo agent is on, it then calls the same plan logic, assigns a driver, and messages the rider. Point the webhook at a real Grok bot and set `GROK_DEMO_AGENT=false` so the two don't both write the plan.
+When a webhook URL is empty, the payload is written to the driver activity log and the built-in fallback handles the step. Point the webhooks at real Grok routines and set `GROK_DEMO_AGENT=false` so the fallback does not also write the job.
 
-`POST /api/rides` accepts `X-Skip-Demo-Agent: true` when you want to play the agent yourself with curl.
+Send `X-Skip-Fallback: true` when you want to play the agent yourself with curl.
 
-## Deploy
+## Workflows
 
-One command, from a machine with Docker:
+**Intake.** A rider message is stored, then POSTed to `GROK_WEBHOOK_URL_INTAKE`. Grok asks whatever is missing — destination, extra minutes, talk — and finally POSTs the filed job to `/api/rides/:id/filed`. An unsafe message skips the questions and files a direct ride.
 
-```bash
-docker build -t lumen . && docker run --rm -p 4721:4721 -e AGENT_API_KEY=lumen-demo-key lumen
-```
+**Dispatch.** The filed job is POSTed to `GROK_WEBHOOK_URL_DISPATCH` with the route catalog, soundtracks, and driver names. Grok POSTs `routeId`, `soundtrackId`, `driverName`, `brief`, and `pickupTime` to `/api/rides/:id/plan`. The driver board and the rider card both read that save.
 
-The image is Node 22. SQLite lives in the container unless you mount a volume at `/app/data`.
+The fallback files a post-exam low North Campus ride as Maya on `arboretum` with Soft Landing. Eight extra minutes maps to the Arboretum (about 11 minutes). Fifteen maps to Argo River. Zero, or an unsafe rider, maps to that destination's direct route and clears the soundtrack.
 
-On Railway, Fly, or Render, use the Dockerfile (or `npm run build && npm start`), set `AGENT_API_KEY`, and set the two webhook URLs when a Grok bot is ready. The server listens on `PORT` (4721 if unset).
+## API
 
-## Architecture
-
-```mermaid
-flowchart LR
-  customer[Customer app]
-  driver[Driver dispatch]
-  cabin[In-car guide]
-  api[Next.js API]
-  db[(SQLite)]
-  wh1[Grok webhook booking]
-  wh2[Grok webhook ride events]
-
-  customer -->|mood, profile, book| api
-  driver -->|assign, start, complete| api
-  cabin -->|play narration, advance stop| api
-  api --> db
-  api -->|booking.requested| wh1
-  api -->|ride.started / completed / cancelled / driver_issue| wh2
-  wh1 -->|POST /api/rides/:id/plan| api
-  wh1 -->|assign, message| api
-  wh2 -->|narration, follow-up, payout, reassign| api
-  api --> feed[Activity feed on the driver board]
-```
-
-Mood chooses the road: sad leads to Huron River Drive, anxious to the Geddes countryside, celebrating or date night to the South Main holiday lights, and curious students or visitors to the campus tour. A local who is just curious gets the river parks. Sending a `routeId` to the plan endpoint locks that road.
-
-Narration is a list of stops with coordinates. Landmark markers sit on OpenStreetMap tiles, darkened in the page so the route can glow, with no tile API key. The in-car view at `/ride/:id/cabin` is a landscape layout: large map, the current stop in big type, play and next, and a small overview map.
-
-## API for the agent
-
-Base URL is the app origin. Authenticated calls send `X-Agent-Key: lumen-demo-key`.
-
-Customer booking and the status page are public. Ride ids are unguessable. Dispatch routes under `/api/dispatch` are open for the demo; a production employee app would add its own login.
+Rider and driver calls are open for the demo. Ride ids are unguessable except the two seeded ones. Grok callbacks require the agent key.
 
 ### `GET /api/health`
 
-No auth.
+### `GET /api/rides`
 
-### `GET /api/routes`
-
-No auth. Scenic and fastest polylines, miles, and driver cues.
-
-### `POST /api/rides`
-
-No auth. Creates a request and fires workflow 1.
+The board. Talking rides are omitted. Urgent rides that are not done sort first.
 
 ```json
-{
-  "customerName": "Avery Shah",
-  "phone": "734-555-0148",
-  "email": "avery@example.com",
-  "pickupAddress": "Michigan Union, 530 S State St, Ann Arbor",
-  "routeId": "campus-tour",
-  "scheduledAt": "2026-12-06T15:00",
-  "partySize": 2,
-  "vibe": "Just because",
-  "mood": "curious",
-  "persona": "prospective",
-  "personaDetail": "Business, Ross",
-  "interests": "Ross, campus life",
-  "notes": "First visit"
-}
+{ "rides": [], "activity": [] }
 ```
-
-`scheduledAt` without a timezone is Ann Arbor wall time. `mood` is `sad`, `anxious`, `celebrating`, `date_night`, or `curious`. `persona` is `prospective`, `current`, `local`, or `tourist`. Phone or email is required.
-
-The response ride includes `playlist`, `narration`, `riderBrief`, and `followUps` from the fallback plan.
-
-### `GET /api/rides?status=new`
-
-Agent key. `new` is an alias for `requested`. Omit `status` for every ride.
 
 ### `GET /api/rides/:id`
 
-No auth. Ride, driver, messages, playlist, narration, and brief.
+Poll about once a second. `{ "ride": { ... } }`
 
-### `POST /api/rides/:id/plan`
+### `POST /api/rides`
 
-Agent key. Workflow 1 writes the tour. Any field you omit is filled by the fallback planner. A `routeId` locks that route.
+Starts a conversation. `{ "text": "I'm sad, I need to go to North Campus" }`
+
+### `POST /api/rides/:id/messages`
+
+The next rider line. `{ "text": "8" }`
+
+### `POST /api/rides/:id/filed`
+
+Agent key. Files the job, then fires dispatch. Omitted fields are filled from the conversation.
 
 ```json
 {
-  "routeId": "campus-tour",
-  "playlist": {
-    "name": "Campus Walk",
-    "note": "State Street, walking speed.",
-    "tracks": [{ "title": "Float On", "artist": "Modest Mouse", "href": "https://open.spotify.com/search/Float%20On%20Modest%20Mouse" }]
-  },
-  "narration": [
-    { "waypointId": "ross", "text": "On your right is Ross. The winter garden is the room to remember." }
-  ],
-  "riderBrief": {
-    "mood": "Curious",
-    "persona": "Prospective UMich student",
-    "headline": "Avery is visiting with Ross in mind.",
-    "interests": ["Business, Ross"],
-    "talkingPoints": ["Don't rush Tappan."]
-  }
+  "pickup": "Ross School of Business",
+  "destination": "Duderstadt",
+  "mood": "post-exam low",
+  "talk": "silence",
+  "extraMinutes": 8,
+  "rideType": "reset",
+  "urgent": false,
+  "fare": "$14"
 }
 ```
 
-`waypointId` should match a known landmark when you can: `ross`, `union`, `diag`, `hatcher`, `shapiro`, `law-quad`, `stadium`, `nickels`, `michigan-theater`, `zingermans`, `kerrytown`, `main-street`, `duderstadt`, `burton`, `hill`, `argo`, `huron`. Unknown ids are kept and need `lat`, `lng`, and `title`.
+Destinations: `Duderstadt`, `Bursley`, `Michigan Union`. Every destination has a direct route.
 
-### `POST /api/rides/:id/assign`
-
-Agent key.
-
-```json
-{ "driverId": "maya", "pickupTime": "2026-12-06T15:00", "note": "Volvo fits two. Ross is the stop." }
-```
-
-Drivers: `maya`, `jordan`, `priya`.
-
-### `POST /api/rides/:id/status`
+### `POST /api/rides/:id/plan`
 
 Agent key.
 
 ```json
-{ "status": "en_route", "reason": "optional" }
+{
+  "routeId": "arboretum",
+  "soundtrackId": "soft-landing",
+  "soundtrackName": "Soft Landing",
+  "driverName": "Maya",
+  "brief": "Post-exam low. Stay quiet unless they start. River way adds about 11 minutes.",
+  "pickupTime": "6:22 PM"
+}
 ```
 
-Statuses: `requested`, `confirmed`, `en_route`, `completed`, `cancelled`, `needs_reassignment`.
+Drivers: `Maya`, `Jordan`, `Alex`.
 
-`en_route` fires `ride.started`. `completed` fires `ride.completed`. `cancelled` fires `ride.cancelled`. `needs_reassignment` fires `ride.driver_issue`.
+### `PATCH /api/rides/:id`
 
-### `POST /api/rides/:id/message`
+`{ "action": "accept" | "start" | "shorten" | "complete" }`
 
-Agent key. `{ "body": "..." }` shows on the rider's status page. `message` is accepted as an alias for `body`.
-
-### `POST /api/rides/:id/narration`
-
-No auth. `{ "index": 2 }` moves the live stop. The rider page, the in-car view, and the driver board all read it.
-
-### `POST /api/rides/:id/payout`
-
-Agent key. Omit `amountCents` to post 70% of the fare. A second call returns 409.
-
-```json
-{ "amountCents": 6720, "note": "Campus tour" }
-```
-
-### `POST /api/rides/:id/review`
-
-No auth, after the ride is completed.
-
-```json
-{ "rating": 5, "comment": "Ross was the right stop." }
-```
-
-### `GET /api/drivers` and `GET /api/activity`
-
-Agent key.
-
-### `GET /api/dispatch/board`
-
-No auth. Rides, drivers (with payouts), and the activity feed.
-
-### Dispatch mutations
-
-No auth. Same bodies as the agent routes, recorded as the driver.
-
-- `POST /api/dispatch/rides/:id/assign`
-- `POST /api/dispatch/rides/:id/status` — starting a ride also texts "On my way"
-- `POST /api/dispatch/rides/:id/message`
-
-## What the two workflows do
-
-**Workflow 1, `booking.requested`.** The payload includes the ride (mood, persona, detail, interests, and the fallback plan) and the driver roster with seat counts and how many rides each person already has. Grok should `POST /plan` if it wants different words, then `POST /assign` and `POST /message`. The stand-in picks the car that fits the party and has the lightest board, writes the plan, confirms the rider, and names the playlist.
-
-**Workflow 2, ride events.**
-
-- `ride.started` — tell the rider the guide is live and which stop is first.
-- `ride.completed` — thank-you, review ask, a short list of places to check out, and a 70% payout.
-- `ride.cancelled` — an apology, no charge.
-- `ride.driver_issue` — assign a different driver and explain the swap, or cancel if nobody else is free.
-
-Actions from Grok do not schedule another demo-agent pass, so a bot that calls the API does not loop.
+Accept marks the assigned ride. Start moves it to `en_route`. Complete moves `en_route` to `done`. Shorten sets `plan.routeId` to that destination's direct route and rewrites the brief. The rider map uses the same field, so the line changes with no Grok call.
 
 ## Routes
 
-Geometry is precomputed from OpenStreetMap ways and the public OSRM driving service, and committed in `data/geometry.json`. Rebuild it with `python3 scripts/build_geometry.py` only if those caches and the network are available. The running app does not call them. The campus tour was added on top of that file from the same sources.
-
-| Id | Ride | Time | Price |
+| routeId | Road | Destination | Extra |
 | --- | --- | --- | --- |
-| `south-main-lights` | South Main Street Holiday Lights | 50 min | $55 |
-| `campus-tour` | Campus Tour, Kerrytown to North Campus | 80 min | $96 |
-| `huron-river` | Huron River Drive to Dexter | 85 min | $98 |
-| `gallup-argo` | Argo, Gallup, and Parker Mill | 80 min | $84 |
-| `geddes-countryside` | Geddes Road countryside | 90 min | $105 |
-| `arb-barton` | The Arb and Barton Hills | 75 min | $86 |
+| `fuller-direct` | Fuller Road to Duderstadt | Duderstadt | 0 |
+| `arboretum` | Diag, Nichols Arboretum, Geddes, Gallup, Bonisteel, Duderstadt | Duderstadt | 11 |
+| `argo` | Longer river loop | Duderstadt | 15 |
+| `bursley-direct` | Fuller Road to Bursley | Bursley | 0 |
+| `bursley` | Bursley / Baits by the Arb | Bursley | 11 |
+| `union-direct` | State Street to the Union | Michigan Union | 0 |
 
-Holiday loops are priced $45–65. Signature rides, about 75–90 minutes, are $75–110. Price is per car.
+Coordinates are real Ann Arbor places, in leg order, drawn as one line. The map takes a `routeId`.
+
+## Deploy
+
+```bash
+docker build -t the-long-way . && docker run --rm -p 4721:4721 -e AGENT_API_KEY=long-way-demo-key the-long-way
+```
+
+The image is Node 22. SQLite lives in the container unless you mount a volume at `/app/data`. The server listens on `PORT` (4721 if unset).

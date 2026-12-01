@@ -1,28 +1,24 @@
 import type { Metadata } from "next";
-import { Fraunces, Outfit } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
 
-const outfit = Outfit({
-  variable: "--font-outfit",
+const geist = Geist({
   subsets: ["latin"],
-});
-
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
-  subsets: ["latin"],
+  weight: ["400", "600"],
+  variable: "--font-geist",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Lumen — Scenic rides in Ann Arbor",
-  description:
-    "Book a driver for the long way around Ann Arbor: holiday lights, the Huron River, and the roads worth taking slowly.",
+  title: { default: "The Long Way", template: "%s · The Long Way" },
+  description: "Campus rides in Ann Arbor. Tell Grok how you feel and where you're going.",
   icons: { icon: "/favicon.svg" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${outfit.variable} ${fraunces.variable} dark h-full antialiased`}>
-      <body className="min-h-full bg-[#140e0c] text-[#f6efe4]">{children}</body>
+    <html lang="en" className={`${geist.variable} h-full antialiased`}>
+      <body className="min-h-full bg-canvas font-sans text-base text-ink">{children}</body>
     </html>
   );
 }
