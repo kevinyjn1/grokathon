@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Long Way</title>
-  <link rel="stylesheet" href="leaflet.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -12,70 +11,40 @@
     <div class="phone" aria-label="Your phone">
       <div class="screen" id="screen">
         <div class="status"><time id="clock"></time><span>The Long Way</span></div>
-        <form id="form">
-          <div class="hero">
-            <img src="photos/gallup.jpg" alt="The Huron River in Gallup Park">
-            <div class="hero-copy">
-              <h1 class="t22">Where to?</h1>
-              <p>Leaving from Ross</p>
-            </div>
+        <div class="view" id="view">
+          <div id="gmap"></div>
+          <div id="pano" hidden></div>
+          <div id="plain" hidden></div>
+          <img id="photo" alt="" hidden>
+          <button class="speaker" type="button" aria-label="Speaker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <span class="view-chip" id="view-chip" hidden></span>
+          <span class="place-chip" id="place-chip" hidden></span>
+        </div>
+        <div class="convo" id="convo">
+          <div class="earlier" id="earlier"></div>
+          <div class="who">
+            <span class="work-dot" id="work-dot" hidden></span>
+            <span class="t12 who-name">Grok</span>
+            <span class="ask-pill" id="ask-pill" hidden>asks one more thing</span>
+            <span class="speak" id="speak" hidden>Speaking</span>
+            <span class="secs" id="secs"></span>
           </div>
-          <div class="pad">
-            <div class="group">
-              <span class="t13 muted">Drop-off</span>
-              <div class="chips" id="destinations" data-choice="destination"></div>
-            </div>
-            <div class="group">
-              <span class="t13 muted">Spare minutes</span>
-              <div class="seg" id="spare" data-choice="spare"></div>
-            </div>
-            <div class="group">
-              <span class="t13 muted">How do you feel</span>
-              <div class="chips" id="mood" data-choice="mood"></div>
-            </div>
-            <div class="group">
-              <span class="t13 muted">Talk</span>
-              <div class="seg" id="talk" data-choice="talk"></div>
-            </div>
-            <div id="quote"></div>
-            <textarea class="note" id="note" rows="1" placeholder="Anything the driver should know"></textarea>
-            <p class="problem" id="form-error" role="alert"></p>
-            <button class="btn block" id="book" type="submit">Book the ride</button>
-          </div>
+          <p class="sentence t22" id="sentence"></p>
+          <p class="fact t13 muted" id="fact"></p>
+        </div>
+        <div class="replies" id="replies"></div>
+        <form class="answer" id="answer">
+          <input id="say" autocomplete="off" enterkeyhint="send">
+          <button class="mic" type="button" aria-label="Microphone">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
         </form>
-        <section id="ride" hidden>
-          <div class="map" id="map"></div>
-          <div class="pad">
-            <h1 class="t22" id="ride-title"></h1>
-            <p class="t13 muted" id="ride-sub"></p>
-            <p class="t13" id="wait-line" hidden></p>
-            <div class="wait-track" id="wait-track" hidden><div class="wait-bar" id="wait-bar"></div></div>
-            <div class="card" id="ride-card"></div>
-            <p class="t13 muted" id="asked"></p>
-            <div class="words" id="rider-words" hidden>
-              <b>Grok, the office manager</b>
-              <p id="rider-line"></p>
-            </div>
-            <div id="pass" hidden>
-              <p class="t15">You will pass</p>
-              <div class="photos" id="photos"></div>
-            </div>
-            <p class="problem" id="ride-error" role="alert"></p>
-            <button class="btn block" id="retry" type="button" hidden>Retry</button>
-            <button class="btn ghost block" id="again" type="button" hidden>Book another ride</button>
-            <ol class="steps" id="steps">
-              <li>Requested</li>
-              <li>Drive chosen</li>
-              <li>Driver assigned</li>
-              <li>On the way</li>
-              <li>Arrived</li>
-            </ol>
-          </div>
-        </section>
       </div>
     </div>
   </main>
-  <script src="leaflet.js"></script>
+  <script src="maps.js"></script>
   <script src="ui.js"></script>
   <script src="app.js"></script>
 </body>

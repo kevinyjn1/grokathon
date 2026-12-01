@@ -252,6 +252,37 @@ def supervise(work):
     return started
 
 
+def seed_practice_cache(target):
+    """Copy cached roads into the practice ledger so a ride does not wait on the network."""
+    import sqlite3
+
+    previous = os.environ.get("LEDGER_PATH")
+    os.environ["LEDGER_PATH"] = str(target)
+    from ledger import init as init_ledger
+    init_ledger()
+    if previous is None:
+        os.environ.pop("LEDGER_PATH", None)
+    else:
+        os.environ["LEDGER_PATH"] = previous
+    main = ROOT / "data" / "ledger.sqlite"
+    if not main.exists():
+        return
+    src = sqlite3.connect(main)
+    dst = sqlite3.connect(target)
+    try:
+        rows = src.execute("SELECT key, service, body, saved_at FROM route_cache").fetchall()
+    except sqlite3.Error:
+        rows = []
+    if rows:
+        dst.executemany(
+            "INSERT OR REPLACE INTO route_cache (key, service, body, saved_at) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+        dst.commit()
+    src.close()
+    dst.close()
+
+
 def practice():
     """Both apps, a local pretend Grok, and a ledger that is emptied each start."""
     require_free(8642)
@@ -280,6 +311,7 @@ def practice():
         "GROK_DISPATCH_BEARER": "practice",
         "PHOTON_OFFLINE": "1",
     }
+    seed_practice_cache(data / "practice.sqlite")
     LOGS.mkdir(exist_ok=True)
     customer_log = open(LOGS / "customer.log", "w")
     crew_log = open(LOGS / "crew.log", "w")

@@ -30,14 +30,18 @@ def delay_for(kind):
 
 
 def build_plan(body, hour=None):
-    mood = body.get("mood") or ""
-    if not str(mood).strip():
-        return {
-            "rideId": body["rideId"],
-            "answer": "ask",
-            "question": "What do you want from the ride tonight?",
-            "replies": ["Quiet", "Somewhere green", "Just arrive"],
-        }
+    # A typed mood is not a tapped one, so the first run asks. The reply is the second run.
+    if body.get("asked"):
+        mood = body.get("replied") or body.get("mood") or "Quiet"
+    else:
+        mood = body.get("mood") or ""
+        if not str(mood).strip():
+            return {
+                "rideId": body["rideId"],
+                "answer": "ask",
+                "question": "What do you want from the ride tonight?",
+                "replies": ["Quiet", "Somewhere green", "Just arrive"],
+            }
     note = body.get("note") or ""
     talk = body.get("talk") if body.get("talk") in TALKS else "Silence"
     spare = body.get("spareMinutes")
@@ -48,16 +52,17 @@ def build_plan(body, hour=None):
     places = [p for p in (body.get("places") or []) if (p.get("detourMinutes") or 0) <= spare + 2]
     places.sort(key=lambda p: p.get("detourMinutes") or 0)
     options = [_direct_option()]
-    if len(places) >= 2:
-        pair = places[:2]
+    lit = next((p for p in places if p.get("afterDark") == "lit"), None)
+    # One stop each. A pair of stops on this ride turns the car around, and that answer is refused.
+    scenic = [p for p in places if not lit or p["id"] != lit["id"]]
+    if scenic:
         options.append(
             {
                 "name": "The long way",
-                "via": [pair[0]["id"], pair[1]["id"]],
-                "pitch": f"Out past {pair[0]['name']} and {pair[1]['name']}, then on to the door.",
+                "via": [scenic[0]["id"]],
+                "pitch": f"Out past {scenic[0]['name']}, then on to the door.",
             }
         )
-    lit = next((p for p in places if p.get("afterDark") == "lit"), None)
     if lit:
         options.append(
             {

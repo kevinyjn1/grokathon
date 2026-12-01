@@ -196,7 +196,24 @@ def apply_intake(token, body):
         if ride["status"] not in {"planning", "asking"}:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
-        kind, payload = decide(ride, body)
+        conn.rollback()
+    finally:
+        conn.close()
+    # Routing writes the route cache. Doing that while this transaction
+    # holds the write lock deadlocks the callback, so judge first.
+    kind, payload = decide(ride, body)
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM callbacks WHERE token = ?", (token,)).fetchone()
+        early = callback_gate(row, "intake", body if isinstance(body, dict) else {}, fresh)
+        if early:
+            conn.rollback()
+            return early
+        ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
+        if ride["status"] not in {"planning", "asking"}:
+            conn.rollback()
+            return 409, {"error": f"This ride is already {ride['status']}."}
         if kind == "refuse":
             conn.rollback()
             return reject(ride["id"], payload, kind="intake")
@@ -222,10 +239,10 @@ def apply_intake(token, body):
             wrote = conn.execute(
                 """
                 UPDATE rides
-                SET status = 'asking', asked = ?, error = NULL, crew_error = NULL, rider_message = NULL
+                SET status = 'asking', asked = ?, replies_json = ?, error = NULL, crew_error = NULL, rider_message = NULL
                 WHERE id = ? AND status IN ('planning', 'asking')
                 """,
-                (payload["question"], ride["id"]),
+                (payload["question"], json.dumps(payload.get("replies") or []), ride["id"]),
             ).rowcount
         else:
             blob = json.dumps({"options": payload["options"], "recommend": payload["recommend"]})
@@ -273,6 +290,33 @@ def apply_note(token, body):
     return 200, {"ok": True, "notes": present(get_ride(row["ride_id"]))["notes"]}
 
 
+def _drive_away(token, body):
+    """How long the named driver needs. Measured before the write lock, so the table cache can be saved."""
+    if not isinstance(body, dict) or body.get("answer") == "hold":
+        return None
+    name = body.get("driverName")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    with connect() as look:
+        row = look.execute("SELECT ride_id FROM callbacks WHERE token = ?", (token,)).fetchone()
+        if not row:
+            return None
+        driver = look.execute("SELECT * FROM drivers WHERE name = ?", (name.strip(),)).fetchone()
+        ride = look.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone()
+    if not driver or not ride:
+        return None
+    from calls import minutes_away as drive_away
+
+    return drive_away(
+        {
+            "minutesAway": driver["minutes_away"] or 0,
+            "waitLat": driver["wait_lat"],
+            "waitLng": driver["wait_lng"],
+        },
+        dict(ride),
+    )
+
+
 def apply_dispatch(token, body):
     if isinstance(body, dict):
         body = dict(body)
@@ -282,6 +326,7 @@ def apply_dispatch(token, body):
         body.setdefault("driverBrief", None)
     fresh = canonical(body)
     problems = check_fields("dispatchCallback", body)
+    away_ready = _drive_away(token, body)
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -340,16 +385,7 @@ def apply_dispatch(token, body):
             conn.rollback()
             return reject(ride["id"], f"{name} is not on the roster. Pick a driver from the roster.")
         now = time.time()
-        from calls import minutes_away as drive_away
-
-        away = drive_away(
-            {
-                "minutesAway": driver["minutes_away"] or 0,
-                "waitLat": driver["wait_lat"],
-                "waitLng": driver["wait_lng"],
-            },
-            ride,
-        )
+        away = away_ready if away_ready is not None else (driver["minutes_away"] or 0)
         if minutes < away:
             conn.rollback()
             return reject(

@@ -85,7 +85,8 @@ def popular():
 def _card(place):
     return {
         "id": place["id"],
-        "name": place.get("spoken") or place["name"],
+        "name": place.get("name") or "",
+        "spoken": place.get("spoken") or place.get("name") or "",
         "detail": place.get("detail") or place.get("line") or "",
         "lat": place["lat"],
         "lng": place["lng"],
@@ -215,7 +216,7 @@ def snap_point(lat, lng):
 def desk_config():
     practice = env("PRACTICE") == "1"
     return {
-        "googleMapsKey": "" if practice else env("GOOGLE_MAPS_KEY"),
+        "googleMapsKey": env("GOOGLE_MAPS_KEY"),
         "practice": practice,
         "box": BOX,
         "popular": [_card(place) for place in popular()],

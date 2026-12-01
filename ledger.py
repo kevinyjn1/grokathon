@@ -179,6 +179,7 @@ def init():
         ensure_column(conn, "rides", "rider_name", "TEXT")
         ensure_column(conn, "rides", "said_json", "TEXT")
         ensure_column(conn, "rides", "asked", "TEXT")
+        ensure_column(conn, "rides", "replies_json", "TEXT")
         ensure_column(conn, "rides", "replied", "TEXT")
         ensure_column(conn, "rides", "options_json", "TEXT")
         ensure_column(conn, "rides", "chosen_name", "TEXT")
@@ -913,6 +914,10 @@ def present(ride, now=None, crew=False):
         "notes": notes_for(ride["id"]) if ride.get("id") else [],
         "chosen": ride.get("chosen_name"),
         "question": ride.get("asked"),
+        "replies": _json_list(ride.get("replies_json")),
+        "replied": ride.get("replied"),
+        "checked": _json_list(ride.get("checked_json")),
+        "remembered": ride.get("remembered") or "",
         "pickupName": ride.get("pickup_name"),
         "practice": bool(ride.get("practice")),
     }

@@ -25,6 +25,8 @@ ALLOWED = {
     "crew.js",
     "stage.js",
     "ui.js",
+    "maps.js",
+    "bot/script.json",
     "leaflet.css",
     "leaflet.js",
     "route.json",

@@ -7,11 +7,11 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 
 from calls import fire_dispatch, fire_intake_for, spawn
-from ledger import claim_retry, create_ride, get_ride, init, list_rides, present, tonight_summary, tunnel_blocks, tunnel_view, update_ride
+from ledger import claim_retry, create_ride, get_ride, init, list_drivers, list_rides, present, tonight_summary, tunnel_blocks, tunnel_view, update_ride
 from office import env, public_catalog, unsafe_phrase
-from places import MAP_DOWN, OUTSIDE, desk_config, in_box, near, search, snap_point
+from places import MAP_DOWN, OUTSIDE, desk_config, in_box, near, place_by_id, search, snap_point
 from pricing import fare
-from routing import route_leg
+from routing import route_leg, route_via
 from serve import Desk
 
 HOST = "127.0.0.1"
@@ -69,7 +69,7 @@ class Customer(Desk):
             if not ride:
                 self.send_json(404, {"error": "Ride not found"})
                 return
-            self.send_json(200, present(ride))
+            self.send_json(200, decorate(ride))
             return
         if path in {"", "/"}:
             self.serve_file("index.html")
@@ -136,6 +136,7 @@ def quote(body):
         "kilometres": round(leg["meters"] / 1000, 2),
         "price": fare(minutes, 0),
         "line": f"About {minutes} minutes, straight there.",
+        "path": [{"lat": lat, "lng": lng} for lat, lng in leg["line"]],
     }
 
 
@@ -254,6 +255,63 @@ def retry(ride_id):
         return 200, saved
     spawn(fire_intake_for, ride_id)
     return 200, present(get_ride(ride_id))
+
+
+def _path(leg):
+    if not leg:
+        return []
+    return [{"lat": lat, "lng": lng} for lat, lng in leg.get("line") or []]
+
+
+def decorate(ride):
+    """Coordinates for the rider's map. They never go to Grok."""
+    body = present(ride)
+    if ride.get("pickup_lat") is None or ride.get("dest_lat") is None:
+        return body
+    origin = (ride["pickup_lat"], ride["pickup_lng"])
+    dest = (ride["dest_lat"], ride["dest_lng"])
+    body["pickupPoint"] = {"lat": origin[0], "lng": origin[1], "name": ride.get("pickup_name") or ""}
+    body["destinationPoint"] = {"lat": dest[0], "lng": dest[1], "name": ride.get("destination") or ""}
+    direct = route_leg(origin, dest)
+    body["directPath"] = _path(direct)
+    spots = []
+    seen = set()
+    for option in body.get("options") or []:
+        vias = []
+        for place_id in option.get("via") or []:
+            place = place_by_id(place_id)
+            if not place:
+                continue
+            vias.append((place["via"]["lat"], place["via"]["lng"]))
+            if place_id in seen:
+                continue
+            seen.add(place_id)
+            spots.append(
+                {
+                    "id": place["id"],
+                    "name": place["name"],
+                    "lat": place["via"]["lat"],
+                    "lng": place["via"]["lng"],
+                    "lookAt": place.get("lookAt"),
+                    "photo": place.get("photo"),
+                }
+            )
+        option["path"] = _path(route_via(origin, vias, dest)) if vias else body["directPath"]
+    body["spots"] = spots
+    name = ride.get("driver_name")
+    if name:
+        driver = next((item for item in list_drivers() if item["name"] == name), None)
+        away = 0
+        if ride.get("pickup_at"):
+            away = max(0, int(round((ride["pickup_at"] - time.time()) / 60)))
+        body["driver"] = {
+            "name": name,
+            "waitingAt": driver.get("waitingAt") if driver else "",
+            "minutesAway": away,
+            "lat": driver.get("waitLat") if driver else None,
+            "lng": driver.get("waitLng") if driver else None,
+        }
+    return body
 
 
 def main():
