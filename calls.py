@@ -5,10 +5,10 @@ import time
 import urllib.error
 
 from ledger import get_ride, issue_token, list_drivers, update_ride
+from office import callback_url, check_fields, env, post_webhook
+from pricing import fare
 
 FAILED = "The call to Grok failed before a run started."
-from office import callback_url, env, post_webhook
-from pricing import fare
 
 
 def spawn(fn, ride_id):
@@ -104,6 +104,15 @@ def fire_dispatch(ride_id):
 
 
 def _send(kind, url, token, payload, ride_id):
+    problems = check_fields("intakeWebhook" if kind == "intake" else "dispatchWebhook", payload)
+    if kind == "dispatch":
+        for item in payload["roster"]:
+            problems.extend(check_fields("rosterItem", item))
+    if problems:
+        message = " ".join(problems)
+        update_ride(ride_id, error=message, crew_error=message)
+        print(f"{kind} webhook not sent for {ride_id}: {message}", flush=True)
+        return
     try:
         status, run, seconds = post_webhook(url, token, payload)
     except (urllib.error.URLError, TimeoutError):

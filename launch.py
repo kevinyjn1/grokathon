@@ -3,10 +3,12 @@
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -88,6 +90,68 @@ def wait_ready(url, ok):
     return False
 
 
+def stop(started):
+    for proc in started:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+    for proc in started:
+        if proc is None:
+            continue
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def wait_resolve(url):
+    host = urllib.parse.urlparse(url).hostname
+    deadline = time.time() + 30
+    last = None
+    while time.time() < deadline:
+        try:
+            socket.getaddrinfo(host, 443)
+            return
+        except socket.gaierror as exc:
+            last = exc
+            time.sleep(0.5)
+    raise SystemExit(f"The tunnel address did not resolve: {last}")
+
+
+def open_tunnel():
+    tunnel = None
+    for attempt in range(5):
+        if tunnel and tunnel.poll() is None:
+            tunnel.terminate()
+            try:
+                tunnel.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                tunnel.kill()
+        tunnel_log = open(LOGS / "tunnel.log", "w")
+        tunnel = subprocess.Popen(
+            [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8644"],
+            cwd=ROOT,
+            stdout=tunnel_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        url = ""
+        text = ""
+        deadline = time.time() + 15
+        while time.time() < deadline and tunnel.poll() is None and not url:
+            time.sleep(0.5)
+            text = (LOGS / "tunnel.log").read_text(errors="replace")
+            for token in text.split():
+                if token.startswith("https://") and "trycloudflare.com" in token:
+                    url = token.rstrip("|")
+        if url:
+            return tunnel, url
+        if "failed to parse quick Tunnel ID" in text:
+            print(f"tunnel attempt {attempt + 1} failed to parse its id")
+        else:
+            print(f"tunnel attempt {attempt + 1} did not return an address")
+    return tunnel, ""
+
+
 def probe(url):
     def get(path):
         req = urllib.request.Request(url + path, headers={"User-Agent": "the-long-way/1.0"})
@@ -124,6 +188,11 @@ def main():
     require_free(8644)
     if "--fresh" in sys.argv:
         archive_ledger()
+    os.environ.pop("LEDGER_PATH", None)
+    os.environ.pop("PUBLIC_HOST", None)
+    from ledger import init
+
+    init()
     LOGS.mkdir(exist_ok=True)
     customer_log = open(LOGS / "customer.log", "w")
     crew_log = open(LOGS / "crew.log", "w")
@@ -132,79 +201,46 @@ def main():
     env.pop("PUBLIC_HOST", None)
     env["CUSTOMER_PORT"] = "8642"
     env["CREW_PORT"] = "8643"
-    customer = subprocess.Popen(
-        [sys.executable, "-u", "customer.py"],
-        cwd=ROOT,
-        env=env,
-        stdout=customer_log,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    crew = subprocess.Popen(
-        [sys.executable, "-u", "crew.py"],
-        cwd=ROOT,
-        env=env,
-        stdout=crew_log,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    tunnel = None
-    url = ""
-    for attempt in range(3):
-        if tunnel and tunnel.poll() is None:
-            tunnel.terminate()
-            tunnel.wait(timeout=5)
-        tunnel_log = open(LOGS / "tunnel.log", "w")
-        tunnel = subprocess.Popen(
-            [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8644"],
+    started = []
+    try:
+        customer = subprocess.Popen(
+            [sys.executable, "-u", "customer.py"],
             cwd=ROOT,
-            stdout=tunnel_log,
+            env=env,
+            stdout=customer_log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        PIDS.write_text(json.dumps({"customer": customer.pid, "crew": crew.pid, "tunnel": tunnel.pid}))
-        deadline = time.time() + 15
-        while time.time() < deadline and tunnel.poll() is None and not url:
-            time.sleep(0.5)
-            text = (LOGS / "tunnel.log").read_text(errors="replace")
-            for token in text.split():
-                if token.startswith("https://") and "trycloudflare.com" in token:
-                    url = token.rstrip("|")
-        if url:
-            break
-        print(f"tunnel attempt {attempt + 1} did not return an address")
-    if not url:
-        print((LOGS / "tunnel.log").read_text(errors="replace")[-500:])
-        print("The tunnel did not start. Stopping the apps this launcher started.")
-        customer.terminate()
-        crew.terminate()
-        if tunnel and tunnel.poll() is None:
-            tunnel.terminate()
-        raise SystemExit(1)
-    if not wait_ready("http://127.0.0.1:8642/api/health", {200}):
-        print("The customer app did not answer on port 8642.")
-        customer.terminate()
-        crew.terminate()
-        if tunnel and tunnel.poll() is None:
-            tunnel.terminate()
-        raise SystemExit(1)
-    if not wait_ready("http://127.0.0.1:8643/api/health", {200}):
-        print("The crew app did not answer on port 8643.")
-        customer.terminate()
-        crew.terminate()
-        if tunnel and tunnel.poll() is None:
-            tunnel.terminate()
-        raise SystemExit(1)
-    if not wait_ready("http://127.0.0.1:8644/api/grok/intake/probe", {405}):
-        print("The callback port did not answer on 8644.")
-        customer.terminate()
-        crew.terminate()
-        if tunnel and tunnel.poll() is None:
-            tunnel.terminate()
-        raise SystemExit(1)
-    write_public(url)
-    time.sleep(1)
-    probe(url)
+        started.append(customer)
+        crew = subprocess.Popen(
+            [sys.executable, "-u", "crew.py"],
+            cwd=ROOT,
+            env=env,
+            stdout=crew_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        started.append(crew)
+        tunnel, url = open_tunnel()
+        if tunnel:
+            started.append(tunnel)
+        if tunnel:
+            PIDS.write_text(json.dumps({"customer": customer.pid, "crew": crew.pid, "tunnel": tunnel.pid}))
+        if not url:
+            print((LOGS / "tunnel.log").read_text(errors="replace")[-500:])
+            raise SystemExit("The tunnel did not start.")
+        if not wait_ready("http://127.0.0.1:8642/api/health", {200}):
+            raise SystemExit("The customer app did not answer on port 8642.")
+        if not wait_ready("http://127.0.0.1:8643/api/health", {200}):
+            raise SystemExit("The crew app did not answer on port 8643.")
+        if not wait_ready("http://127.0.0.1:8644/api/grok/intake/probe", {405}):
+            raise SystemExit("The callback port did not answer on 8644.")
+        write_public(url)
+        wait_resolve(url)
+        probe(url)
+    except BaseException:
+        stop(started)
+        raise
     print("Customer http://127.0.0.1:8642")
     print("Crew http://127.0.0.1:8643")
     print("Stage http://127.0.0.1:8642/stage")

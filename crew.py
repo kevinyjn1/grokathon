@@ -139,8 +139,8 @@ def claim(conn, token, ride_id, kind, fresh):
     if won != 1:
         return False
     conn.execute(
-        "UPDATE callbacks SET state = 'used' WHERE ride_id = ? AND kind = ? AND state = 'open'",
-        (ride_id, kind),
+        "UPDATE callbacks SET state = 'used', accepted_json = ? WHERE ride_id = ? AND kind = ? AND state = 'open'",
+        (fresh, ride_id, kind),
     )
     return True
 

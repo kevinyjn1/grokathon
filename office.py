@@ -145,10 +145,27 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def post_webhook(url, token, payload):
-    """One try, 8 seconds, no redirects. Returns status, run id, seconds."""
-    import time
-
+    """One try. The whole call has 8 seconds. Redirects are refused."""
     reject_coordinates(payload)
+    box = {}
+
+    def once():
+        try:
+            box["result"] = post_once(url, token, payload)
+        except Exception as exc:
+            box["error"] = exc
+
+    worker = threading.Thread(target=once, daemon=True)
+    worker.start()
+    worker.join(8)
+    if worker.is_alive():
+        raise TimeoutError("webhook exceeded 8 seconds")
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
+
+
+def post_once(url, token, payload):
     body = json.dumps(payload).encode()
     request = urllib.request.Request(url, data=body, method="POST")
     request.add_header("Content-Type", "application/json")
@@ -163,8 +180,7 @@ def post_webhook(url, token, payload):
     except urllib.error.HTTPError as err:
         raw = err.read().decode()[:400]
         status = err.code
-    seconds = time.monotonic() - started
-    return status, run_id(raw), seconds
+    return status, run_id(raw), time.monotonic() - started
 
 
 def run_id(raw):
@@ -201,7 +217,7 @@ def check_fields(kind, body):
 
 def check_value(key, value, rule):
     if rule == "string":
-        if not isinstance(value, str) or not value.strip():
+        if not isinstance(value, str) or (key != "note" and not value.strip()):
             return [f"{key} must be text."]
     elif rule == "string?":
         if value is not None and not isinstance(value, str):
@@ -232,5 +248,10 @@ def contract_names():
     return names
 
 
+def missing_words(text, names):
+    """A name counts only as its own word. directPrice does not cover price."""
+    return [name for name in names if not re.search(rf"\b{re.escape(name)}\b", text)]
+
+
 def missing_in_text(text):
-    return [name for name in contract_names() if name not in text]
+    return missing_words(text, contract_names())

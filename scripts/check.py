@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ledger import init as init_ledger  # noqa: E402
-from office import BANNED, check_fields, missing_in_text  # noqa: E402
+from office import BANNED, check_fields  # noqa: E402
 from pricing import fare  # noqa: E402
 
 SEEN = []
@@ -71,6 +71,12 @@ class Stub(BaseHTTPRequestHandler):
         return
 
 
+def require_shape(kind, body):
+    problems = check_fields(kind, body)
+    if problems:
+        raise AssertionError((kind, problems))
+
+
 def post(url, payload):
     data = json.dumps(payload).encode()
     req = urllib.request.Request(url, data=data, method="POST")
@@ -95,16 +101,22 @@ def reply_intake(body):
     urgent = False
     phrase = "i don't feel safe" in note.lower()
     if note.startswith("FORCE_SCENIC"):
-        status, _ = post(body["callbackUrl"], answer(body, "scenic", False))
+        scenic = answer(body, "scenic", False)
+        require_shape("intakeCallback", scenic)
+        status, _ = post(body["callbackUrl"], scenic)
         with LOCK:
             RESULTS.append(("force", status))
         if status == 400:
-            post(body["callbackUrl"], answer(body, "direct", True))
+            direct = answer(body, "direct", True)
+            require_shape("intakeCallback", direct)
+            post(body["callbackUrl"], direct)
         return
     if phrase or body["spareMinutes"] < body["scenicExtraMinutes"]:
         choice = "direct"
         urgent = phrase
-    post(body["callbackUrl"], answer(body, choice, urgent))
+    payload = answer(body, choice, urgent)
+    require_shape("intakeCallback", payload)
+    post(body["callbackUrl"], payload)
 
 
 def answer(body, choice, urgent):
@@ -138,6 +150,7 @@ def reply_dispatch(body):
         name = pick_driver(body)
         away = next(item["minutesAway"] for item in body["roster"] if item["name"] == name)
         payload = dispatch_answer(body, name, away, "Closest talk style among the free drivers.")
+    require_shape("dispatchCallback", payload)
     status, _ = post(body["callbackUrl"], payload)
     with LOCK:
         RESULTS.append((note or "auto", status))
@@ -233,11 +246,21 @@ def finish(crew, ride_id):
             raise AssertionError(f"{action} {status} {body}")
 
 
+def routine_gaps():
+    from office import CONTRACT, missing_words
+
+    intake = (ROOT / "bot" / "intake.txt").read_text()
+    dispatch = (ROOT / "bot" / "dispatch.txt").read_text()
+    gaps = [f"intake.txt:{name}" for name in missing_words(intake, list(CONTRACT["intakeWebhook"]) + list(CONTRACT["intakeCallback"]))]
+    for kind in ("dispatchWebhook", "rosterItem", "dispatchCallback"):
+        gaps += [f"dispatch.txt:{name}" for name in missing_words(dispatch, list(CONTRACT[kind]))]
+    return gaps
+
+
 def main():
-    texts = "\n".join((ROOT / "bot" / name).read_text() for name in ("intake.txt", "dispatch.txt", "standing.txt"))
-    missing = missing_in_text(texts)
-    if missing:
-        raise SystemExit(f"contract names missing from bot text: {missing}")
+    gaps = routine_gaps()
+    if gaps:
+        raise SystemExit(f"contract names missing from bot text: {gaps}")
 
     stub_port, customer_port, crew_port, public_port = free_port(), free_port(), free_port(), free_port()
     ledger = tempfile.NamedTemporaryFile(prefix="longway-", suffix=".sqlite", delete=False)
@@ -329,6 +352,10 @@ def run_cases(customer, crew, public_port):
         ("one retry", one_retry),
         ("wait marks", wait_marks),
         ("rider sentence", rider_sentence),
+        ("fresh ledger", fresh_ledger),
+        ("whole call", whole_call),
+        ("launcher stops", launcher_stops),
+        ("contract", contract_shapes),
     ):
         try:
             fn(customer, crew)
@@ -825,6 +852,121 @@ def public_host(crew):
     status, body = call("GET", f"{crew}/api/health")
     assert status == 200 and body["role"] == "crew"
     print("pass public host allows only the callback routes")
+
+
+def fresh_ledger(customer, crew):
+    saved = os.environ.get("LEDGER_PATH")
+    handle = tempfile.NamedTemporaryFile(prefix="race-", suffix=".sqlite", delete=False)
+    handle.close()
+    os.unlink(handle.name)
+    os.environ["LEDGER_PATH"] = handle.name
+    errors = []
+
+    def once():
+        try:
+            init_ledger()
+        except Exception as exc:
+            errors.append(repr(exc))
+
+    threads = [threading.Thread(target=once) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if saved is None:
+        os.environ.pop("LEDGER_PATH", None)
+    else:
+        os.environ["LEDGER_PATH"] = saved
+    assert not errors, errors
+    print("pass fresh ledger")
+
+
+class Drip(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path == "/bounce":
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1/secret")
+            self.end_headers()
+            return
+        body = b'{"runUuid":"late-run"}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        for byte in body:
+            time.sleep(0.7)
+            try:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+            except Exception:
+                return
+
+    def log_message(self, fmt, *args):
+        return
+
+
+def whole_call(customer, crew):
+    from office import post_webhook
+
+    port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Drip)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    started = time.monotonic()
+    try:
+        post_webhook(f"http://127.0.0.1:{port}/slow", "test-bearer", {"rideId": "ride_x"})
+        raise AssertionError("a 14 second trickle was accepted")
+    except TimeoutError:
+        pass
+    elapsed = time.monotonic() - started
+    assert elapsed < 9, elapsed
+    status, run, _seconds = post_webhook(f"http://127.0.0.1:{port}/bounce", "test-bearer", {"rideId": "ride_x"})
+    assert status == 302, status
+    assert run is None
+    server.shutdown()
+    print("pass whole call")
+
+
+def launcher_stops(customer, crew):
+    import launch
+
+    text = (ROOT / "launch.py").read_text()
+    assert "range(5)" in text
+    assert "failed to parse quick Tunnel ID" in text
+    assert "getaddrinfo" in text
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    launch.stop([proc])
+    proc.wait(timeout=5)
+    assert proc.poll() is not None
+    print("pass launcher stops")
+
+
+def contract_shapes(customer, crew):
+    from office import missing_words
+
+    assert missing_words("directPrice scenicPrice", ["price"]) == ["price"]
+    gaps = routine_gaps()
+    assert not gaps, gaps
+    problems = []
+    with LOCK:
+        seen = list(SEEN)
+    intake_n = dispatch_n = 0
+    for path, body in seen:
+        if path == "/intake":
+            intake_n += 1
+            problems.extend(check_fields("intakeWebhook", body))
+        elif path == "/dispatch":
+            dispatch_n += 1
+            problems.extend(check_fields("dispatchWebhook", body))
+            for item in body.get("roster") or []:
+                problems.extend(check_fields("rosterItem", item))
+    assert intake_n and dispatch_n
+    assert not problems, problems[:6]
+    assert not check_fields("intakeCallback", answer({"rideId": "ride_x"}, "direct", False))
+    assert not check_fields(
+        "dispatchCallback",
+        {"rideId": "ride_x", "answer": "hold", "driverName": None, "pickupInMinutes": None, "reason": "Nobody is free."},
+    )
+    print("pass contract")
 
 
 def quote(customer):

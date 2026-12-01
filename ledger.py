@@ -41,8 +41,10 @@ def connect():
 
 
 def init():
-    with connect() as conn:
-        conn.executescript(
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
             """
             CREATE TABLE IF NOT EXISTS rides (
               id TEXT PRIMARY KEY,
@@ -82,6 +84,10 @@ def init():
               rider_message TEXT,
               last_retry_at REAL
             );
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS drivers (
               name TEXT PRIMARY KEY,
               talk TEXT NOT NULL,
@@ -89,6 +95,10 @@ def init():
               busy_until REAL,
               minutes_away INTEGER NOT NULL DEFAULT 0
             );
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS callbacks (
               token TEXT PRIMARY KEY,
               ride_id TEXT NOT NULL,
@@ -115,6 +125,9 @@ def init():
                     "UPDATE drivers SET minutes_away = ? WHERE name = ? AND minutes_away = 0",
                     (away, name),
                 )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def ensure_column(conn, table, column, declaration):
