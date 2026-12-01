@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Customer app. Port 8642. Books a ride and follows it. Grok chooses the drive."""
+"""Customer app. Port 8642. Quotes a ride, then follows the plan the rider chose."""
 
+import json
+import time
+import urllib.parse
 from http.server import ThreadingHTTPServer
 
-from calls import fire_intake_for, spawn
-from ledger import claim_retry, create_ride, get_ride, init, list_rides, present, tonight_summary, tunnel_blocks, tunnel_view
-from office import env, load_routes, public_catalog, unsafe_phrase
+from calls import fire_dispatch, fire_intake_for, spawn
+from ledger import claim_retry, create_ride, get_ride, init, list_rides, present, tonight_summary, tunnel_blocks, tunnel_view, update_ride
+from office import env, public_catalog, unsafe_phrase
+from places import MAP_DOWN, OUTSIDE, desk_config, in_box, near, search, snap_point
+from pricing import fare
+from routing import route_leg
 from serve import Desk
 
 HOST = "127.0.0.1"
@@ -23,8 +29,31 @@ class Customer(Desk):
             port = env("CREW_PORT") or "8643"
             self.send_json(
                 200,
-                {"ok": True, "role": "customer", "crew": f"http://127.0.0.1:{port}", "tunnel": tunnel_view()},
+                {
+                    "ok": True,
+                    "role": "customer",
+                    "crew": f"http://127.0.0.1:{port}",
+                    "tunnel": tunnel_view(),
+                    "practice": env("PRACTICE") == "1",
+                },
             )
+            return
+        if path == "/api/config":
+            self.send_json(200, desk_config())
+            return
+        if path == "/api/places/search":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
+            self.send_json(200, {"places": search(query)})
+            return
+        if path == "/api/places/near":
+            found = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                lat = float(found.get("lat", [""])[0])
+                lng = float(found.get("lng", [""])[0])
+            except ValueError:
+                self.send_json(400, {"error": "lat and lng are required"})
+                return
+            self.send_json(200, {"name": near(lat, lng)})
             return
         if path == "/api/tonight":
             self.send_json(200, tonight_summary())
@@ -59,6 +88,9 @@ class Customer(Desk):
         if problem:
             self.send_json(*problem)
             return
+        if path == "/api/quote":
+            self.send_json(*quote(body))
+            return
         if path == "/api/rides":
             self.send_json(*book(body))
             return
@@ -66,58 +98,150 @@ class Customer(Desk):
             ride_id = path[len("/api/rides/") : -len("/retry")]
             self.send_json(*retry(ride_id))
             return
+        if path.startswith("/api/rides/") and path.endswith("/reply"):
+            ride_id = path[len("/api/rides/") : -len("/reply")]
+            self.send_json(*reply(ride_id, body))
+            return
+        if path.startswith("/api/rides/") and path.endswith("/choose"):
+            ride_id = path[len("/api/rides/") : -len("/choose")]
+            self.send_json(*choose(ride_id, body))
+            return
         self.send_json(404, {"error": "Not found"})
+
+
+def _point(raw):
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return float(raw.get("lat")), float(raw.get("lng"))
+    except (TypeError, ValueError):
+        return None
+
+
+def quote(body):
+    pickup = _point(body.get("pickup"))
+    dest = _point(body.get("destination"))
+    if not pickup or not dest or not in_box(*pickup) or not in_box(*dest):
+        return 400, {"error": OUTSIDE}
+    start = snap_point(*pickup)
+    end = snap_point(*dest)
+    leg = route_leg((start["lat"], start["lng"]), (end["lat"], end["lng"]))
+    if not leg:
+        return 503, {"error": MAP_DOWN}
+    minutes = max(1, int(round(leg["seconds"] / 60)))
+    return 200, {
+        "pickup": start,
+        "destination": end,
+        "minutes": minutes,
+        "kilometres": round(leg["meters"] / 1000, 2),
+        "price": fare(minutes, 0),
+        "line": f"About {minutes} minutes, straight there.",
+    }
 
 
 def book(body):
     if tunnel_blocks():
         return 503, {"error": "The office is offline right now. Try again in a minute."}
-    routes = load_routes()
-    dest = body.get("destinationId")
-    if dest not in routes:
-        return 400, {"error": "Pick a drop-off from the list"}
-    mood = body.get("mood")
-    talk = body.get("talk")
-    note = body.get("note") if isinstance(body.get("note"), str) else ""
-    if not isinstance(mood, str) or not mood.strip():
-        return 400, {"error": "Say how you feel"}
-    if not isinstance(talk, str) or not talk.strip():
-        return 400, {"error": "Say whether you want to talk"}
-    mood_full = mood.strip()
-    talk_full = talk.strip()
-    note_full = note.strip()
+    pickup = _point(body.get("pickup"))
+    dest = _point(body.get("destination"))
+    if not pickup or not dest or not in_box(*pickup) or not in_box(*dest):
+        return 400, {"error": OUTSIDE}
+    answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
+    said = body.get("said") if isinstance(body.get("said"), dict) else {}
+    mood = answers.get("mood") if isinstance(answers.get("mood"), str) else ""
+    talk = answers.get("talk") if isinstance(answers.get("talk"), str) else ""
+    note = answers.get("note") if isinstance(answers.get("note"), str) else ""
     try:
-        spare = int(body.get("spareMinutes"))
+        spare = int(answers.get("spareMinutes") if answers.get("spareMinutes") is not None else 0)
     except (TypeError, ValueError):
         return 400, {"error": "Spare minutes should be a number"}
-    if spare < 0 or spare > 180:
-        return 400, {"error": "Spare minutes should be between 0 and 180"}
-    route = routes[dest]
+    if spare < 0 or spare > 120:
+        return 400, {"error": "Spare minutes should be between 0 and 120"}
+    start = snap_point(*pickup)
+    end = snap_point(*dest)
+    leg = route_leg((start["lat"], start["lng"]), (end["lat"], end["lng"]))
+    if not leg:
+        return 503, {"error": MAP_DOWN}
+    minutes = max(1, int(round(leg["seconds"] / 60)))
+    words = [mood, talk, note] + [value for value in said.values() if isinstance(value, str)]
     ride = create_ride(
         {
-            "mood": mood_full[:80],
-            "destination_id": dest,
-            "destination": route["label"],
-            "talk": talk_full[:80],
-            "note": note_full[:500],
-            "unsafe": unsafe_phrase(mood_full, talk_full, note_full),
+            "mood": mood.strip()[:80],
+            "destination_id": "pin",
+            "destination": end["name"],
+            "talk": talk.strip()[:80],
+            "note": note.strip()[:500],
+            "unsafe": unsafe_phrase(*words),
             "spare_minutes": spare,
-            "direct_minutes": route["directMinutes"],
-            "scenic_minutes": route["scenicMinutes"],
-            "scenic_extra": route["scenicExtraMinutes"],
-            "direct_price": route["directPrice"],
-            "scenic_price": route["scenicPrice"],
+            "direct_minutes": minutes,
+            "scenic_minutes": minutes,
+            "scenic_extra": 0,
+            "direct_price": fare(minutes, 0),
+            "scenic_price": fare(minutes, 0),
+            "pickup_lat": start["lat"],
+            "pickup_lng": start["lng"],
+            "dest_lat": end["lat"],
+            "dest_lng": end["lng"],
+            "pickup_name": start["name"],
+            "rider_key": body.get("riderKey") if isinstance(body.get("riderKey"), str) else "",
+            "rider_name": body.get("riderName") if isinstance(body.get("riderName"), str) else "",
+            "said_json": json.dumps({key: said[key] for key in ("time", "mood", "talk") if isinstance(said.get(key), str)}),
         }
     )
-    spawn(lambda ride_id: fire_intake_for(ride_id, route["stops"]), ride["id"])
+    spawn(fire_intake_for, ride["id"])
     return 201, present(ride)
+
+
+def choose(ride_id, body):
+    ride = get_ride(ride_id)
+    if not ride:
+        return 404, {"error": "Ride not found"}
+    if ride["status"] != "choosing":
+        return 409, {"error": "This ride is not choosing."}
+    name = body.get("name")
+    try:
+        stored = json.loads(ride.get("options_json") or "{}")
+    except json.JSONDecodeError:
+        stored = {}
+    option = next((item for item in stored.get("options") or [] if item.get("name") == name), None)
+    if not option:
+        names = ", ".join(item.get("name") or "" for item in stored.get("options") or [])
+        return 400, {"error": f"Choose one of: {names}."}
+    choice = "direct" if not option.get("via") else "scenic"
+    update_ride(
+        ride_id,
+        status="boarded",
+        chosen_name=option["name"],
+        route_choice=choice,
+        price=option["price"],
+        scenic_minutes=option["minutes"],
+        scenic_extra=option["extraMinutes"],
+        scenic_price=option["price"],
+        boarded_at=time.time(),
+    )
+    spawn(fire_dispatch, ride_id)
+    return 200, present(get_ride(ride_id))
+
+
+def reply(ride_id, body):
+    ride = get_ride(ride_id)
+    if not ride:
+        return 404, {"error": "Ride not found"}
+    if ride["status"] != "asking":
+        return 409, {"error": "This ride is not asking."}
+    text = body.get("text") if isinstance(body.get("text"), str) else body.get("reply")
+    if not isinstance(text, str) or not text.strip():
+        return 400, {"error": "Send the rider's words."}
+    update_ride(ride_id, status="planning", replied=text.strip()[:500])
+    spawn(fire_intake_for, ride_id)
+    return 200, present(get_ride(ride_id))
 
 
 def retry(ride_id):
     ride = get_ride(ride_id)
     if not ride:
         return 404, {"error": "Ride not found"}
-    if ride["status"] != "booking":
+    if ride["status"] not in {"planning", "booking"}:
         return 409, {"error": "Intake is still within the wait"}
     if tunnel_blocks():
         return 503, {"error": "The office is offline right now. Try again in a minute."}
@@ -128,9 +252,7 @@ def retry(ride_id):
         saved = present(get_ride(ride_id))
         saved["canRetry"] = False
         return 200, saved
-    routes = load_routes()
-    route = routes[ride["destination_id"]]
-    spawn(lambda rid: fire_intake_for(rid, route["stops"]), ride_id)
+    spawn(fire_intake_for, ride_id)
     return 200, present(get_ride(ride_id))
 
 

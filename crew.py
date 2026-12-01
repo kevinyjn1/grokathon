@@ -16,6 +16,8 @@ from ledger import (
     connect,
     drivers_available,
     expire_busy,
+    add_note,
+    get_callback,
     get_ride,
     init,
     list_drivers,
@@ -35,7 +37,7 @@ from pricing import fare
 from serve import Desk
 
 OFFICE = "The office is sorting out your ride."
-CALLBACK_PATH = re.compile(r"^/api/grok/(intake|dispatch)/([A-Za-z0-9_-]{20,40})$")
+CALLBACK_PATH = re.compile(r"^/api/grok/(intake|dispatch|note)/([A-Za-z0-9_-]{20,40})$")
 
 HOST = "127.0.0.1"
 TRANSITIONS = {
@@ -62,8 +64,14 @@ class Crew(Desk):
                     "role": "crew",
                     "customer": f"http://127.0.0.1:{port}",
                     "tunnel": tunnel_view(),
+                    "practice": env("PRACTICE") == "1",
                 },
             )
+            return
+        if path == "/api/config":
+            from places import desk_config
+
+            self.send_json(200, desk_config())
             return
         if path == "/api/jobs":
             self.send_json(
@@ -173,52 +181,72 @@ def claim(conn, token, ride_id, kind, fresh):
 
 
 def apply_intake(token, body):
-    fresh = canonical(body)
-    problems = check_fields("intakeCallback", body)
+    from plan import decide
+
+    fresh = canonical(body) if isinstance(body, dict) else ""
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM callbacks WHERE token = ?", (token,)).fetchone()
-        early = callback_gate(row, "intake", body, fresh)
+        early = callback_gate(row, "intake", body if isinstance(body, dict) else {}, fresh)
         if early:
             conn.rollback()
             return early
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
-        if ride["status"] != "booking":
+        if ride["status"] not in {"planning", "asking"}:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
-        if problems:
+        kind, payload = decide(ride, body)
+        if kind == "refuse":
             conn.rollback()
-            return reject(row["ride_id"], " ".join(problems), kind="intake")
-        choice = body["routeChoice"]
-        if choice == "scenic" and ride["unsafe_phrase"]:
-            conn.rollback()
-            return reject(
-                ride["id"],
-                "This rider said they don't feel safe. The long way is refused. Send routeChoice direct.",
-                kind="intake",
+            return reject(ride["id"], payload, kind="intake")
+        if kind == "fail":
+            if not claim(conn, token, ride["id"], "intake", fresh):
+                conn.rollback()
+                return saved_answer(token, fresh)
+            conn.execute(
+                """
+                UPDATE rides
+                SET error = ?, crew_error = ?, rider_message = ?
+                WHERE id = ? AND status IN ('planning', 'asking')
+                """,
+                (payload, payload, payload, ride["id"]),
             )
+            conn.commit()
+            note_answer(ride["id"], "intake", f"refused: {payload}")
+            return 200, present(get_ride(ride["id"]))
         if not claim(conn, token, ride["id"], "intake", fresh):
             conn.rollback()
             return saved_answer(token, fresh)
-        price = fare(ride["direct_minutes"], ride["scenic_extra"] if choice == "scenic" else 0)
-        wrote = conn.execute(
-            """
-            UPDATE rides
-            SET status = 'boarded', route_choice = ?, urgent = ?, driver_brief = ?, rider_line = ?,
-                price = ?, boarded_at = ?, error = NULL, crew_error = NULL, rider_message = NULL
-            WHERE id = ? AND status = 'booking'
-            """,
-            (
-                choice,
-                1 if body["urgent"] else 0,
-                body["driverBrief"].strip(),
-                body["riderLine"].strip(),
-                price,
-                time.time(),
-                ride["id"],
-            ),
-        ).rowcount
+        if kind == "ask":
+            wrote = conn.execute(
+                """
+                UPDATE rides
+                SET status = 'asking', asked = ?, error = NULL, crew_error = NULL, rider_message = NULL
+                WHERE id = ? AND status IN ('planning', 'asking')
+                """,
+                (payload["question"], ride["id"]),
+            ).rowcount
+        else:
+            blob = json.dumps({"options": payload["options"], "recommend": payload["recommend"]})
+            wrote = conn.execute(
+                """
+                UPDATE rides
+                SET status = 'choosing', options_json = ?, rider_line = ?, urgent = ?,
+                    checked_json = ?, remembered = ?, understood_json = ?,
+                    error = NULL, crew_error = NULL, rider_message = NULL
+                WHERE id = ? AND status IN ('planning', 'asking')
+                """,
+                (
+                    blob,
+                    payload["reason"],
+                    1 if payload["urgent"] else 0,
+                    json.dumps(payload["checked"]),
+                    payload["remembered"],
+                    json.dumps(payload["understood"]),
+                    ride["id"],
+                ),
+            ).rowcount
         if wrote != 1:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
@@ -226,15 +254,32 @@ def apply_intake(token, body):
     finally:
         conn.close()
     note_answer(ride["id"], "intake", "accepted")
-    spawn(fire_dispatch, ride["id"])
     return 200, present(get_ride(ride["id"]))
 
 
+def apply_note(token, body):
+    if not isinstance(body, dict):
+        return 400, {"error": "Expected a JSON object"}
+    note = body.get("note")
+    if not isinstance(note, str) or not note.strip() or len(note) > 80:
+        return 400, {"error": "A note can be 80 characters."}
+    row = get_callback(token)
+    if not row:
+        return 403, {"error": "This callback token is unknown."}
+    if body.get("rideId") != row["ride_id"]:
+        return 400, {"error": "rideId does not match this callback."}
+    if not add_note(row["ride_id"], token, note.strip()):
+        return 400, {"error": "Eight notes are the limit for this run."}
+    return 200, {"ok": True, "notes": present(get_ride(row["ride_id"]))["notes"]}
+
+
 def apply_dispatch(token, body):
-    if isinstance(body, dict) and body.get("answer") == "hold":
+    if isinstance(body, dict):
         body = dict(body)
         body.setdefault("driverName", None)
         body.setdefault("pickupInMinutes", None)
+        body.setdefault("riderLine", None)
+        body.setdefault("driverBrief", None)
     fresh = canonical(body)
     problems = check_fields("dispatchCallback", body)
     conn = connect()
@@ -264,14 +309,16 @@ def apply_dispatch(token, body):
             if not claim(conn, token, ride["id"], "dispatch", fresh):
                 conn.rollback()
                 return saved_answer(token, fresh)
+            held_line = body.get("riderLine") if isinstance(body.get("riderLine"), str) else None
             wrote = conn.execute(
                 """
                 UPDATE rides
                 SET status = 'holding', driver_name = NULL, pickup_at = NULL, dispatch_reason = ?,
+                    rider_line = COALESCE(?, rider_line),
                     held_at = ?, error = NULL, crew_error = NULL, rider_message = NULL
                 WHERE id = ? AND status IN ('boarded', 'dispatching')
                 """,
-                (reason.strip(), time.time(), ride["id"]),
+                (reason.strip(), held_line, time.time(), ride["id"]),
             ).rowcount
             if wrote != 1:
                 conn.rollback()
@@ -293,7 +340,16 @@ def apply_dispatch(token, body):
             conn.rollback()
             return reject(ride["id"], f"{name} is not on the roster. Pick a driver from the roster.")
         now = time.time()
-        away = driver["minutes_away"] or 0
+        from calls import minutes_away as drive_away
+
+        away = drive_away(
+            {
+                "minutesAway": driver["minutes_away"] or 0,
+                "waitLat": driver["wait_lat"],
+                "waitLng": driver["wait_lng"],
+            },
+            ride,
+        )
         if minutes < away:
             conn.rollback()
             return reject(
@@ -319,14 +375,20 @@ def apply_dispatch(token, body):
         if not claim(conn, token, ride["id"], "dispatch", fresh):
             conn.rollback()
             return saved_answer(token, fresh)
+        brief = body.get("driverBrief") if isinstance(body.get("driverBrief"), str) else None
+        if brief is not None and len(brief) > 300:
+            conn.rollback()
+            return reject(ride["id"], "driverBrief must be at most 300 characters.")
+        rider_line = body.get("riderLine") if isinstance(body.get("riderLine"), str) and body["riderLine"].strip() else None
         wrote = conn.execute(
             """
             UPDATE rides
             SET status = 'assigned', driver_name = ?, pickup_at = ?, dispatch_reason = ?,
+                driver_brief = COALESCE(?, driver_brief), rider_line = COALESCE(?, rider_line),
                 assigned_at = ?, error = NULL, crew_error = NULL, rider_message = NULL
             WHERE id = ? AND status IN ('boarded', 'dispatching')
             """,
-            (name, now + minutes * 60, body["reason"].strip(), now, ride["id"]),
+            (name, now + minutes * 60, body["reason"].strip(), brief, rider_line, now, ride["id"]),
         ).rowcount
         if wrote != 1:
             conn.rollback()
@@ -377,9 +439,8 @@ def retry_dispatch(ride_id):
         saved["canRetry"] = False
         saved["crewCanRetry"] = False
         return 200, saved
-    if ride["status"] == "booking":
-        route = load_routes()[ride["destination_id"]]
-        spawn(lambda rid: fire_intake_for(rid, route["stops"]), ride_id)
+    if ride["status"] in {"planning", "booking", "asking"}:
+        spawn(fire_intake_for, ride_id)
     else:
         spawn(fire_dispatch, ride_id)
     return 200, present(get_ride(ride_id), crew=True)
@@ -442,6 +503,9 @@ class Gate(Desk):
             self.send_json(*problem)
             return
         kind, token = match.group(1), match.group(2)
+        if kind == "note":
+            self.send_json(*apply_note(token, body))
+            return
         if kind == "intake":
             self.send_json(*apply_intake(token, body))
             return

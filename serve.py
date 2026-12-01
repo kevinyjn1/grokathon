@@ -35,7 +35,7 @@ ALLOWED = {
     "images/marker-icon-2x.png",
     "images/marker-shadow.png",
 }
-TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch)/)[^\"\s]*")
+TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch|note)/)[^\"\s]*")
 
 
 class Desk(BaseHTTPRequestHandler):

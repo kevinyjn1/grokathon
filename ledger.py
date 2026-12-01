@@ -1,5 +1,6 @@
 """One SQLite ledger for the customer app and the crew app."""
 
+import json
 import math
 import secrets
 import sqlite3
@@ -8,11 +9,12 @@ from pathlib import Path
 
 from office import ROOT, env, unsafe_phrase
 
-# minutes_away values are placeholders, not measured drive times.
+# Fallback minutes, cars, roads, and shift hours are seed data, not measured drives.
+# shift hour is local time on a 24-hour clock.
 SEED = (
-    ("Maya", "Silence", 4),
-    ("Jonah", "A little", 6),
-    ("Priya", "Talk to me", 9),
+    ("Maya", "Silence", 4, "Kerrytown", 42.28421, -83.74588, "a dark blue Civic", "the downtown grid and Kerrytown", 22),
+    ("Jonah", "A little", 6, "the Michigan Union", 42.27517, -83.74151, "a silver Prius", "State Street and the campus edge", 18),
+    ("Priya", "Talk to me", 9, "North Campus", 42.29118, -83.71577, "a white Outback", "Fuller Road and the north campus hills", 21),
 )
 
 ACTIVE = ("assigned", "accepted", "started")
@@ -143,22 +145,81 @@ def init():
             );
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS route_cache (
+              key TEXT PRIMARY KEY,
+              service TEXT NOT NULL,
+              body TEXT NOT NULL,
+              saved_at REAL NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS notes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              ride_id TEXT NOT NULL,
+              token TEXT NOT NULL,
+              note TEXT NOT NULL,
+              created_at REAL NOT NULL
+            );
+            """
+        )
         ensure_column(conn, "rides", "crew_error", "TEXT")
         ensure_column(conn, "rides", "rider_message", "TEXT")
         ensure_column(conn, "rides", "last_retry_at", "REAL")
         ensure_column(conn, "rides", "held_at", "REAL")
+        ensure_column(conn, "rides", "pickup_lat", "REAL")
+        ensure_column(conn, "rides", "pickup_lng", "REAL")
+        ensure_column(conn, "rides", "dest_lat", "REAL")
+        ensure_column(conn, "rides", "dest_lng", "REAL")
+        ensure_column(conn, "rides", "pickup_name", "TEXT")
+        ensure_column(conn, "rides", "rider_key", "TEXT")
+        ensure_column(conn, "rides", "rider_name", "TEXT")
+        ensure_column(conn, "rides", "said_json", "TEXT")
+        ensure_column(conn, "rides", "asked", "TEXT")
+        ensure_column(conn, "rides", "replied", "TEXT")
+        ensure_column(conn, "rides", "options_json", "TEXT")
+        ensure_column(conn, "rides", "chosen_name", "TEXT")
+        ensure_column(conn, "rides", "checked_json", "TEXT")
+        ensure_column(conn, "rides", "remembered", "TEXT")
+        ensure_column(conn, "rides", "places_json", "TEXT")
+        ensure_column(conn, "rides", "understood_json", "TEXT")
+        ensure_column(conn, "rides", "practice", "INTEGER NOT NULL DEFAULT 0")
+        ensure_column(conn, "runs", "practice", "INTEGER NOT NULL DEFAULT 0")
         ensure_column(conn, "drivers", "minutes_away", "INTEGER NOT NULL DEFAULT 0")
+        ensure_column(conn, "drivers", "wait_name", "TEXT")
+        ensure_column(conn, "drivers", "wait_lat", "REAL")
+        ensure_column(conn, "drivers", "wait_lng", "REAL")
+        ensure_column(conn, "drivers", "car", "TEXT")
+        ensure_column(conn, "drivers", "knows", "TEXT")
+        ensure_column(conn, "drivers", "shift_end", "INTEGER")
         count = conn.execute("SELECT COUNT(*) AS n FROM drivers").fetchone()["n"]
         if count == 0:
             conn.executemany(
-                "INSERT INTO drivers (name, talk, shift, busy_until, minutes_away) VALUES (?, ?, 'free', NULL, ?)",
+                """
+                INSERT INTO drivers (
+                  name, talk, shift, busy_until, minutes_away, wait_name, wait_lat, wait_lng, car, knows, shift_end
+                ) VALUES (?, ?, 'free', NULL, ?, ?, ?, ?, ?, ?, ?)
+                """,
                 SEED,
             )
         else:
-            for name, _talk, away in SEED:
+            for name, _talk, away, wait_name, wait_lat, wait_lng, car, knows, shift_end in SEED:
                 conn.execute(
-                    "UPDATE drivers SET minutes_away = ? WHERE name = ? AND minutes_away = 0",
-                    (away, name),
+                    """
+                    UPDATE drivers
+                    SET minutes_away = CASE WHEN minutes_away = 0 THEN ? ELSE minutes_away END,
+                        wait_name = COALESCE(wait_name, ?),
+                        wait_lat = COALESCE(wait_lat, ?),
+                        wait_lng = COALESCE(wait_lng, ?),
+                        car = COALESCE(car, ?),
+                        knows = COALESCE(knows, ?),
+                        shift_end = COALESCE(shift_end, ?)
+                    WHERE name = ?
+                    """,
+                    (away, wait_name, wait_lat, wait_lng, car, knows, shift_end, name),
                 )
         conn.commit()
     finally:
@@ -186,7 +247,7 @@ def create_ride(fields):
               id, created_at, status, mood, destination_id, destination, talk, note,
               spare_minutes, urgent, unsafe_phrase, direct_minutes, scenic_minutes,
               scenic_extra, direct_price, scenic_price
-            ) VALUES (?, ?, 'booking', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, 'planning', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
             """,
             (
                 ride_id,
@@ -203,6 +264,26 @@ def create_ride(fields):
                 fields["scenic_extra"],
                 fields["direct_price"],
                 fields["scenic_price"],
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE rides
+            SET pickup_lat = ?, pickup_lng = ?, dest_lat = ?, dest_lng = ?, pickup_name = ?,
+                rider_key = ?, rider_name = ?, said_json = ?, practice = ?
+            WHERE id = ?
+            """,
+            (
+                fields.get("pickup_lat"),
+                fields.get("pickup_lng"),
+                fields.get("dest_lat"),
+                fields.get("dest_lng"),
+                fields.get("pickup_name"),
+                fields.get("rider_key"),
+                fields.get("rider_name"),
+                fields.get("said_json"),
+                1 if env("PRACTICE") == "1" else 0,
+                ride_id,
             ),
         )
     return get_ride(ride_id)
@@ -228,7 +309,7 @@ def begin_attempt(ride_id, kind):
             UPDATE rides
             SET intake_started_at = ?, error = NULL, crew_error = NULL,
                 rider_message = NULL, intake_run_id = NULL
-            WHERE id = ? AND status = 'booking'
+            WHERE id = ? AND status IN ('planning', 'asking')
         """
         values = (now, ride_id)
     else:
@@ -283,6 +364,105 @@ def mark_callback(token, accepted_json):
         )
 
 
+def rides_tonight(name, now=None):
+    now = time.time() if now is None else now
+    local = time.localtime(now)
+    midnight = time.mktime((local.tm_year, local.tm_mon, local.tm_mday, 0, 0, 0, 0, 0, -1))
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM rides
+            WHERE driver_name = ? AND created_at >= ? AND practice = 0
+              AND status IN ('assigned', 'accepted', 'started', 'completed')
+            """,
+            (name, midnight),
+        ).fetchone()
+    return row["n"]
+
+
+def shift_minutes_left(hour, now=None):
+    if hour is None:
+        return 240
+    now = time.time() if now is None else now
+    local = time.localtime(now)
+    end = time.mktime((local.tm_year, local.tm_mon, local.tm_mday, int(hour), 0, 0, 0, 0, -1))
+    if end <= now:
+        end += 24 * 3600
+    return max(0, int((end - now) / 60))
+
+
+def past_rides(rider_key, exclude_id):
+    if not rider_key:
+        return []
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT destination, chosen_name, scenic_minutes, direct_minutes, route_choice, created_at
+            FROM rides
+            WHERE rider_key = ? AND id != ? AND chosen_name IS NOT NULL
+            ORDER BY created_at DESC LIMIT 3
+            """,
+            (rider_key, exclude_id),
+        ).fetchall()
+    found = []
+    for row in rows:
+        minutes = row["scenic_minutes"] if row["route_choice"] == "scenic" else row["direct_minutes"]
+        found.append(
+            {
+                "date": time.strftime("%Y-%m-%d", time.localtime(row["created_at"])),
+                "destination": row["destination"],
+                "option": row["chosen_name"],
+                "minutes": minutes,
+            }
+        )
+    return found
+
+
+def add_note(ride_id, token, note):
+    with connect() as conn:
+        count = conn.execute("SELECT COUNT(*) AS n FROM notes WHERE token = ?", (token,)).fetchone()["n"]
+        if count >= 8:
+            return False
+        conn.execute(
+            "INSERT INTO notes (ride_id, token, note, created_at) VALUES (?, ?, ?, ?)",
+            (ride_id, token, note, time.time()),
+        )
+    return True
+
+
+def notes_for(ride_id):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT note FROM notes WHERE ride_id = ? ORDER BY id",
+            (ride_id,),
+        ).fetchall()
+    return [row["note"] for row in rows]
+
+
+def _json_list(raw):
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if isinstance(data, dict):
+        return data.get("options") or []
+    return data if isinstance(data, list) else []
+
+
+def _recommend(raw):
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(data, dict):
+        return data.get("recommend")
+    return None
+
+
 def list_drivers(now=None):
     now = time.time() if now is None else now
     with connect() as conn:
@@ -313,6 +493,13 @@ def list_drivers(now=None):
                 "activeJob": working,
                 "available": available,
                 "minutesAway": driver["minutes_away"],
+                "waitingAt": driver.get("wait_name"),
+                "waitLat": driver.get("wait_lat"),
+                "waitLng": driver.get("wait_lng"),
+                "car": driver.get("car") or "",
+                "knows": driver.get("knows") or "",
+                "shiftEnd": driver.get("shift_end"),
+                "ridesTonight": rides_tonight(driver["name"], now),
             }
         )
     return views
@@ -523,10 +710,10 @@ def begin_run(ride_id, kind):
     with connect() as conn:
         cur = conn.execute(
             """
-            INSERT INTO runs (ride, kind, run_id, sent_at, ack_seconds, answered_at, answer_seconds, outcome)
-            VALUES (?, ?, NULL, ?, NULL, NULL, NULL, 'no answer')
+            INSERT INTO runs (ride, kind, run_id, sent_at, ack_seconds, answered_at, answer_seconds, outcome, practice)
+            VALUES (?, ?, NULL, ?, NULL, NULL, NULL, 'no answer', ?)
             """,
-            (ride_id, kind, now),
+            (ride_id, kind, now, 1 if env("PRACTICE") == "1" else 0),
         )
         return cur.lastrowid
 
@@ -564,11 +751,11 @@ def tonight_summary(now=None):
     midnight = time.mktime((local.tm_year, local.tm_mon, local.tm_mday, 0, 0, 0, 0, 0, -1))
     with connect() as conn:
         rides = conn.execute(
-            "SELECT created_at, assigned_at FROM rides WHERE created_at >= ?",
+            "SELECT created_at, assigned_at FROM rides WHERE created_at >= ? AND practice = 0",
             (midnight,),
         ).fetchall()
         runs = conn.execute(
-            "SELECT answer_seconds FROM runs WHERE sent_at >= ?",
+            "SELECT answer_seconds FROM runs WHERE sent_at >= ? AND practice = 0",
             (midnight,),
         ).fetchall()
     assigned = [row for row in rides if row["assigned_at"]]
@@ -602,11 +789,14 @@ def clock(stamp):
 
 
 def present(ride, now=None, crew=False):
-    from office import wait_seconds
+    from office import wait_limits
 
     now = time.time() if now is None else now
     status = ride["status"]
     since = {
+        "planning": ride["intake_started_at"] or ride["created_at"],
+        "asking": ride["intake_started_at"] or ride["created_at"],
+        "choosing": ride["intake_started_at"] or ride["created_at"],
         "booking": ride["intake_started_at"] or ride["created_at"],
         "boarded": ride["boarded_at"],
         "dispatching": ride["dispatch_started_at"] or ride["boarded_at"],
@@ -617,13 +807,13 @@ def present(ride, now=None, crew=False):
         "completed": ride["completed_at"],
     }.get(status, ride["created_at"])
     seconds = max(0, int(now - since)) if since else 0
-    limit = wait_seconds()
-    waiting = status in {"booking", "dispatching", "holding"} or (
+    slow_at, late_at = wait_limits(status)
+    waiting = status in {"planning", "asking", "booking", "dispatching", "holding"} or (
         status == "boarded" and not ride["dispatch_started_at"]
     )
-    slow = waiting and seconds >= limit
-    late = waiting and seconds >= limit * 2
-    if status == "booking":
+    slow = waiting and seconds >= slow_at
+    late = waiting and seconds >= late_at
+    if status in {"planning", "asking", "booking"}:
         run_id = ride["intake_run_id"]
     else:
         run_id = ride["dispatch_run_id"]
@@ -640,18 +830,21 @@ def present(ride, now=None, crew=False):
     failed = ride.get("error") == "The call to Grok failed before a run started." and not run_id
     refused = ride.get("rider_message") == "The office is sorting out your ride."
     last = ride.get("last_retry_at")
-    cooled = last is not None and (now - last) < limit * 2
-    can_retry = status == "booking" and not refused and not cooled and (late or failed)
+    cooled = last is not None and (now - last) < late_at
+    can_retry = status in {"planning", "booking"} and not refused and not cooled and (late or failed)
     crew_retry = False
     if not cooled:
-        if refused and status in {"booking", "boarded", "dispatching", "holding"}:
+        if refused and status in {"planning", "asking", "booking", "boarded", "dispatching", "holding"}:
             crew_retry = True
         elif late and status in {"boarded", "dispatching", "holding"}:
             crew_retry = True
         elif failed and status in {"boarded", "dispatching"}:
             crew_retry = True
     step = {
-        "booking": "Intake",
+        "planning": "Planning",
+        "asking": "A question",
+        "choosing": "Choosing",
+        "booking": "Planning",
         "boarded": "On the board",
         "dispatching": "Dispatch",
         "holding": "Waiting for a driver",
@@ -715,4 +908,11 @@ def present(ride, now=None, crew=False):
         "error": rider,
         "crewError": ride.get("crew_error"),
         "events": events,
+        "options": _json_list(ride.get("options_json")),
+        "recommend": _recommend(ride.get("options_json")),
+        "notes": notes_for(ride["id"]) if ride.get("id") else [],
+        "chosen": ride.get("chosen_name"),
+        "question": ride.get("asked"),
+        "pickupName": ride.get("pickup_name"),
+        "practice": bool(ride.get("practice")),
     }

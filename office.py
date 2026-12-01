@@ -63,33 +63,35 @@ def wait_seconds():
     return float(DEFAULT_WAIT_SECONDS)
 
 
+def wait_limits(status):
+    """Plan waits 60 then 120. Dispatch waits 45 then 90. Tests set one dial for both."""
+    raw = env("WAIT_LIMIT_SECONDS")
+    if raw:
+        slow = float(raw)
+        return slow, slow * 2
+    if status in {"planning", "asking", "booking"}:
+        return 60.0, 120.0
+    return 45.0, 90.0
+
+
 def load_routes():
-    data = json.loads((ROOT / "route.json").read_text())
+    from places import popular
+
     catalog = {}
-    for key, route in data.items():
-        direct = int(route["directMinutes"])
-        extra = int(route["extraMinutes"])
-        catalog[key] = {
-            "id": key,
-            "label": route["label"],
-            "stops": list(route["stops"]),
-            "directMinutes": direct,
-            "scenicMinutes": int(route["minutes"]),
-            "scenicExtraMinutes": extra,
-            "directPrice": fare(direct, 0),
-            "scenicPrice": fare(direct, extra),
-            "line": route["line"],
-            "direct": route["direct"],
+    for place in popular():
+        catalog[place["id"]] = {
+            "id": place["id"],
+            "label": place["name"],
+            "stops": [],
+            "lat": place["lat"],
+            "lng": place["lng"],
+            "detail": place.get("detail") or "",
         }
     return catalog
 
 
 def public_catalog():
-    hidden = {"line", "direct"}
-    return [
-        {key: value for key, value in route.items() if key not in hidden}
-        for route in load_routes().values()
-    ]
+    return list(load_routes().values())
 
 
 def normalize_words(text):
@@ -214,28 +216,40 @@ def refusal(kind, ride_id, detail):
                 "driverName": "Maya",
                 "pickupInMinutes": 4,
                 "reason": "One line.",
+                "riderLine": "Maya is on the way.",
+                "driverBrief": "Meet the rider at the door. The ride is already chosen.",
             },
-            {"rideId": ride_id, "answer": "hold", "reason": "One line."},
+            {
+                "rideId": ride_id,
+                "answer": "hold",
+                "reason": "One line.",
+                "riderLine": "We're still finding a driver.",
+            },
         ]
     else:
-        sentence = (
-            'Send "routeChoice": "scenic" or "routeChoice": "direct", and "urgent": true or false'
-            f" ({detail})"
-        )
+        sentence = f'Send "answer": "options" or "answer": "ask" ({detail})'
         expected = [
             {
                 "rideId": ride_id,
-                "routeChoice": "scenic",
-                "driverBrief": "Two sentences for the driver. The rider wants this pace.",
-                "riderLine": "This drive matches the time you have.",
+                "answer": "options",
+                "understood": {"spareMinutes": 20, "mood": "Calm", "talk": "Silence"},
+                "options": [
+                    {"name": "Straight there", "via": [], "pitch": "Straight to the door."},
+                    {"name": "The long way", "via": ["gallup"], "pitch": "Out past the park."},
+                ],
+                "recommend": "The long way",
+                "reason": "The park is the one I would take.",
+                "checked": [
+                    {"fact": "Dry tonight.", "source": "https://api.weather.gov/gridpoints/DTX/43,29/forecast/hourly"}
+                ],
+                "remembered": "",
                 "urgent": False,
             },
             {
                 "rideId": ride_id,
-                "routeChoice": "direct",
-                "driverBrief": "Two sentences for the driver. The rider wants this pace.",
-                "riderLine": "This drive matches the time you have.",
-                "urgent": True,
+                "answer": "ask",
+                "question": "Do you want the river or the lights?",
+                "replies": ["The river", "The lights"],
             },
         ]
     return {"error": sentence, "expected": expected}
@@ -263,6 +277,9 @@ def check_value(key, value, rule):
     if rule == "string":
         if not isinstance(value, str) or (key != "note" and not value.strip()):
             return [f"{key} must be text."]
+    elif rule == "text":
+        if not isinstance(value, str):
+            return [f"{key} must be text."]
     elif rule == "string?":
         if value is not None and not isinstance(value, str):
             return [f"{key} must be text or null."]
@@ -278,6 +295,12 @@ def check_value(key, value, rule):
     elif rule == "array":
         if not isinstance(value, list):
             return [f"{key} must be a list."]
+    elif rule == "object":
+        if not isinstance(value, dict):
+            return [f"{key} must be an object."]
+    elif rule == "object?":
+        if value is not None and not isinstance(value, dict):
+            return [f"{key} must be an object or null."]
     elif rule.startswith("enum:") or "|" in rule and not rule.endswith("?"):
         choices = rule.split(":", 1)[-1].split("|")
         if value not in choices:

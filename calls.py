@@ -1,5 +1,6 @@
 """Fire the two Grok webhooks. The servers do not invent an answer."""
 
+import json
 import threading
 import time
 from ledger import (
@@ -9,15 +10,92 @@ from ledger import (
     issue_token,
     list_drivers,
     note_ack,
+    past_rides,
     queue_dispatch,
+    shift_minutes_left,
     tunnel_blocks,
     update_ride,
 )
 from office import callback_url, check_fields, env, post_webhook
-from pricing import fare
+from places import scenic
+from routing import table
 
 FAILED = "The call to Grok failed before a run started."
 SLOW_ACK = "Grok did not acknowledge within 8 seconds; a run may have started"
+
+
+def clock_now():
+    return time.strftime("%-I:%M %p", time.localtime()).lstrip()
+
+
+def past_for(ride):
+    return past_rides(ride.get("rider_key"), ride["id"])
+
+
+def offer_places(ride):
+    if ride.get("pickup_lat") is None or ride.get("dest_lat") is None:
+        return []
+    origin = (ride["pickup_lat"], ride["pickup_lng"])
+    dest = (ride["dest_lat"], ride["dest_lng"])
+    spots = scenic()
+    points = [origin, dest] + [(place["via"]["lat"], place["via"]["lng"]) for place in spots]
+    matrix = table(points)
+    if not matrix:
+        return []
+    direct = int(ride["direct_minutes"])
+    found = []
+    for index, place in enumerate(spots):
+        there = matrix[0][index + 2]
+        onward = matrix[index + 2][1]
+        if there is None or onward is None:
+            continue
+        detour = int(round((there + onward) / 60)) - direct
+        if detour < 0:
+            detour = 0
+        if detour > 30:
+            continue
+        found.append(
+            {
+                "id": place["id"],
+                "name": place["name"],
+                "kind": place["kind"],
+                "about": place["line"],
+                "afterDark": place["afterDark"],
+                "detourMinutes": detour,
+            }
+        )
+    return found
+
+
+def chosen_option(ride):
+    raw = ride.get("options_json") or ""
+    try:
+        data = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        data = {}
+    for item in data.get("options") or []:
+        if item.get("name") == ride.get("chosen_name"):
+            return item
+    return {
+        "name": ride.get("chosen_name") or "Straight there",
+        "minutes": ride["direct_minutes"],
+        "extraMinutes": 0,
+        "places": [],
+    }
+
+
+def shift_left(hour):
+    return shift_minutes_left(hour)
+
+
+def minutes_away(driver, ride):
+    fallback = driver.get("minutesAway") or 0
+    if driver.get("waitLat") is None or ride.get("pickup_lat") is None:
+        return fallback
+    matrix = table([(driver["waitLat"], driver["waitLng"]), (ride["pickup_lat"], ride["pickup_lng"])])
+    if not matrix or matrix[0][1] is None:
+        return fallback
+    return max(1, int(round(matrix[0][1] / 60)))
 
 
 def spawn(fn, ride_id):
@@ -31,7 +109,7 @@ def spawn(fn, ride_id):
     threading.Thread(target=guard, daemon=True).start()
 
 
-def fire_intake_for(ride_id, stops):
+def fire_intake_for(ride_id, stops=None):
     if tunnel_blocks():
         return
     if not begin_attempt(ride_id, "intake"):
@@ -47,23 +125,37 @@ def fire_intake_for(ride_id, stops):
     if not target:
         update_ride(ride_id, error="PUBLIC_BASE_URL is not set, so Grok has nowhere to call back.")
         return
+    offered = offer_places(ride)
+    update_ride(ride_id, places_json=json.dumps(offered))
+    ride = get_ride(ride_id)
+    said = {}
+    if ride.get("said_json"):
+        try:
+            said = json.loads(ride["said_json"])
+        except json.JSONDecodeError:
+            said = {}
     payload = {
         "rideId": ride["id"],
         "callbackUrl": target,
-        "mood": ride["mood"],
-        "destination": ride["destination"],
-        "destinationId": ride["destination_id"],
-        "talk": ride["talk"],
-        "note": ride["note"],
-        "spareMinutes": ride["spare_minutes"],
-        "pickup": "Ross",
+        "noteUrl": callback_url("note", callback_token),
+        "now": clock_now(),
+        "date": time.strftime("%B %-d, %Y"),
+        "pickupName": ride.get("pickup_name") or "a pinned place",
+        "destinationName": ride["destination"],
         "directMinutes": ride["direct_minutes"],
-        "directPrice": ride["direct_price"],
-        "scenicMinutes": ride["scenic_minutes"],
-        "scenicExtraMinutes": ride["scenic_extra"],
-        "scenicPrice": ride["scenic_price"],
-        "stops": stops,
+        "spareMinutes": ride["spare_minutes"],
+        "mood": ride["mood"] or "",
+        "talk": ride["talk"] or "",
+        "note": ride["note"] or "",
+        "said": said,
+        "riderKey": ride.get("rider_key") or ride["id"],
+        "riderName": ride.get("rider_name") or "",
+        "pastRides": past_for(ride),
+        "places": offered,
     }
+    if ride.get("asked"):
+        payload["asked"] = ride["asked"]
+        payload["replied"] = ride.get("replied") or ""
     _send("intake", url, token, payload, ride_id)
 
 
@@ -84,9 +176,7 @@ def fire_dispatch(ride_id):
     if not target:
         update_ride(ride_id, error="PUBLIC_BASE_URL is not set, so Grok has nowhere to call back.")
         return
-    choice = ride["route_choice"]
-    minutes = ride["scenic_minutes"] if choice == "scenic" else ride["direct_minutes"]
-    price = fare(ride["direct_minutes"], ride["scenic_extra"] if choice == "scenic" else 0)
+    chosen = chosen_option(ride)
     roster = []
     for driver in list_drivers():
         roster.append(
@@ -95,22 +185,42 @@ def fire_dispatch(ride_id):
                 "talk": driver["talk"],
                 "shift": driver["shift"],
                 "busyUntil": driver["busyUntil"],
+                "shiftEndsInMinutes": shift_left(driver.get("shiftEnd")),
+                "waitingAt": driver.get("waitingAt") or "a pinned place",
+                "minutesAway": minutes_away(driver, ride),
+                "ridesTonight": driver.get("ridesTonight") or 0,
+                "car": driver.get("car") or "a car",
+                "knows": driver.get("knows") or "the city",
                 "activeJob": driver["activeJob"],
                 "available": driver["available"],
-                "minutesAway": driver["minutesAway"],
             }
         )
+    checked = []
+    if ride.get("checked_json"):
+        try:
+            checked = json.loads(ride["checked_json"])
+        except json.JSONDecodeError:
+            checked = []
     payload = {
         "rideId": ride["id"],
         "callbackUrl": target,
-        "destination": ride["destination"],
-        "routeChoice": choice,
-        "minutes": minutes,
-        "price": price,
+        "noteUrl": callback_url("note", callback_token),
+        "now": clock_now(),
+        "pickupName": ride.get("pickup_name") or "a pinned place",
+        "destinationName": ride["destination"],
+        "option": {
+            "name": chosen["name"],
+            "minutes": chosen["minutes"],
+            "extraMinutes": chosen["extraMinutes"],
+            "places": chosen["places"],
+        },
         "urgent": bool(ride["urgent"]),
-        "talk": ride["talk"],
-        "note": ride["note"],
-        "driverBrief": ride["driver_brief"] or "",
+        "mood": ride["mood"] or "",
+        "talk": ride["talk"] or "",
+        "note": ride["note"] or "",
+        "riderKey": ride.get("rider_key") or ride["id"],
+        "riderName": ride.get("rider_name") or "",
+        "checked": checked,
         "roster": roster,
     }
     _send("dispatch", url, token, payload, ride_id)
