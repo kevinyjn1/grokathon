@@ -29,6 +29,7 @@ export function DriverRouteMap({
     L.tileLayer(tiles.dark, {
       attribution: "&copy; Esri, HERE, Garmin, OSM",
       maxZoom: 16,
+      className: "map-tiles-dark",
     }).addTo(map);
     mapRef.current = map;
     const frame = requestAnimationFrame(() => map.invalidateSize());
@@ -50,15 +51,15 @@ export function DriverRouteMap({
     if (latLngs.length >= 2) {
       drawn.push(
         L.polyline(latLngs, {
-          color: "#C9A24A",
+          color: "#F5B544",
           weight: 12,
-          opacity: 0.28,
+          opacity: 0.22,
           lineCap: "round",
           lineJoin: "round",
         }).addTo(map),
       );
       const path = L.polyline(latLngs, {
-        color: "#C9A24A",
+        color: "#F5B544",
         weight: 4,
         opacity: 1,
         lineCap: "round",
@@ -68,9 +69,9 @@ export function DriverRouteMap({
       drawn.push(
         L.circleMarker(latLngs[0], {
           radius: 6,
-          color: "#0E0F12",
+          color: "#000000",
           weight: 2,
-          fillColor: "#C9A24A",
+          fillColor: "#F5B544",
           fillOpacity: 1,
         }).addTo(map),
       );
@@ -90,7 +91,7 @@ export function DriverRouteMap({
   }, [line, lineKey]);
 
   return (
-    <div className={`relative overflow-hidden bg-[#171A20] ${className}`} data-testid="driver-route-map">
+    <div className={`relative overflow-hidden bg-[#0b0b0c] ${className}`} data-testid="driver-route-map">
       <div ref={node} className="absolute inset-0" />
     </div>
   );

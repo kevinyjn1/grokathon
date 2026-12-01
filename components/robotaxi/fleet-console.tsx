@@ -31,11 +31,8 @@ export function FleetConsole({
   const [view, setView] = useState<"fleet" | "copilot">("fleet");
   const [localSuggestion, setLocalSuggestion] = useState<string | null>(null);
   const [announce, setAnnounce] = useState<string | null>(null);
+  const [handledSuggestion, setHandledSuggestion] = useState<string | null>(null);
   const routes = useMemo(() => loadFleetRoutes(), []);
-
-  useEffect(() => {
-    setSelectedId((current) => current ?? cars[0]?.id ?? null);
-  }, [cars]);
 
   useEffect(() => {
     let frame = 0;
@@ -50,11 +47,12 @@ export function FleetConsole({
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  useEffect(() => {
-    if (!liveSuggestion?.text) return;
+  const suggestionKey = liveSuggestion ? `${liveSuggestion.rideId}:${liveSuggestion.text}` : null;
+  if (suggestionKey && liveSuggestion?.text && handledSuggestion !== suggestionKey) {
+    setHandledSuggestion(suggestionKey);
     setLocalSuggestion(liveSuggestion.text);
     setView("copilot");
-  }, [liveSuggestion?.text, liveSuggestion?.rideId]);
+  }
 
   const selected = cars.find((car) => car.id === selectedId) ?? cars[0] ?? null;
 
@@ -101,7 +99,7 @@ export function FleetConsole({
           </div>
           <div className="space-y-3 px-4 py-4">
             <ul className="space-y-2">
-              {cars.map((car) => {
+              {cars.map((car, index) => {
                 const active = car.id === selected?.id;
                 return (
                   <li key={car.id}>
@@ -111,20 +109,19 @@ export function FleetConsole({
                       onClick={() => setSelectedId(car.id)}
                       className="flex w-full items-center justify-between gap-3 rounded-[12px] border px-4 py-3 text-left transition-[border-color,background-color] duration-180"
                       style={{
-                        borderColor: active ? "var(--driver-gold)" : "var(--driver-line)",
+                        borderColor: active ? "var(--driver-accent, #F5B544)" : "var(--driver-line)",
                         background: active ? "var(--driver-surface-2)" : "transparent",
                       }}
-                      data-testid={`fleet-car-${car.id}`}
+                      data-testid="fleet-car"
                     >
                       <div>
                         <p className="text-[17px] font-medium">
-                          {car.label} · {car.model}
+                          {index + 1} · {car.model}
                         </p>
                         <p className="mt-1 text-[13px] text-[var(--driver-text-2)]">
                           {car.routeName} · {statusLabel(car.status)}
                         </p>
                       </div>
-                      <p className="text-[13px] text-[var(--driver-text-3)]">{car.plate}</p>
                     </button>
                   </li>
                 );

@@ -6,17 +6,14 @@ import "leaflet/dist/leaflet.css";
 import { getFleetRoute, type FleetCar } from "@/lib/fleet-sim";
 import { tiles } from "@/lib/palette";
 
-function carIcon(label: string, selected: boolean) {
-  const fill = selected ? "#C9A24A" : "#F3F0E8";
-  const ink = selected ? "#171A20" : "#0E0F12";
+function carIcon(number: number, selected: boolean) {
+  const fill = selected ? "#F5B544" : "#ffffff";
+  const ink = "#000000";
   return L.divIcon({
     className: "",
-    html: `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">
-      <div style="min-width:44px;height:28px;padding:0 8px;border-radius:8px;background:${fill};color:${ink};font:500 12px/28px ui-sans-serif,system-ui,sans-serif;text-align:center">${label}</div>
-      <div style="width:10px;height:10px;border-radius:999px;background:${fill};border:2px solid #0E0F12"></div>
-    </div>`,
-    iconSize: [56, 44],
-    iconAnchor: [28, 40],
+    html: `<div style="width:22px;height:22px;border-radius:999px;background:${fill};color:${ink};font:600 11px/22px ui-sans-serif,system-ui,sans-serif;text-align:center;border:2px solid #000">${number}</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
   });
 }
 
@@ -50,6 +47,7 @@ export function FleetMap({
     L.tileLayer(tiles.dark, {
       attribution: "&copy; Esri, HERE, Garmin, OSM",
       maxZoom: 16,
+      className: "map-tiles-dark",
     }).addTo(map);
     mapRef.current = map;
     const frame = requestAnimationFrame(() => map.invalidateSize());
@@ -72,9 +70,9 @@ export function FleetMap({
       const route = getFleetRoute(car.routeId);
       if (!route) continue;
       const poly = L.polyline(route.polyline, {
-        color: car.id === selectedId ? "#C9A24A" : "#D4B45A",
+        color: car.id === selectedId ? "#F5B544" : "#6e6e73",
         weight: car.id === selectedId ? 5 : 3,
-        opacity: car.id === selectedId ? 1 : 0.7,
+        opacity: car.id === selectedId ? 1 : 0.75,
         lineCap: "round",
         lineJoin: "round",
       }).addTo(map);
@@ -90,10 +88,10 @@ export function FleetMap({
     const map = mapRef.current;
     if (!map) return;
     const seen = new Set<string>();
-    for (const car of cars) {
+    cars.forEach((car, index) => {
       seen.add(car.id);
       const existing = markersRef.current.get(car.id);
-      const icon = carIcon(car.label, car.id === selectedId);
+      const icon = carIcon(index + 1, car.id === selectedId);
       if (existing) {
         existing.setLatLng(car.position);
         existing.setIcon(icon);
@@ -102,7 +100,7 @@ export function FleetMap({
         marker.on("click", () => onSelect(car.id));
         markersRef.current.set(car.id, marker);
       }
-    }
+    });
     for (const [id, marker] of markersRef.current) {
       if (seen.has(id)) continue;
       marker.remove();
@@ -111,7 +109,7 @@ export function FleetMap({
   }, [cars, onSelect, selectedId]);
 
   return (
-    <div className={`relative ${className}`} data-testid="fleet-map">
+    <div className={`relative bg-[#0b0b0c] ${className}`} data-testid="fleet-map">
       <div ref={node} className="absolute inset-0" />
     </div>
   );

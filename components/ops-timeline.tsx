@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Elapsed } from "@/components/elapsed";
 import { SiteHeader } from "@/components/site-header";
-import { ButtonLink, TextLink } from "@/components/ui/button";
-import { formatClock, formatLatency } from "@/lib/format";
+import { TextLink } from "@/components/ui/button";
+import { formatClock } from "@/lib/format";
+import { friendlyRideLabel } from "@/lib/ride-label";
 import { cn } from "@/lib/utils";
-import type { OpsEvent, OpsWaiting } from "@/lib/types";
+import type { OpsEvent, OpsWaiting, Ride } from "@/lib/types";
 
 type Snapshot = { events: OpsEvent[]; waiting: OpsWaiting[] };
 type Filter = "all" | "Intake" | "Dispatch" | "Driver";
@@ -17,6 +17,38 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "Dispatch", label: "Dispatch" },
   { id: "Driver", label: "Driver" },
 ];
+
+function humanRide(rideId: string | null, waiting: OpsWaiting[]) {
+  if (!rideId) return "—";
+  const wait = waiting.find((item) => item.rideId === rideId);
+  if (wait?.destination) {
+    return friendlyRideLabel({
+      pickup: "Union",
+      destination: wait.destination,
+      scenic: null,
+    } as Ride);
+  }
+  if (rideId === "r_100") return "Union → North Campus";
+  if (rideId === "r_200") return "Union → Union";
+  return "Campus ride";
+}
+
+function statusPill(event: OpsEvent) {
+  if (/not configured/i.test(event.title) || /unset/i.test(event.title)) {
+    return { label: "Not configured", tone: "muted" as const };
+  }
+  if (/failed/i.test(event.title)) {
+    return { label: "Failed", tone: "bad" as const };
+  }
+  if (event.callback) return { label: "Callback OK", tone: "ok" as const };
+  if (event.direction === "out") {
+    if (event.statusCode == null) return { label: "Not configured", tone: "muted" as const };
+    return { label: "Sent", tone: "ok" as const };
+  }
+  if (event.direction === "in") return { label: "Callback OK", tone: "ok" as const };
+  if (/booked|filed|plan/i.test(event.title)) return { label: "Sent", tone: "ok" as const };
+  return { label: "Logged", tone: "muted" as const };
+}
 
 export function OpsTimeline() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -51,54 +83,16 @@ export function OpsTimeline() {
   const events = (snapshot?.events ?? []).filter((event) => filter === "all" || event.workflow === filter);
 
   return (
-    <div className="min-h-dvh">
-      <a
-        href="#content"
-        className="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:h-12 focus:items-center focus:overflow-visible focus:bg-gold focus:px-4 focus:text-gold-ink"
-      >
-        Skip to content
-      </a>
+    <div className="min-h-dvh bg-black text-ink">
       <SiteHeader>
         <TextLink href="/ride?new=1">Book</TextLink>
-        <ButtonLink href="/drive" variant="secondary">
-          Driver board
-        </ButtonLink>
+        <TextLink href="/driver">Driver</TextLink>
       </SiteHeader>
-      <main id="content" className="mx-auto w-full max-w-3xl px-4 pb-16 md:px-8">
-        <p className="text-sm font-semibold text-maize">Grok activity</p>
-        <h1 className="mt-4 text-headline font-medium md:text-display">The office log</h1>
-        <p className="mt-4 max-w-xl text-muted">Every webhook out, and the callback that followed. Newest first.</p>
+      <main className="mx-auto w-full max-w-5xl px-5 pb-16 md:px-8">
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Ops</h1>
+        <p className="mt-2 text-[13px] text-muted">Webhook and callback log</p>
 
-        {!snapshot && !error ? (
-          <div className="mt-8" aria-busy="true">
-            <p className="sr-only">Loading the log.</p>
-            <div className="skeleton h-24 rounded-card" />
-            <div className="skeleton mt-4 h-24 rounded-card" />
-          </div>
-        ) : null}
-        {error ? (
-          <p className="mt-8 rounded-card border border-line bg-surface px-4 py-4" role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        {snapshot?.waiting.map((ride) => (
-          <article key={ride.rideId} className="mt-8 rounded-card border border-line bg-surface p-4 md:p-8">
-            <h2 className="text-headline font-medium">Waiting on dispatch</h2>
-            <p className="mt-4">
-              {ride.rideId}
-              {ride.destination ? ` · ${ride.destination === "Duderstadt" ? "North Campus" : ride.destination}` : ""}
-            </p>
-            <p className="mt-2">
-              <Elapsed since={ride.since} />
-            </p>
-            <div className="mt-4">
-              <TextLink href={`/ride?id=${ride.rideId}`}>Open the ride</TextLink>
-            </div>
-          </article>
-        ))}
-
-        <div className="mt-8 flex flex-wrap gap-2" role="group" aria-label="Filter the log">
+        <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter the log">
           {FILTERS.map((item) => (
             <button
               key={item.id}
@@ -106,8 +100,8 @@ export function OpsTimeline() {
               aria-pressed={filter === item.id}
               onClick={() => setFilter(item.id)}
               className={cn(
-                "inline-flex min-h-12 items-center rounded-control border px-4 text-sm font-semibold",
-                filter === item.id ? "border-maize bg-gold text-gold-ink" : "border-line bg-raised text-ink hover:bg-raised-hover",
+                "inline-flex h-10 items-center rounded-full border px-4 text-[13px] font-semibold",
+                filter === item.id ? "border-white bg-white text-black" : "border-line bg-raised text-ink",
               )}
             >
               {item.label}
@@ -115,44 +109,47 @@ export function OpsTimeline() {
           ))}
         </div>
 
-        {snapshot && events.length === 0 ? <p className="mt-8 text-muted">No Grok activity yet.</p> : null}
+        {error ? (
+          <p className="mt-6 rounded-[12px] border border-line bg-surface px-4 py-3" role="alert">
+            {error}
+          </p>
+        ) : null}
 
-        <ol className="mt-8 border-l border-line">
-          {events.map((event) => (
-            <li key={event.id} className="relative pb-8 pl-6">
-              <span className="absolute top-2 -left-1 size-2 rounded-full bg-maize" aria-hidden />
-              <div className="rounded-card border border-line bg-surface p-4">
-                <div className="flex items-start justify-between gap-4">
-                  <p className="text-sm font-semibold text-maize">{event.workflow}</p>
-                  <p className="text-sm text-muted tabular-nums">{formatClock(event.createdAt)}</p>
-                </div>
-                <p className="mt-4">{event.summary}</p>
-                {event.summary !== event.title ? <p className="mt-2 text-sm text-muted">{event.title}</p> : null}
-                {event.direction === "out" ? (
-                  <p className="mt-4 text-sm text-muted">
-                    {event.statusCode == null ? "Not sent" : `Delivered ${event.statusCode}`}
-                    {" · Signed "}
-                    {event.signed ? "yes" : "no"}
-                  </p>
-                ) : (
-                  <p className="mt-4 text-sm text-muted">{event.direction === "in" ? "Callback in" : "On the board"}</p>
-                )}
-                {event.callback ? (
-                  <p className="mt-2 text-sm">
-                    Followed by {event.callback.title} · {formatLatency(event.callback.latencyMs)}
-                  </p>
-                ) : event.direction === "out" ? (
-                  <p className="mt-2 text-sm text-muted">No callback yet</p>
-                ) : null}
-                {event.rideId ? (
-                  <div className="mt-4">
-                    <TextLink href={`/ride?id=${event.rideId}`}>{event.rideId}</TextLink>
-                  </div>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <div className="mt-6 overflow-hidden rounded-[16px] border border-line">
+          <div className="grid grid-cols-[72px_100px_1fr_120px] gap-3 border-b border-line bg-surface px-4 py-3 text-[12px] font-medium text-muted">
+            <span>Time</span>
+            <span>Workflow</span>
+            <span>Ride</span>
+            <span>Status</span>
+          </div>
+          <ul>
+            {events.map((event) => {
+              const pill = statusPill(event);
+              return (
+                <li
+                  key={event.id}
+                  data-testid="ops-row"
+                  className="grid grid-cols-[72px_100px_1fr_120px] gap-3 border-b border-line px-4 py-3 text-[13px] last:border-b-0"
+                >
+                  <span className="tabular-nums text-muted">{formatClock(event.createdAt)}</span>
+                  <span>{event.workflow}</span>
+                  <span className="truncate text-muted">{humanRide(event.rideId, snapshot?.waiting ?? [])}</span>
+                  <span
+                    className={cn(
+                      "inline-flex h-7 max-w-full items-center truncate rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap",
+                      pill.tone === "ok" && "bg-white/12 text-ink",
+                      pill.tone === "bad" && "bg-urgent/20 text-urgent",
+                      pill.tone === "muted" && "border border-line bg-transparent text-[#a1a1a6]",
+                    )}
+                  >
+                    {pill.label}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {snapshot && events.length === 0 ? <p className="px-4 py-6 text-[13px] text-muted">No activity yet.</p> : null}
+        </div>
       </main>
     </div>
   );

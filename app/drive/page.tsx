@@ -1,7 +1,7 @@
-import { DriverBoard } from "@/components/driver-board";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Drive" };
+export const metadata = { title: "Driver" };
 
 export default function DrivePage() {
-  return <DriverBoard />;
+  redirect("/driver");
 }
