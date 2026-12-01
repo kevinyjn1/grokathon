@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { Clock } from "@/components/clock";
@@ -10,11 +9,10 @@ import { SiteHeader } from "@/components/site-header";
 import { StatusPill } from "@/components/status-pill";
 import { Button, TextLink } from "@/components/ui/button";
 import { getRoute } from "@/lib/catalog";
+import { openDrivePreview } from "@/lib/drive-preview";
 import { formatClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ActivityItem, Ride } from "@/lib/types";
-
-const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), { ssr: false });
 
 type Board = { rides: Ride[]; activity: ActivityItem[] };
 type Action = "accept" | "start" | "shorten" | "complete";
@@ -29,7 +27,6 @@ export function DriverBoard() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [preview, setPreview] = useState(false);
 
   useEffect(() => {
     let stop = false;
@@ -206,7 +203,7 @@ export function DriverBoard() {
                 {route ? (
                   <div className="mt-4">
                     {glideRouteId ? (
-                      <Button variant="secondary" onClick={() => setPreview(true)}>
+                      <Button variant="secondary" data-testid="play-drive" onClick={() => openDrivePreview(glideRouteId)}>
                         Play the drive
                       </Button>
                     ) : null}
@@ -279,9 +276,6 @@ export function DriverBoard() {
           </div>
         ) : null}
       </main>
-      {preview && glideRouteId ? (
-        <RouteGlide key={glideRouteId} routeId={glideRouteId} onClose={() => setPreview(false)} />
-      ) : null}
     </div>
   );
 }

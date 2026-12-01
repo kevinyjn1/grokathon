@@ -6,6 +6,7 @@ import { RideMap } from "@/components/ride-map";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
+import { openDrivePreview } from "@/lib/drive-preview";
 import { pickByMood, type RouteOption } from "@/lib/route-option-types";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +14,7 @@ type Field = "from" | "to" | null;
 
 const DEFAULT_FROM = CAMPUS_PLACES.find((place) => place.id === "union")!;
 
-export function BookingSheet() {
+export function BookingSheet({ embed = false }: { embed?: boolean }) {
   const router = useRouter();
   const [from, setFrom] = useState<CampusPlace>(DEFAULT_FROM);
   const [to, setTo] = useState<CampusPlace | null>(null);
@@ -103,7 +104,7 @@ export function BookingSheet() {
         setConfirming(false);
         return;
       }
-      router.push(`/ride?id=${body.ride.rideId}`);
+      router.push(`/ride?id=${body.ride.rideId}${embed ? "&embed=1" : ""}`);
     } catch {
       setError("Could not book ride.");
       setConfirming(false);
@@ -117,27 +118,28 @@ export function BookingSheet() {
   }));
 
   return (
-    <div className="night-stage relative min-h-dvh bg-black text-ink">
-      <div className="absolute inset-0">
+    <div className="night-stage flex min-h-dvh flex-col bg-black text-ink">
+      <div className="relative min-h-0 flex-1">
         <RideMap
           routeId={selected?.routeId}
           polyline={selected?.polyline ?? null}
           alts={alts}
           stops={[]}
-          className="h-full rounded-none"
+          className="absolute inset-0 h-full rounded-none"
           testId="ride-map"
+          fitPadBottom={48}
         />
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 px-5 pt-5">
-        <div className="pointer-events-auto">
-          <Wordmark />
-        </div>
-      </div>
+      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[55dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-1">
+        <div className="sheet-handle" aria-hidden />
+        {!embed ? (
+          <div className="mb-2">
+            <Wordmark />
+          </div>
+        ) : null}
 
-      <div className="absolute inset-x-0 bottom-0 z-20">
-        <section className="sheet sheet-enter max-h-[72dvh] overflow-hidden px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-1">
-          <div className="sheet-handle" aria-hidden />
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
           <div className="space-y-3">
             <label className="block">
               <span className="text-[13px] font-medium text-muted">{from.label ?? "From"}</span>
@@ -170,7 +172,7 @@ export function BookingSheet() {
           </div>
 
           {active ? (
-            <ul className="mt-3 max-h-48 overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-raised">
+            <ul className="max-h-48 overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-raised">
               {placeList.map((place) => (
                 <li key={place.id}>
                   <button
@@ -188,8 +190,11 @@ export function BookingSheet() {
           ) : null}
 
           {from && to && !active ? (
-            <div className="mt-4 space-y-3">
+            <div className="space-y-3">
               {loading ? <p className="text-[13px] text-muted">Finding roads…</p> : null}
+              {!loading && options.length > 0 && options.length < 3 ? (
+                <p className="text-[13px] text-muted">One scenic road fits this trip.</p>
+              ) : null}
               <ul className="space-y-2">
                 {options.map((option) => {
                   const photo = `/api/streetview?lat=${option.photoLat}&lng=${option.photoLng}&heading=${option.photoHeading}`;
@@ -242,25 +247,34 @@ export function BookingSheet() {
                 ))}
               </div>
 
-              <Button
-                size="lg"
-                className="w-full"
-                disabled={!selected || confirming}
-                onClick={() => void confirm()}
-                data-testid="confirm-ride"
-              >
-                Confirm ride
-              </Button>
+              {selected?.routeId ? (
+                <button
+                  type="button"
+                  data-testid="play-drive"
+                  className="text-[13px] font-semibold text-muted"
+                  onClick={() => openDrivePreview(selected.routeId!)}
+                >
+                  Play the drive
+                </button>
+              ) : null}
             </div>
           ) : null}
 
           {error ? (
-            <p className="mt-3 text-[13px] text-urgent" role="alert">
+            <p className="text-[13px] text-urgent" role="alert">
               {error}
             </p>
           ) : null}
-        </section>
-      </div>
+        </div>
+
+        {from && to && !active ? (
+          <div className="mt-3 shrink-0 bg-[#0b0b0c] pt-1">
+            <Button size="lg" className="w-full" disabled={!selected || confirming} onClick={() => void confirm()} data-testid="confirm-ride">
+              Confirm ride
+            </Button>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

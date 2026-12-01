@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlbumArt, DriverAvatar } from "@/components/album-art";
 import { Elapsed } from "@/components/elapsed";
@@ -9,9 +8,8 @@ import { SiteHeader } from "@/components/site-header";
 import { StatusTimeline } from "@/components/status-timeline";
 import { Button, ButtonLink, TextLink } from "@/components/ui/button";
 import { getRoute, listScenicRoutes } from "@/lib/catalog";
+import { openDrivePreview } from "@/lib/drive-preview";
 import type { Ride, ScenicPrompt } from "@/lib/types";
-
-const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), { ssr: false });
 
 const STARTERS = [
   { label: "North Campus", text: "I'm headed to North Campus" },
@@ -90,7 +88,6 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [missing, setMissing] = useState(false);
-  const [preview, setPreview] = useState(false);
   const [started, setStarted] = useState(false);
   const [greeting, setGreeting] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -307,7 +304,14 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
                   {started || ride.accepted ? "Ride started" : "Start this ride"}
                 </Button>
                 {previewRouteId ? (
-                  <Button ref={previewRef} variant="secondary" className="w-full" size="lg" onClick={() => setPreview(true)}>
+                  <Button
+                    ref={previewRef}
+                    variant="secondary"
+                    className="w-full"
+                    size="lg"
+                    data-testid="play-drive"
+                    onClick={() => openDrivePreview(previewRouteId)}
+                  >
                     Play the drive
                   </Button>
                 ) : (
@@ -419,16 +423,6 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
           </form>
         ) : null}
       </main>
-      {preview && previewRouteId ? (
-        <RouteGlide
-          key={previewRouteId}
-          routeId={previewRouteId}
-          onClose={() => {
-            setPreview(false);
-            previewRef.current?.focus();
-          }}
-        />
-      ) : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter_Tight } from "next/font/google";
 import { AgentationToolbar } from "@/components/agentation-toolbar";
+import { DrivePreviewHost } from "@/components/drive-preview-host";
 import { THEME_BOOT } from "@/lib/theme";
 import "./globals.css";
 
@@ -25,6 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-full bg-canvas font-sans text-base font-normal text-ink">
         {children}
+        <DrivePreviewHost />
         <AgentationToolbar />
       </body>
     </html>
