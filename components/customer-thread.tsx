@@ -195,7 +195,11 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
       <SiteHeader>
         <TextLink href="/drive">Drive</TextLink>
         <TextLink href="/ops">Grok</TextLink>
-        {rideId ? <ButtonLink href="/ride?new=1">New ride</ButtonLink> : <ButtonLink href="/ride">Demo ride</ButtonLink>}
+        {rideId || (activeId && activeId !== "pending") ? (
+          <ButtonLink href="/ride?new=1">New ride</ButtonLink>
+        ) : (
+          <ButtonLink href="/ride">Demo ride</ButtonLink>
+        )}
       </SiteHeader>
       <main id="content" className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pb-8 md:px-8">
         {rideId && !ride && !missing ? (
