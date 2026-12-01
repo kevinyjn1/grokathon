@@ -33,7 +33,9 @@ export function useDriverBoard() {
           if (current && body.rides.some((ride) => ride.rideId === current && ride.status !== "done")) {
             return current;
           }
-          const waiting = body.rides.find((ride) => ride.status === "assigned" && !ride.accepted);
+          const waiting = [...body.rides]
+            .filter((ride) => ride.status === "assigned" && !ride.accepted)
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
           if (waiting) return waiting.rideId;
           const active = body.rides.find(
             (ride) => ride.status === "en_route" || (ride.status === "assigned" && ride.accepted),
