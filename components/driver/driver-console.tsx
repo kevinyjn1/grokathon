@@ -113,8 +113,8 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
           />
         </div>
       ) : (
-        <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col lg:max-w-none lg:flex-row">
-          <div className="relative min-h-[42dvh] flex-1 lg:min-h-dvh">
+        <div className="mx-auto flex h-dvh w-full max-w-[480px] flex-col lg:max-w-none lg:flex-row">
+          <div className="relative min-h-[42dvh] flex-1 lg:min-h-0">
             {open ? (
               <DriverRouteMap line={polylineFor(open, routeOverride)} className="h-full w-full" />
             ) : (

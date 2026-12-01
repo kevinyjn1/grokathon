@@ -145,19 +145,19 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   const lastGrok = trimGrok(lastGrokRaw);
 
   return (
-    <div className="night-stage flex min-h-dvh flex-col bg-black text-ink">
+    <div className="night-stage flex h-dvh flex-col bg-black text-ink">
       <div className="relative min-h-0 flex-1">
         <RideMap
           routeId={routeId}
           polyline={polyline}
           stops={stops}
-          className="absolute inset-0 h-full rounded-none"
+          className="h-full w-full rounded-none"
           testId="ride-map"
-          fitPadBottom={48}
+          fitPadBottom={24}
         />
       </div>
 
-      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[52dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1">
+      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[60dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1">
         <div className="sheet-handle" aria-hidden />
         {!embed ? (
           <div className="mb-2 flex items-center justify-between gap-3">

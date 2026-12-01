@@ -153,13 +153,21 @@ export default function RideMapInner({
     const overlay = L.layerGroup().addTo(map);
     mapRef.current = map;
     overlayRef.current = overlay;
-    const frame = requestAnimationFrame(() => map.invalidateSize());
-    const fit = () => map.invalidateSize();
-    window.addEventListener("resize", fit);
+    const syncSize = () => {
+      if (mapRef.current !== map) return;
+      map.invalidateSize({ animate: false });
+    };
+    const frame = requestAnimationFrame(syncSize);
+    const late = window.setTimeout(syncSize, 120);
+    window.addEventListener("resize", syncSize);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
+    observer?.observe(element);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(late);
       cancelAnimationFrame(motionRef.current);
-      window.removeEventListener("resize", fit);
+      window.removeEventListener("resize", syncSize);
+      observer?.disconnect();
       map.remove();
       mapRef.current = null;
       overlayRef.current = null;
