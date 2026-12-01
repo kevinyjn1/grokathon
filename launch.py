@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Start both apps and the tunnel. Never kills a process it did not start."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+LOGS = ROOT / "logs"
+CLOUDFLARED = "/opt/homebrew/bin/cloudflared"
+PIDS = LOGS / "launcher.json"
+
+
+def holders(port):
+    result = subprocess.run(
+        ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"],
+        text=True,
+        capture_output=True,
+    )
+    lines = [line for line in result.stdout.splitlines() if line and not line.startswith("COMMAND")]
+    return lines
+
+
+def require_free(port):
+    busy = holders(port)
+    if busy:
+        print(f"Port {port} is taken:")
+        print("\n".join(busy))
+        raise SystemExit(1)
+
+
+def write_public(url):
+    host = url.split("/")[2]
+    path = ROOT / ".env"
+    lines = path.read_text().splitlines() if path.exists() else []
+    found = {"PUBLIC_BASE_URL": False, "PUBLIC_HOST": False}
+    out = []
+    for line in lines:
+        if line.startswith("PUBLIC_BASE_URL="):
+            out.append(f"PUBLIC_BASE_URL={url}")
+            found["PUBLIC_BASE_URL"] = True
+        elif line.startswith("PUBLIC_HOST="):
+            out.append(f"PUBLIC_HOST={host}")
+            found["PUBLIC_HOST"] = True
+        else:
+            out.append(line)
+    if not found["PUBLIC_BASE_URL"]:
+        out.append(f"PUBLIC_BASE_URL={url}")
+    if not found["PUBLIC_HOST"]:
+        out.append(f"PUBLIC_HOST={host}")
+    path.write_text("\n".join(out) + "\n")
+    return host
+
+
+def probe(url):
+    def get(path):
+        req = urllib.request.Request(url + path, headers={"User-Agent": "the-long-way/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as response:
+                return response.status
+        except urllib.error.HTTPError as err:
+            return err.code
+
+    page = get("/")
+    health = get("/api/health")
+    data = json.dumps({"rideId": "probe"}).encode()
+    req = urllib.request.Request(
+        url + "/api/grok/intake/probe",
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/json", "User-Agent": "the-long-way/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            callback = response.status
+    except urllib.error.HTTPError as err:
+        callback = err.code
+    print(f"public / {page}")
+    print(f"public /api/health {health}")
+    print(f"public callback {callback}")
+    if page != 404 or health != 404 or callback != 403:
+        raise SystemExit("The public address is not limited to the Grok callbacks.")
+
+
+def main():
+    require_free(8642)
+    require_free(8643)
+    LOGS.mkdir(exist_ok=True)
+    customer_log = open(LOGS / "customer.log", "w")
+    crew_log = open(LOGS / "crew.log", "w")
+    env = os.environ.copy()
+    env.pop("LEDGER_PATH", None)
+    env.pop("PUBLIC_HOST", None)
+    env["CUSTOMER_PORT"] = "8642"
+    env["CREW_PORT"] = "8643"
+    customer = subprocess.Popen(
+        [sys.executable, "-u", "customer.py"],
+        cwd=ROOT,
+        env=env,
+        stdout=customer_log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    crew = subprocess.Popen(
+        [sys.executable, "-u", "crew.py"],
+        cwd=ROOT,
+        env=env,
+        stdout=crew_log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    tunnel = None
+    url = ""
+    for attempt in range(3):
+        if tunnel and tunnel.poll() is None:
+            tunnel.terminate()
+            tunnel.wait(timeout=5)
+        tunnel_log = open(LOGS / "tunnel.log", "w")
+        tunnel = subprocess.Popen(
+            [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8643"],
+            cwd=ROOT,
+            stdout=tunnel_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        PIDS.write_text(json.dumps({"customer": customer.pid, "crew": crew.pid, "tunnel": tunnel.pid}))
+        deadline = time.time() + 15
+        while time.time() < deadline and tunnel.poll() is None and not url:
+            time.sleep(0.5)
+            text = (LOGS / "tunnel.log").read_text(errors="replace")
+            for token in text.split():
+                if token.startswith("https://") and "trycloudflare.com" in token:
+                    url = token.rstrip("|")
+        if url:
+            break
+        print(f"tunnel attempt {attempt + 1} did not return an address")
+    if not url:
+        print((LOGS / "tunnel.log").read_text(errors="replace")[-500:])
+        print("The tunnel did not start. Stopping the apps this launcher started.")
+        customer.terminate()
+        crew.terminate()
+        if tunnel and tunnel.poll() is None:
+            tunnel.terminate()
+        raise SystemExit(1)
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8643/api/health", timeout=2) as response:
+                if response.status == 200:
+                    break
+        except urllib.error.URLError:
+            time.sleep(0.2)
+    else:
+        print("The crew app did not answer on port 8643.")
+        raise SystemExit(1)
+    write_public(url)
+    time.sleep(1)
+    probe(url)
+    print("Customer http://127.0.0.1:8642")
+    print("Crew http://127.0.0.1:8643")
+    print("Stage http://127.0.0.1:8642/stage")
+    print(f"Public {url}")
+
+
+if __name__ == "__main__":
+    main()

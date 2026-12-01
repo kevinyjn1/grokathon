@@ -1,0 +1,53 @@
+{
+  "intakeWebhook": {
+    "rideId": "string",
+    "callbackUrl": "string",
+    "mood": "string",
+    "destination": "string",
+    "destinationId": "string",
+    "talk": "string",
+    "note": "string",
+    "spareMinutes": "number",
+    "pickup": "string",
+    "directMinutes": "number",
+    "directPrice": "number",
+    "scenicMinutes": "number",
+    "scenicExtraMinutes": "number",
+    "scenicPrice": "number",
+    "stops": "array"
+  },
+  "intakeCallback": {
+    "rideId": "string",
+    "routeChoice": "scenic|direct",
+    "driverBrief": "string",
+    "riderLine": "string",
+    "urgent": "boolean"
+  },
+  "dispatchWebhook": {
+    "rideId": "string",
+    "callbackUrl": "string",
+    "destination": "string",
+    "routeChoice": "scenic|direct",
+    "minutes": "number",
+    "price": "number",
+    "urgent": "boolean",
+    "talk": "string",
+    "note": "string",
+    "driverBrief": "string",
+    "roster": "array"
+  },
+  "rosterItem": {
+    "name": "string",
+    "talk": "string",
+    "shift": "free|busy|off",
+    "busyUntil": "string?",
+    "activeJob": "boolean",
+    "available": "boolean"
+  },
+  "dispatchCallback": {
+    "rideId": "string",
+    "driverName": "string",
+    "pickupInMinutes": "number",
+    "reason": "string"
+  }
+}

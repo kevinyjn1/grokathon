@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Long Way crew</title>
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="crew">
+    <header class="top">
+      <h1>Crew board</h1>
+      <p class="credit">Map tiles <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
+    </header>
+    <div class="crew-grid">
+      <section>
+        <h2>Jobs</h2>
+        <div id="jobs"></div>
+        <h2>Drivers</h2>
+        <div id="drivers"></div>
+      </section>
+      <section class="phone" aria-label="Driver phone">
+        <div class="bezel">
+          <div class="statusbar"><span id="who">Driver</span><span id="clock">--</span></div>
+          <div class="screen" id="phone"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="leaflet.js"></script>
+  <script src="crew.js"></script>
+</body>
+</html>

@@ -4,82 +4,74 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Long Way</title>
-  <link rel="stylesheet" href="leaflet.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <main>
-    <h1>The Long Way</h1>
-    <div class="photos">
-      <a href="https://commons.wikimedia.org/wiki/File:Grassy_Area_Nichols_Arboretum_Ann_Arbor_Michigan.JPG">
-        <img src="photos/arboretum.jpg" alt="Lawn and trees at Nichols Arboretum">
-      </a>
-      <a href="https://commons.wikimedia.org/wiki/File:Huron_River_in_Gallup_Park,_Ann_Arbor,_Michigan.JPG">
-        <img src="photos/gallup.jpg" alt="The Huron River in Gallup Park">
-      </a>
-      <a href="https://commons.wikimedia.org/wiki/File:Huron_Parkway_Bridge_Ann_Arbor.JPG">
-        <img src="photos/bridge.jpg" alt="Huron Parkway bridge over the river at Gallup Park">
-      </a>
-    </div>
-    <p class="credit">Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Resized.</p>
+  <main class="customer">
+    <header class="top">
+      <div>
+        <h1>The Long Way</h1>
+        <p class="credit">Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Resized.</p>
+      </div>
+      <div class="photos">
+        <a href="https://commons.wikimedia.org/wiki/File:Grassy_Area_Nichols_Arboretum_Ann_Arbor_Michigan.JPG"><img src="photos/arboretum.jpg" alt="Lawn and trees at Nichols Arboretum"></a>
+        <a href="https://commons.wikimedia.org/wiki/File:Huron_River_in_Gallup_Park,_Ann_Arbor,_Michigan.JPG"><img src="photos/gallup.jpg" alt="The Huron River in Gallup Park"></a>
+        <a href="https://commons.wikimedia.org/wiki/File:Huron_Parkway_Bridge_Ann_Arbor.JPG"><img src="photos/bridge.jpg" alt="Huron Parkway bridge over the river at Gallup Park"></a>
+      </div>
+    </header>
     <p id="sentence">Loading the routes.</p>
-    <div class="phones">
-      <section class="phone" aria-label="Your phone">
-        <div class="bezel">
-          <div class="statusbar"><span>6:22 PM</span><span>You</span></div>
-          <div class="screen">
-            <form id="book-form">
-              <p class="fare">From Ross, $14</p>
-              <fieldset>
-                <legend>How do you feel</legend>
-                <div class="choices" data-choice="mood">
-                  <button type="button" class="chip is-on" data-value="Calm" aria-pressed="true">Calm</button>
-                  <button type="button" class="chip" data-value="Glad" aria-pressed="false">Glad</button>
-                  <button type="button" class="chip" data-value="Tired" aria-pressed="false">Tired</button>
-                  <button type="button" class="chip" data-value="Restless" aria-pressed="false">Restless</button>
-                  <button type="button" class="chip" data-value="Quiet" aria-pressed="false">Quiet</button>
-                </div>
-              </fieldset>
-              <fieldset>
-                <legend>Drop-off</legend>
-                <div class="choices" id="destinations" data-choice="destination"></div>
-              </fieldset>
-              <fieldset>
-                <legend>Extra minutes</legend>
-                <div class="choices" data-choice="extra">
-                  <button type="button" class="chip" data-value="0" aria-pressed="false">0</button>
-                  <button type="button" class="chip" data-value="10" aria-pressed="false">10</button>
-                  <button type="button" class="chip is-on" data-value="15" aria-pressed="true">15</button>
-                  <button type="button" class="chip" data-value="20" aria-pressed="false">20</button>
-                  <button type="button" class="chip" data-value="30" aria-pressed="false">30</button>
-                </div>
-              </fieldset>
-              <fieldset>
-                <legend>Talk</legend>
-                <div class="choices" data-choice="talk">
-                  <button type="button" class="chip is-on" data-value="Silence" aria-pressed="true">Silence</button>
-                  <button type="button" class="chip" data-value="A little" aria-pressed="false">A little</button>
-                  <button type="button" class="chip" data-value="Talk to me" aria-pressed="false">Talk to me</button>
-                </div>
-                <label class="note" for="talk-box">Anything Maya should know</label>
-                <textarea id="talk-box" rows="3"></textarea>
-              </fieldset>
-              <p id="form-error" class="problem" role="alert"></p>
-              <button class="act" type="submit">Book the ride</button>
-            </form>
-            <div id="customer-job" hidden aria-live="polite"></div>
-          </div>
+    <section class="phone" aria-label="Your phone">
+      <div class="bezel">
+        <div class="statusbar"><span id="clock">--</span><span>You</span></div>
+        <div class="screen">
+          <form id="book-form">
+            <p class="prices" id="prices">From Ross</p>
+            <p class="live" id="mood-line">Feeling Calm</p>
+            <fieldset>
+              <legend>How do you feel</legend>
+              <div class="choices" data-choice="mood">
+                <button type="button" class="chip is-on" data-value="Calm" aria-pressed="true">Calm</button>
+                <button type="button" class="chip" data-value="Glad" aria-pressed="false">Glad</button>
+                <button type="button" class="chip" data-value="Tired" aria-pressed="false">Tired</button>
+                <button type="button" class="chip" data-value="Restless" aria-pressed="false">Restless</button>
+                <button type="button" class="chip" data-value="Quiet" aria-pressed="false">Quiet</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Drop-off</legend>
+              <div class="choices" id="destinations" data-choice="destination"></div>
+            </fieldset>
+            <fieldset>
+              <legend>Spare minutes</legend>
+              <div class="choices" data-choice="spare">
+                <button type="button" class="chip" data-value="0" aria-pressed="false">0</button>
+                <button type="button" class="chip" data-value="10" aria-pressed="false">10</button>
+                <button type="button" class="chip is-on" data-value="15" aria-pressed="true">15</button>
+                <button type="button" class="chip" data-value="20" aria-pressed="false">20</button>
+                <button type="button" class="chip" data-value="30" aria-pressed="false">30</button>
+              </div>
+              <p class="live" id="spare-line"></p>
+            </fieldset>
+            <fieldset>
+              <legend>Talk</legend>
+              <div class="choices" data-choice="talk">
+                <button type="button" class="chip is-on" data-value="Silence" aria-pressed="true">Silence</button>
+                <button type="button" class="chip" data-value="A little" aria-pressed="false">A little</button>
+                <button type="button" class="chip" data-value="Talk to me" aria-pressed="false">Talk to me</button>
+              </div>
+              <p class="live" id="talk-line">Talk: Silence</p>
+              <label class="note" for="note">Anything the driver should know</label>
+              <textarea id="note" rows="2"></textarea>
+              <p class="live" id="note-line">Note, 0 characters</p>
+            </fieldset>
+            <p id="form-error" class="problem" role="alert"></p>
+            <button class="act" type="submit">Book the ride</button>
+          </form>
+          <div id="follow" hidden></div>
         </div>
-      </section>
-      <section class="phone" aria-label="Maya's phone">
-        <div class="bezel">
-          <div class="statusbar"><span>6:22 PM</span><span>Maya</span></div>
-          <div class="screen" id="driver-screen" aria-live="polite"></div>
-        </div>
-      </section>
-    </div>
+      </div>
+    </section>
   </main>
-  <script src="leaflet.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
