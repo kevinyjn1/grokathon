@@ -623,7 +623,7 @@ async function planDecision(input: {
     plan: {
       routeId: built.curated?.routeId || (input.destination.catalog ? "" : "awaiting-roads"),
       ...sound,
-      driverName: rideType === "reset" ? "Maya" : "Alex",
+      driverName: "Alex",
       brief: briefFor(input.mood, talk, built.places),
       pickupTime: pickupLabel(new Date(Date.now() + 4 * 60 * 1000)),
     },

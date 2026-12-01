@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { RobotaxiCoPilot } from "@/components/robotaxi/co-pilot";
-import { TeslaRobotaxiWordmark } from "@/components/robotaxi/tesla-mark";
 import {
   advanceFleet,
   assignCarRoute,
@@ -88,8 +87,9 @@ export function FleetConsole({
         <>
           <div className="flex items-start justify-between gap-3 px-4 pt-4">
             <div>
-              <TeslaRobotaxiWordmark />
-              <p className="mt-3 max-w-sm text-[15px] text-[var(--driver-text-2)]">
+              {/* Wordmark shown once in the page header; keep a short line here only. */}
+              <p className="text-[17px] font-semibold">Fleet</p>
+              <p className="mt-2 max-w-sm text-[15px] text-[var(--driver-text-2)]">
                 No driver. Grok guides the car.
               </p>
             </div>

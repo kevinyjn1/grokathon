@@ -197,6 +197,12 @@ export function listBoard() {
   return rows.map((row) => hydrate(row)).sort(compareRides).map((ride) => toPublic(ride));
 }
 
+/** Latest ride for /demo and shared ride state (one source of truth). */
+export function getLatestPublicRide() {
+  const row = db().prepare("SELECT * FROM rides ORDER BY updated_at DESC, created_at DESC LIMIT 1").get();
+  return row ? toPublic(hydrate(row)) : null;
+}
+
 function newRideId() {
   const alphabet = "23456789abcdefghjkmnpqrstuvwxyz";
   for (let attempt = 0; attempt < 8; attempt += 1) {

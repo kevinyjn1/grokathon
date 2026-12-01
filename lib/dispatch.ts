@@ -68,7 +68,7 @@ function sentence(mood: string) {
 export function buildPlan(filing: Filing): RidePlan {
   const route = chooseRoute(filing);
   const soundtrack = filing.rideType === "reset" && !filing.urgent && !route.direct ? pickSoundtrack(filing.mood) : null;
-  const driverName = filing.urgent ? "Jordan" : filing.rideType === "reset" ? "Maya" : "Alex";
+  const driverName = filing.urgent ? "Jordan" : "Alex";
   return {
     routeId: route.routeId,
     soundtrackId: soundtrack?.soundtrackId ?? null,

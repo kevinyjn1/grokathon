@@ -126,7 +126,7 @@ function seed(db: DatabaseSync) {
     routeId: "arboretum",
     soundtrackId: "soft-landing",
     soundtrackName: "Soft Landing",
-    driverName: "Maya",
+    driverName: "Alex",
     brief: "Post-exam low. Stay quiet unless they start. River way adds about 11 minutes.",
     pickupTime: "6:22 PM",
   };

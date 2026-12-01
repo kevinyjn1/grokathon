@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useDriverBoard } from "@/components/driver/use-driver-board";
 import { FleetConsole } from "@/components/robotaxi/fleet-console";
 import { getRoute } from "@/lib/catalog";
+import { openDrivePreview } from "@/lib/drive-preview";
 import { getFleetRoute, resolveScenicRouteId } from "@/lib/fleet-sim";
 import { friendlyRideLabel, scenicDeltaLabel, shortDriverBrief } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
@@ -35,12 +36,22 @@ function chipsFor(ride: Ride) {
   return ["Quiet", "Scenic"].slice(0, 2);
 }
 
-export function DriverConsole() {
+function stopThumbs(ride: Ride) {
+  const stops = (ride.scenic?.stops ?? []).slice(0, 3);
+  return stops.map((stop) => ({
+    id: stop.id,
+    name: stop.name,
+    url: stop.photo?.url || `/api/streetview?lat=${stop.lat}&lng=${stop.lng}&heading=40`,
+  }));
+}
+
+export function DriverConsole({ embed = false }: { embed?: boolean }) {
   const { board, open, openId, setOpenId, error, setError, pending, run } = useDriverBoard();
   const [robotaxi, setRobotaxi] = useState(false);
   const [keptSuggestionId, setKeptSuggestionId] = useState<string | null>(null);
   const [routeOverride, setRouteOverride] = useState<string | null>(null);
   const [arrived, setArrived] = useState(false);
+  const [routeUpdated, setRouteUpdated] = useState(false);
 
   const queue = useMemo(
     () => (board?.rides ?? []).filter((ride) => ride.status !== "talking"),
@@ -48,6 +59,8 @@ export function DriverConsole() {
   );
 
   const openSuggestion = open?.suggestions.find((item) => item.status === "open" && item.id !== keptSuggestionId);
+  const thumbs = open ? stopThumbs(open) : [];
+  const playId = open ? curatedIdFor(open, routeOverride) : null;
 
   async function acceptRide() {
     if (!open) return;
@@ -56,6 +69,7 @@ export function DriverConsole() {
       if (!accepted) return;
       await run("start", undefined, accepted.rideId);
       setArrived(false);
+      setRouteUpdated(false);
     }
   }
 
@@ -66,6 +80,7 @@ export function DriverConsole() {
   async function finishRide() {
     await run("complete");
     setArrived(false);
+    setRouteUpdated(false);
   }
 
   const showQueue = Boolean(open && open.status === "assigned" && !open.accepted);
@@ -76,18 +91,20 @@ export function DriverConsole() {
     <div className="driver-shell relative min-h-dvh" data-testid="driver-console">
       {robotaxi ? (
         <div className="flex min-h-dvh flex-col">
-          <header className="flex items-center justify-between gap-3 px-5 py-4">
-            <p className="text-[15px] font-semibold">Tesla Robotaxi</p>
-            <button
-              type="button"
-              className="driver-ghost !w-auto px-4"
-              aria-pressed={robotaxi}
-              onClick={() => setRobotaxi(false)}
-              data-testid="robotaxi-toggle"
-            >
-              Driver mode
-            </button>
-          </header>
+          {!embed ? (
+            <header className="flex items-center justify-between gap-3 px-5 py-4">
+              <p className="text-[15px] font-semibold">Tesla Robotaxi</p>
+              <button
+                type="button"
+                className="driver-ghost !w-auto px-4"
+                aria-pressed={robotaxi}
+                onClick={() => setRobotaxi(false)}
+                data-testid="robotaxi-toggle"
+              >
+                Driver mode
+              </button>
+            </header>
+          ) : null}
           <FleetConsole
             liveSuggestion={openSuggestion ? { text: openSuggestion.text, rideId: open?.rideId ?? "" } : null}
             onAcceptedSuggestion={() => {
@@ -96,8 +113,8 @@ export function DriverConsole() {
           />
         </div>
       ) : (
-        <>
-          <div className="absolute inset-0">
+        <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col lg:max-w-none lg:flex-row">
+          <div className="relative min-h-[42dvh] flex-1 lg:min-h-dvh">
             {open ? (
               <DriverRouteMap line={polylineFor(open, routeOverride)} className="h-full w-full" />
             ) : (
@@ -105,32 +122,32 @@ export function DriverConsole() {
             )}
           </div>
 
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 px-5 pt-5">
-            <div className="pointer-events-auto flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[13px] font-medium text-[var(--driver-text-3)]">The Long Way</p>
-                <p className="text-[16px] font-semibold">Driver</p>
+          <div className="relative z-20 w-full shrink-0 lg:max-w-[480px] lg:border-l lg:border-[var(--driver-line)]">
+            {!embed ? (
+              <div className="flex items-center justify-between gap-3 px-5 pt-5">
+                <div>
+                  <p className="text-[13px] font-medium text-[var(--driver-text-3)]">The Long Way</p>
+                  <p className="text-[16px] font-semibold">Driver</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link href="/ride?new=1" className="driver-text-btn">
+                    Rider
+                  </Link>
+                  <button
+                    type="button"
+                    className="driver-ghost !h-10 !min-h-10 !w-auto px-4 text-[13px]"
+                    aria-pressed={robotaxi}
+                    onClick={() => setRobotaxi(true)}
+                    data-testid="robotaxi-toggle"
+                  >
+                    Robotaxi
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Link href="/ride?new=1" className="driver-text-btn">
-                  Rider
-                </Link>
-                <button
-                  type="button"
-                  className="driver-ghost !h-10 !min-h-10 !w-auto px-4 text-[13px]"
-                  aria-pressed={robotaxi}
-                  onClick={() => setRobotaxi(true)}
-                  data-testid="robotaxi-toggle"
-                >
-                  Robotaxi
-                </button>
-              </div>
-            </div>
-          </div>
+            ) : null}
 
-          <div className="absolute inset-x-0 bottom-0 z-20">
-            <section className="sheet sheet-enter max-h-[70dvh] overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1">
-              <div className="sheet-handle" aria-hidden />
+            <section className="sheet sheet-solid sheet-enter max-h-[58dvh] overflow-y-auto px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1 lg:max-h-none lg:min-h-[calc(100dvh-72px)] lg:rounded-none lg:border-0">
+              <div className="sheet-handle lg:hidden" aria-hidden />
 
               {error ? (
                 <p className="mb-3 rounded-[12px] border border-[var(--driver-danger)] px-4 py-3 text-[14px]" role="alert">
@@ -151,6 +168,7 @@ export function DriverConsole() {
                         setKeptSuggestionId(null);
                         setRouteOverride(null);
                         setArrived(false);
+                        setRouteUpdated(false);
                         setError(null);
                       }}
                     >
@@ -164,19 +182,50 @@ export function DriverConsole() {
 
               {showQueue && open ? (
                 <div data-testid="driver-request">
+                  {thumbs.length > 0 ? (
+                    <div className="mb-3 flex gap-2">
+                      {thumbs.map((thumb) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={thumb.id}
+                          src={thumb.url}
+                          alt=""
+                          className="h-14 w-14 rounded-[10px] object-cover outline outline-1 outline-offset-[-1px] outline-white/10"
+                          onError={(event) => {
+                            (event.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                   <p className="truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
                   <p className="mt-2 text-[14px] text-[var(--driver-text-2)]">
                     {scenicDeltaLabel(open)}
-                    {open.scenic?.title || getRoute(open.plan?.routeId)?.name ? ` · ${open.scenic?.title || getRoute(open.plan?.routeId)?.name}` : ""}
+                    {open.scenic?.title || getRoute(open.plan?.routeId)?.name
+                      ? ` · ${open.scenic?.title || getRoute(open.plan?.routeId)?.name}`
+                      : ""}
                   </p>
                   <p className="mt-3 text-[16px]">{shortDriverBrief(open.plan?.brief)}</p>
                   <div className="mt-3 flex gap-2 overflow-x-auto">
                     {chipsFor(open).map((chip) => (
-                      <span key={chip} className="rounded-full border border-[var(--driver-line)] px-3 py-1 text-[12px] text-[var(--driver-text-2)]">
+                      <span
+                        key={chip}
+                        className="rounded-full bg-[#1f1f22] px-3 py-1.5 text-[15px] font-medium text-white"
+                      >
                         {chip}
                       </span>
                     ))}
                   </div>
+                  {playId ? (
+                    <button
+                      type="button"
+                      className="driver-text-btn mt-4"
+                      data-testid="play-drive"
+                      onClick={() => openDrivePreview(playId)}
+                    >
+                      Play the drive
+                    </button>
+                  ) : null}
                   <button type="button" className="driver-cta mt-5" disabled={pending} onClick={() => void acceptRide()} data-testid="accept-ride">
                     Accept
                   </button>
@@ -201,7 +250,8 @@ export function DriverConsole() {
                             const next = await run("accept-change", openSuggestion.id);
                             if (next) {
                               setRouteOverride(curatedIdFor(next));
-                              setKeptSuggestionId(null);
+                              setKeptSuggestionId(openSuggestion.id);
+                              setRouteUpdated(true);
                             }
                           }}
                         >
@@ -220,9 +270,16 @@ export function DriverConsole() {
                     </div>
                   ) : null}
 
+                  {routeUpdated && !openSuggestion ? (
+                    <p className="mb-3 text-[14px] font-medium text-[var(--driver-gold)]" role="status">
+                      Route updated
+                    </p>
+                  ) : null}
+
                   <p className="truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
                   <p className="mt-2 text-[14px] text-[var(--driver-text-2)]">
-                    {arrived ? "At pickup" : "En route"} · {getRoute(open.plan?.routeId)?.name || open.scenic?.title || "Scenic road"}
+                    {arrived ? "At pickup" : "En route"} ·{" "}
+                    {getRoute(routeOverride || open.plan?.routeId)?.name || open.scenic?.title || "Scenic road"}
                   </p>
 
                   {!arrived ? (
@@ -249,6 +306,7 @@ export function DriverConsole() {
                       setKeptSuggestionId(null);
                       setRouteOverride(null);
                       setArrived(false);
+                      setRouteUpdated(false);
                       setOpenId(next?.rideId ?? queue.find((ride) => ride.status !== "done")?.rideId ?? null);
                     }}
                   >
@@ -260,7 +318,7 @@ export function DriverConsole() {
               {!open && board ? <p className="text-[16px]">No rides waiting.</p> : null}
             </section>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

@@ -8,29 +8,36 @@ import { friendlyRideLabel } from "@/lib/ride-label";
 import { cn } from "@/lib/utils";
 import type { OpsEvent, OpsWaiting, Ride } from "@/lib/types";
 
-type Snapshot = { events: OpsEvent[]; waiting: OpsWaiting[] };
+type Snapshot = { events: OpsEvent[]; waiting: OpsWaiting[]; rides: Ride[] };
 type Filter = "all" | "Intake" | "Dispatch" | "Driver";
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "Intake", label: "Intake" },
   { id: "Dispatch", label: "Dispatch" },
-  { id: "Driver", label: "Driver" },
+  { id: "Driver", label: "Driver board" },
 ];
 
-function humanRide(rideId: string | null, waiting: OpsWaiting[]) {
+function workflowLabel(workflow: OpsEvent["workflow"]) {
+  if (workflow === "Board" || workflow === "Driver") return "Driver board";
+  return workflow;
+}
+
+function humanRide(rideId: string | null, waiting: OpsWaiting[], rides: Ride[] = []) {
   if (!rideId) return "—";
+  const live = rides.find((ride) => ride.rideId === rideId);
+  if (live) return friendlyRideLabel(live);
   const wait = waiting.find((item) => item.rideId === rideId);
   if (wait?.destination) {
     return friendlyRideLabel({
-      pickup: "Union",
+      pickup: "Michigan Union",
       destination: wait.destination,
       scenic: null,
     } as Ride);
   }
-  if (rideId === "r_100") return "Union → North Campus";
-  if (rideId === "r_200") return "Union → Union";
-  return "Campus ride";
+  if (rideId === "r_100") return "Michigan Union → North Campus";
+  if (rideId === "r_200") return "Michigan Union → Michigan Union";
+  return "Michigan Union → North Campus";
 }
 
 function statusPill(event: OpsEvent) {
@@ -59,15 +66,23 @@ export function OpsTimeline() {
     let stop = false;
     const pull = async () => {
       try {
-        const response = await fetch("/api/ops", { cache: "no-store" });
-        const body = (await response.json()) as Snapshot & { error?: string };
+        const [opsRes, ridesRes] = await Promise.all([
+          fetch("/api/ops", { cache: "no-store" }),
+          fetch("/api/rides", { cache: "no-store" }),
+        ]);
+        const body = (await opsRes.json()) as { events?: OpsEvent[]; waiting?: OpsWaiting[]; error?: string };
+        const ridesBody = (await ridesRes.json()) as { rides?: Ride[] };
         if (stop) return;
-        if (!response.ok) {
+        if (!opsRes.ok) {
           setError(body.error ?? "The log didn't load.");
           return;
         }
         setError(null);
-        setSnapshot({ events: body.events ?? [], waiting: body.waiting ?? [] });
+        setSnapshot({
+          events: body.events ?? [],
+          waiting: body.waiting ?? [],
+          rides: ridesBody.rides ?? [],
+        });
       } catch {
         if (!stop) setError("The log didn't load.");
       }
@@ -80,7 +95,11 @@ export function OpsTimeline() {
     };
   }, []);
 
-  const events = (snapshot?.events ?? []).filter((event) => filter === "all" || event.workflow === filter);
+  const events = (snapshot?.events ?? []).filter((event) => {
+    if (filter === "all") return true;
+    if (filter === "Driver") return event.workflow === "Driver" || event.workflow === "Board";
+    return event.workflow === filter;
+  });
 
   return (
     <div className="min-h-dvh bg-black text-ink">
@@ -132,8 +151,10 @@ export function OpsTimeline() {
                   className="grid grid-cols-[72px_100px_1fr_120px] gap-3 border-b border-line px-4 py-3 text-[13px] last:border-b-0"
                 >
                   <span className="tabular-nums text-muted">{formatClock(event.createdAt)}</span>
-                  <span>{event.workflow}</span>
-                  <span className="truncate text-muted">{humanRide(event.rideId, snapshot?.waiting ?? [])}</span>
+                  <span>{workflowLabel(event.workflow)}</span>
+                  <span className="truncate text-muted">
+                    {humanRide(event.rideId, snapshot?.waiting ?? [], snapshot?.rides ?? [])}
+                  </span>
                   <span
                     className={cn(
                       "inline-flex h-7 max-w-full items-center truncate rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap",

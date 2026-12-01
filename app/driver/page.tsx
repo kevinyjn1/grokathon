@@ -5,6 +5,11 @@ export const metadata: Metadata = {
   title: "Driver · The Long Way",
 };
 
-export default function DriverPage() {
-  return <DriverConsole />;
+export default async function DriverPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ embed?: string }>;
+}) {
+  const query = await searchParams;
+  return <DriverConsole embed={query.embed === "1"} />;
 }

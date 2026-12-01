@@ -3,16 +3,21 @@ import type { Ride } from "@/lib/types";
 
 function shortPlace(name: string | null | undefined) {
   if (!name) return "Campus";
-  if (/union/i.test(name)) return "Union";
+  if (/central campus/i.test(name)) return "Michigan Union";
+  if (/union/i.test(name)) return "Michigan Union";
   if (/duderstadt|pierpont|north campus/i.test(name)) return "North Campus";
   if (/ross/i.test(name)) return "Ross";
   if (/bursley/i.test(name)) return "Bursley";
   if (/kerrytown/i.test(name)) return "Kerrytown";
-  if (/main/i.test(name)) return "Main St";
-  if (/diag/i.test(name)) return "Diag";
+  if (/main/i.test(name)) return "Main Street";
   if (/stadium|big house/i.test(name)) return "Stadium";
+  if (/gallup/i.test(name)) return "Gallup Park";
+  if (/barton/i.test(name)) return "Barton Pond";
+  if (/arboretum|\barb\b/i.test(name)) return "Nichols Arboretum";
+  if (/amtrak/i.test(name)) return "Amtrak station";
+  if (/blake/i.test(name)) return "Blake Transit Center";
   const clean = name.replace(/\s*\(.*?\)\s*/g, "").trim();
-  return clean.length > 18 ? `${clean.slice(0, 16)}…` : clean;
+  return clean.length > 22 ? `${clean.slice(0, 20)}…` : clean;
 }
 
 /** Human ride title for driver/ops. Never a raw id. */
