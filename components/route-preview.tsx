@@ -403,7 +403,7 @@ function RoutePlayer({
               </>
             ) : null}
             {onClose ? (
-              <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} data-testid="drive-player-close">
+              <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} className="sr-only" tabIndex={-1}>
                 Close
               </Button>
             ) : null}
