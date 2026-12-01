@@ -137,16 +137,21 @@ export default function RideMapInner({
   }, [fitPadBottom]);
 
   function fitRoute(map: L.Map) {
-    const bounds = boundsRef.current;
-    const bottom = Math.max(EDGE_PAD, padBottomRef.current);
-    if (bounds.length > 1) {
-      map.fitBounds(L.latLngBounds(bounds), {
-        paddingTopLeft: [EDGE_PAD, EDGE_PAD],
-        paddingBottomRight: [EDGE_PAD, bottom],
-        maxZoom: 14,
-      });
-    } else if (bounds.length === 1) {
-      map.setView(bounds[0], 14);
+    try {
+      if (!(map.getContainer() as HTMLElement | null)?.isConnected) return;
+      const bounds = boundsRef.current;
+      const bottom = Math.max(EDGE_PAD, padBottomRef.current);
+      if (bounds.length > 1) {
+        map.fitBounds(L.latLngBounds(bounds), {
+          paddingTopLeft: [EDGE_PAD, EDGE_PAD],
+          paddingBottomRight: [EDGE_PAD, bottom],
+          maxZoom: 14,
+        });
+      } else if (bounds.length === 1) {
+        map.setView(bounds[0], 14);
+      }
+    } catch {
+      // Leaflet may be mid-teardown in demo iframes.
     }
   }
 

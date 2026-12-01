@@ -29,7 +29,11 @@ export function PhoneFrame({
     return () => observer.disconnect();
   }, []);
 
-  const framed = src.includes("?") ? `${src}&embed=1` : `${src}?embed=1`;
+  const framed = /(?:\?|&)embed=1(?:&|$)/.test(src)
+    ? src
+    : src.includes("?")
+      ? `${src}&embed=1`
+      : `${src}?embed=1`;
   const keyed = `${framed}${framed.includes("?") ? "&" : "?"}bump=${bump}`;
 
   return (

@@ -11,5 +11,7 @@ export default async function DriverPage({
   searchParams: Promise<{ embed?: string; id?: string }>;
 }) {
   const query = await searchParams;
-  return <DriverConsole embed={query.embed === "1"} rideId={query.id ?? null} />;
+  const embedFlag = Array.isArray(query.embed) ? query.embed[0] : query.embed;
+  const rideFlag = Array.isArray(query.id) ? query.id[0] : query.id;
+  return <DriverConsole embed={embedFlag === "1"} rideId={rideFlag ?? null} />;
 }

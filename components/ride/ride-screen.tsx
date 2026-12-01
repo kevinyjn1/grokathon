@@ -36,7 +36,6 @@ export function rideStatusHeadline(ride: Ride, now = Date.now()) {
   const eta = tripEtaMinutes(ride, now);
 
   if (ride.status === "done") return "You've arrived";
-  if (!ride.accepted) return "Finding your driver";
   if (ride.status === "en_route") {
     if (ride.plan?.pickupArrived && !ride.plan?.tripStarted) return `${driver} is here`;
     if (rideIsMoving(ride)) {
@@ -46,6 +45,10 @@ export function rideStatusHeadline(ride: Ride, now = Date.now()) {
       }
       return `Riding · ${routeName}`;
     }
+  }
+  // Assigned bookings already have a driver — do not say "Finding".
+  if (!ride.accepted && !ride.plan?.driverName && ride.status !== "assigned") {
+    return "Finding your driver";
   }
   return `${driver} is on the way · ${eta ?? 3} min`;
 }

@@ -272,11 +272,11 @@ export function DemoConsole() {
   }
 
   const riderSrc = useMemo(
-    () => (state.rideId ? `/ride?id=${state.rideId}&embed=1` : "/ride?new=1&embed=1"),
+    () => (state.rideId ? `/ride?id=${state.rideId}` : "/ride?new=1"),
     [state.rideId],
   );
   const driverSrc = useMemo(
-    () => (state.rideId ? `/driver?id=${state.rideId}&embed=1` : "/driver?embed=1"),
+    () => (state.rideId ? `/driver?id=${state.rideId}` : "/driver"),
     [state.rideId],
   );
   const riding = state.ridePhase === "riding" || state.ridePhase === "arriving";

@@ -27,13 +27,18 @@ export function DriverRouteMap({
   }, [fitPadBottom]);
 
   function fitRoute(map: L.Map) {
-    const bounds = boundsRef.current;
-    if (!bounds || bounds.length < 2) return;
-    map.fitBounds(L.latLngBounds(bounds), {
-      paddingTopLeft: [EDGE_PAD, EDGE_PAD],
-      paddingBottomRight: [EDGE_PAD, Math.max(EDGE_PAD, padBottomRef.current)],
-      maxZoom: 15,
-    });
+    try {
+      if (!(map.getContainer() as HTMLElement | null)?.isConnected) return;
+      const bounds = boundsRef.current;
+      if (!bounds || bounds.length < 2) return;
+      map.fitBounds(L.latLngBounds(bounds), {
+        paddingTopLeft: [EDGE_PAD, EDGE_PAD],
+        paddingBottomRight: [EDGE_PAD, Math.max(EDGE_PAD, padBottomRef.current)],
+        maxZoom: 15,
+      });
+    } catch {
+      // Leaflet may be mid-teardown in demo iframes.
+    }
   }
 
   useEffect(() => {
