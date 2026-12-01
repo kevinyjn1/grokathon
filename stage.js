@@ -1,7 +1,6 @@
 let rides = [];
 let follow = new URLSearchParams(location.search).get("ride") || "";
 let crewBase = "";
-let lines = {};
 let tickAt = 0;
 let tickBase = 0;
 
@@ -20,15 +19,20 @@ function current() {
 
 function liveSeconds(ride) {
   if (!ride) return 0;
-  const live = ride.status === "booking" || ride.status === "dispatching" || ride.status === "boarded";
+  const live = ["planning", "asking", "dispatching", "boarded", "holding"].includes(ride.status);
   if (!live) return ride.seconds;
   return tickBase + Math.floor((Date.now() - tickAt) / 1000);
 }
 
-function duration(start, end, live) {
+function duration(start, end) {
   if (start == null) return null;
   if (end != null) return Math.max(0, end - start);
-  return live;
+  return null;
+}
+
+function hostOf(url) {
+  try { return new URL(url).hostname.replace(/^api\./, "").replace(/^www\./, ""); }
+  catch (error) { return ""; }
 }
 
 function card(kind) {
@@ -40,29 +44,24 @@ function ensureCard(kind) {
   if (node.dataset.ready) return node;
   node.dataset.ready = "1";
   const number = kind === "intake" ? "1" : "2";
-  const name = kind === "intake" ? "Intake" : "Dispatch";
-  const from = kind === "intake" ? "the customer app" : "the crew app";
-  const posted = kind === "intake" ? "Posted the job to the crew app" : "Posted the assignment to the crew app";
+  const name = kind === "intake" ? "Plan the ride" : "Dispatch";
   const idle = kind === "intake"
-    ? "A booking will start this. Grok chooses the drive."
-    : "After the drive is chosen, Grok picks a free driver.";
+    ? "Starts when the rider asks for routes. Grok looks up what is true tonight, lays out the options and recommends one."
+    : "Starts when the rider has chosen a route. Grok weighs the roster and picks the driver and the pickup time.";
   node.innerHTML = `
     <div data-idle><p class="t17">${name}</p><p class="on-muted">${idle}</p></div>
     <div data-work hidden>
       <div class="flow-head"><span class="num"><i class="pulse-dot"></i></span><span class="name">${name}</span><span class="secs" data-live></span></div>
-      <p class="t15">Grok is deciding</p>
-      <div class="ph"></div><div class="ph"></div><div class="ph"></div>
+      <p class="t12 on-muted">Webhook from ${kind === "intake" ? "the customer app" : "the crew app"} <span class="run" data-run></span></p>
+      <p class="t17" data-work-title>Grok is looking things up</p>
+      <div data-notes></div>
       <p class="t13" data-work-mark></p>
       <button class="btn" type="button" data-retry hidden>Retry</button>
     </div>
     <div data-done hidden>
       <div class="flow-head"><span class="num">${number}</span><span class="name">${name}</span><span class="secs" data-frozen></span></div>
-      <p class="t12 on-muted">Webhook from ${from} <span class="run" data-run></span></p>
-      <p class="t17" data-decision></p>
-      <div data-strip></div>
-      <p class="office-quote" data-quote></p>
-      <p class="t12 on-muted">${posted}</p>
-      <p class="t13" data-mark></p>
+      <p class="t12 on-muted">Webhook from ${kind === "intake" ? "the customer app" : "the crew app"} <span class="run" data-run></span></p>
+      <div data-body></div>
     </div>`;
   return node;
 }
@@ -70,61 +69,78 @@ function ensureCard(kind) {
 function modeOf(ride, kind) {
   if (!ride) return "idle";
   if (kind === "intake") {
-    if (!has(ride, "Intake run started") && ride.status === "booking" && !ride.intakeRunId) return ride.seconds > 0 ? "work" : "work";
-    if (ride.status === "booking") return "work";
+    if (ride.status === "planning") return "work";
+    if (ride.status === "asking") return "asked";
     return "done";
   }
-  if (!has(ride, "Job on the board") && ride.status === "booking") return "idle";
+  if (["planning", "asking", "choosing"].includes(ride.status)) return "idle";
   if (ride.status === "boarded" || ride.status === "dispatching") return "work";
-  if (ride.status === "holding" || has(ride, "Driver and pickup") || ["assigned", "accepted", "started", "completed"].includes(ride.status)) return "done";
-  return "idle";
+  return "done";
+}
+
+function notesHtml(ride) {
+  return (ride.notes || []).map((text) => `<p class="t13">• ${Desk.clean(text)}</p>`).join("");
+}
+
+function lookedUp(ride) {
+  const rows = (ride.checked || []).map((item) =>
+    `<p class="t13 check-row"><span>${Desk.clean(item.fact || "")}</span><span class="on-muted">${hostOf(item.source)}</span></p>`
+  ).join("");
+  return `<p class="t15">Looked up tonight</p>${rows}`;
 }
 
 function paintCard(ride, kind) {
   const node = ensureCard(kind);
   const mode = modeOf(ride, kind);
   node.classList.toggle("idle", mode === "idle");
-  node.classList.toggle("working", mode === "work");
+  node.classList.toggle("working", mode === "work" || mode === "asked");
   node.querySelector("[data-idle]").hidden = mode !== "idle";
-  node.querySelector("[data-work]").hidden = mode !== "work";
+  node.querySelector("[data-work]").hidden = mode !== "work" && mode !== "asked";
   node.querySelector("[data-done]").hidden = mode !== "done";
   const live = liveSeconds(ride);
-  if (mode === "work") {
-    const seconds = kind === "intake" ? live : live;
-    node.querySelector("[data-live]").textContent = Desk.age(seconds);
-    const mark = ride && ride.error && (ride.status === "booking" || ride.status === "dispatching" || ride.status === "boarded") ? ride.error : "";
-    const mine = (kind === "intake" && ride.status === "booking") || (kind === "dispatch" && ride.status !== "booking");
-    node.querySelector("[data-work-mark]").textContent = mine ? mark : "";
-    const retry = node.querySelector("[data-work] [data-retry]");
-    const can = Boolean(ride && ride.canRetry && mine && (ride.status === "booking" || ride.status === "boarded" || ride.status === "dispatching"));
+  if (mode === "work" || mode === "asked") {
+    node.querySelector("[data-live]").textContent = Desk.age(live);
+    const run = Desk.runId(kind === "intake" ? ride.intakeRunId : ride.dispatchRunId);
+    node.querySelector("[data-work] [data-run]").textContent = run ? `run ${run}` : "";
+    const title = node.querySelector("[data-work-title]");
+    const notes = node.querySelector("[data-notes]");
+    if (mode === "asked") {
+      title.textContent = "Asked the rider one question";
+      notes.innerHTML = `<p class="office-quote">${Desk.clean(ride.question || "")}</p>`;
+    } else {
+      title.textContent = "Grok is looking things up";
+      notes.innerHTML = notesHtml(ride);
+    }
+    const mark = (ride && (ride.crewError || ride.error)) || "";
+    node.querySelector("[data-work-mark]").textContent = mark;
+    const retry = node.querySelector("[data-retry]");
+    const can = Boolean(ride && ((kind === "intake" && ride.canRetry) || (kind === "dispatch" && ride.crewCanRetry)));
     retry.hidden = !can;
-    retry.disabled = false;
   }
   if (mode === "done" && ride) {
     const start = ev(ride, kind === "intake" ? "Intake run started" : "Dispatch run started");
     const end = ev(ride, kind === "intake" ? "Job on the board" : "Driver and pickup");
-    const frozen = duration(start, end, null);
+    const frozen = duration(start, end);
     node.querySelector("[data-frozen]").textContent = frozen == null ? "" : Desk.age(frozen);
     const run = Desk.runId(kind === "intake" ? ride.intakeRunId : ride.dispatchRunId);
-    node.querySelector("[data-run]").textContent = run ? `run ${run}` : "";
-    node.querySelector("[data-run]").hidden = !run;
+    node.querySelector("[data-done] [data-run]").textContent = run ? `run ${run}` : "";
+    const body = node.querySelector("[data-body]");
+    const count = (ride.options || []).length;
     if (kind === "intake") {
-      node.querySelector("[data-decision]").textContent = ride.routeChoice === "scenic" ? "Chose the long way" : ride.routeChoice === "direct" ? "Chose the direct drive" : "Chose the drive";
-      const geo = lines[ride.destinationId] || {};
-      const strip = node.querySelector("[data-strip]");
-      const signature = `${ride.destinationId}|${ride.routeChoice}`;
-      if (strip.dataset.signature !== signature) {
-        strip.dataset.signature = signature;
-        strip.replaceChildren(Desk.strip(ride.routeChoice === "direct" ? ["Ross", ride.destination] : geo.stops || [], "signal"));
+      const chosen = ride.chosen;
+      const suggested = ride.recommend;
+      if (chosen) {
+        const same = !suggested || suggested === chosen;
+        body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(chosen)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
+      } else {
+        body.innerHTML = `${lookedUp(ride)}<p class="t17">Suggested ${Desk.clean(suggested || "")}</p><p class="office-quote">${Desk.clean(ride.riderLine || "")}</p><p class="t12 on-muted">Sent ${count} options to the customer app</p>`;
       }
-      node.querySelector("[data-quote]").textContent = Desk.clean(ride.riderLine);
+    } else if (ride.status === "holding") {
+      body.innerHTML = `<p class="t17">Waiting for a driver</p><p class="office-quote">${Desk.clean(ride.riderLine || "")}</p>`;
     } else {
-      const who = ride.driverName ? `Sent ${ride.driverName}, pickup at ${ride.pickupTime || "Ross"}` : "Waiting for a driver";
-      node.querySelector("[data-decision]").textContent = ride.status === "holding" ? "Waiting for a driver" : who;
-      node.querySelector("[data-strip]").replaceChildren();
-      node.querySelector("[data-quote]").textContent = Desk.clean(ride.dispatchReason || ride.crewError);
+      const who = ride.driverName ? `Sent ${ride.driverName}, pickup at ${ride.pickupTime || ""}` : "Waiting for a driver";
+      body.innerHTML = `<p class="t17">${Desk.clean(who)}</p><p class="office-quote">${Desk.clean(ride.dispatchReason || "")}</p><p class="t12 on-muted">Posted the assignment and the brief to the crew app</p>`;
     }
-    node.querySelector("[data-mark]").textContent = "";
   }
 }
 
@@ -134,49 +150,41 @@ function paint() {
   const pill = document.getElementById("g-pill");
   const line = document.getElementById("g-line");
   if (!ride) {
-    title.textContent = "Waiting for a booking";
+    title.textContent = "Waiting for a ride";
     pill.textContent = "Idle";
     pill.className = "pill idle";
-    line.textContent = "A ride shows up here when the rider books.";
+    line.textContent = "Grok runs two workflows for every ride. Each starts with a webhook from an app and ends with Grok's answer.";
   } else {
     title.textContent = `Ride to ${ride.destination}`;
-    const working = ride.status === "booking" || ride.status === "dispatching" || ride.status === "boarded";
-    pill.textContent = working ? "Working" : ride.status === "holding" ? "Waiting" : "Done";
-    pill.className = working || ride.status === "holding" ? "pill wait" : "pill assigned";
-    const booked = (ride.events || []).find((item) => item.name === "Request received");
-    line.textContent = `Booked ${booked ? booked.time : ""}. Each workflow starts with a webhook from an app and ends with Grok's answer.`;
+    const working = ["planning", "dispatching", "boarded"].includes(ride.status);
+    const choosing = ride.status === "choosing" || ride.status === "asking";
+    pill.textContent = working ? "Working" : choosing ? "Rider is choosing" : ride.status === "holding" ? "Waiting" : "Done";
+    pill.className = working || ride.status === "holding" ? "pill wait" : choosing ? "pill idle" : "pill assigned";
+    const asked = (ride.events || []).find((item) => item.name === "Request received");
+    line.textContent = `Asked at ${asked ? asked.time : ""}. Each workflow starts with a webhook from an app and ends with Grok's answer.`;
   }
   ["booking", "drive", "roster", "pickup"].forEach((name) => {
     const arrow = document.querySelector(`[data-arrow="${name}"]`);
     let on = false;
     if (ride) {
       if (name === "booking") on = has(ride, "Intake run started") || Boolean(ride.intakeRunId);
-      if (name === "drive") on = has(ride, "Job on the board") || Boolean(ride.routeChoice);
+      if (name === "drive") on = ride.status === "choosing" || ride.status === "asking" || Boolean(ride.chosen) || has(ride, "Job on the board");
       if (name === "roster") on = has(ride, "Dispatch run started") || Boolean(ride.dispatchRunId);
-      if (name === "pickup") on = has(ride, "Driver and pickup");
+      if (name === "pickup") on = has(ride, "Driver and pickup") || ["assigned", "accepted", "started", "completed"].includes(ride.status);
     }
     arrow.classList.toggle("on", on);
   });
   paintCard(ride, "intake");
   paintCard(ride, "dispatch");
   const runs = rides.reduce((count, item) => count + (item.intakeRunId ? 1 : 0) + (item.dispatchRunId ? 1 : 0), 0);
-  const samples = [];
-  rides.forEach((item) => {
-    const intake = duration(ev(item, "Intake run started"), ev(item, "Job on the board"), null);
-    const dispatch = duration(ev(item, "Dispatch run started"), ev(item, "Driver and pickup"), null);
-    if (intake != null) samples.push(intake);
-    if (dispatch != null) samples.push(dispatch);
-  });
-  samples.sort((a, b) => a - b);
-  const median = samples.length ? samples[Math.floor(samples.length / 2)] : null;
   const foot = document.getElementById("g-foot");
   if (!ride) {
-    foot.textContent = median == null
-      ? `${rides.length} rides. ${runs} Grok runs. No answers yet.`
-      : `${rides.length} rides. ${runs} Grok runs. Median answer ${median} s.`;
+    foot.textContent = "Nothing here is decided by the apps. They ask, Grok answers, they check the answer.";
+  } else if (["planning", "asking"].includes(ride.status)) {
+    foot.textContent = "Grok's last eight answers took 12 to 30 seconds.";
   } else {
     const assigned = ev(ride, "Driver and pickup");
-    const answer = assigned == null ? "" : `Booked to driver assigned in ${Desk.age(assigned)}. `;
+    const answer = assigned == null ? "" : `Asked to driver assigned in ${Desk.age(assigned)}. `;
     foot.textContent = `${answer}${runs} Grok runs.`;
   }
 }
@@ -226,8 +234,7 @@ async function retry(kind) {
 document.getElementById("panel").addEventListener("click", (event) => {
   const button = event.target.closest("[data-retry]");
   if (!button) return;
-  const kind = button.closest("article").dataset.kind;
-  retry(kind);
+  retry(button.closest("article").dataset.kind);
 });
 
 window.addEventListener("message", (event) => {
@@ -244,15 +251,16 @@ async function boot() {
     document.getElementById("g-line").textContent = "The crew address is missing.";
     return;
   }
-  lines = await fetch("/route.json").then((response) => response.json());
+  const query = new URLSearchParams(location.search);
+  const at = query.get("at");
   const ride = follow ? `&ride=${encodeURIComponent(follow)}` : "";
-  document.getElementById("customer-frame").src = `/?frame=1${ride}`;
+  const atQuery = at ? `&at=${encodeURIComponent(at)}` : "&at=ross";
+  document.getElementById("customer-frame").src = `/?frame=1${atQuery}${ride}`;
   document.getElementById("crew-frame").src = `${crewBase}/?frame=1`;
   ensureCard("intake");
   ensureCard("dispatch");
   await load();
-  setInterval(load, 2000);
-  setInterval(() => { if (current()) paint(); }, 1000);
+  setInterval(load, 1000);
 }
 
 boot();

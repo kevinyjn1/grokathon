@@ -22,16 +22,16 @@
         <div class="slot">
           <div class="panel" id="panel">
             <div class="panel-head">
-              <h2 class="t22" id="g-title">Waiting for a booking</h2>
+              <h2 class="t22" id="g-title">Waiting for a ride</h2>
               <span class="pill idle" id="g-pill">Idle</span>
             </div>
             <p class="on-muted" id="g-line">A ride shows up here when the rider books.</p>
             <div class="diagram" id="g-flow">
               <div class="cols"><span>Customer app</span><span>Grok</span><span>Crew app</span></div>
-              <div class="arrow to-grok" data-arrow="booking"><i></i><b>booking</b></div>
-              <div class="arrow to-crew" data-arrow="drive"><i></i><b>job with the drive</b></div>
+              <div class="arrow to-grok" data-arrow="booking"><i></i><b>ride request</b></div>
+              <div class="arrow from-grok" data-arrow="drive"><i></i><b>route options</b></div>
               <div class="arrow from-crew" data-arrow="roster"><i></i><b>job and roster</b></div>
-              <div class="arrow to-crew" data-arrow="pickup"><i></i><b>driver and pickup time</b></div>
+              <div class="arrow to-crew" data-arrow="pickup"><i></i><b>driver, time and brief</b></div>
             </div>
             <article class="flow-card idle" id="card-intake" data-kind="intake"></article>
             <article class="flow-card idle" id="card-dispatch" data-kind="dispatch"></article>
@@ -45,7 +45,7 @@
       </section>
     </div>
     <footer class="foot">
-      <p>Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette" target="_blank" rel="noopener">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, resized. Map data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</p>
+      <p>Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette" target="_blank" rel="noopener">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, resized.</p>
     </footer>
   </div>
   <script src="ui.js"></script>
