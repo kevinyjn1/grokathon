@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useResolvedTheme } from "@/components/theme";
 import { palette, tiles } from "@/lib/palette";
 import type { LatLng } from "@/lib/route-path";
 import { cn } from "@/lib/utils";
@@ -22,37 +21,27 @@ export function LeafletStage({
   className?: string;
 }) {
   const node = useRef<HTMLDivElement>(null);
-  const theme = useResolvedTheme();
-  const ink = palette[theme];
+  const ink = palette.dark;
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.CircleMarker | null>(null);
+  const overlayRef = useRef<L.LayerGroup | null>(null);
   const frame = useRef(0);
   const fromRef = useRef<LatLng | null>(null);
+  const coordKey = coordinates.map((point) => point.join(",")).join(";");
 
   useEffect(() => {
     const element = node.current;
-    if (!element || coordinates.length < 2) return;
+    if (!element || mapRef.current) return;
     const map = L.map(element, {
       zoomControl: false,
       attributionControl: true,
       scrollWheelZoom: false,
-      dragging: !follow,
+      dragging: true,
     });
-    L.tileLayer(tiles[theme], { attribution: "&copy; Esri, HERE, Garmin, OSM", maxZoom: 16 }).addTo(map);
-    const line = coordinates.map(([lat, lng]) => L.latLng(lat, lng));
-    L.polyline(line, { color: ink.route, weight: follow ? 14 : 8, opacity: 0.28, lineCap: "round", lineJoin: "round" }).addTo(map);
-    const path = L.polyline(line, { color: ink.route, weight: follow ? 5 : 3, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(map);
-    map.fitBounds(path.getBounds(), { padding: follow ? [48, 48] : [12, 12], maxZoom: follow ? 14 : 15 });
-    const marker = L.circleMarker(line[0], {
-      radius: follow ? 8 : 6,
-      color: ink.ink,
-      weight: 2,
-      fillColor: ink.route,
-      fillOpacity: 1,
-    }).addTo(map);
+    L.tileLayer(tiles.dark, { attribution: "&copy; Esri, HERE, Garmin, OSM", maxZoom: 16, className: "map-tiles-dark" }).addTo(map);
+    const overlay = L.layerGroup().addTo(map);
     mapRef.current = map;
-    markerRef.current = marker;
-    fromRef.current = null;
+    overlayRef.current = overlay;
     const fit = () => map.invalidateSize();
     const raf = requestAnimationFrame(fit);
     const later = window.setTimeout(fit, 150);
@@ -65,8 +54,31 @@ export function LeafletStage({
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
+      overlayRef.current = null;
     };
-  }, [coordinates, follow, ink, theme]);
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const overlay = overlayRef.current;
+    if (!map || !overlay || coordinates.length < 2) return;
+    cancelAnimationFrame(frame.current);
+    overlay.clearLayers();
+    const line = coordinates.map(([lat, lng]) => L.latLng(lat, lng));
+    L.polyline(line, { color: ink.route, weight: follow ? 14 : 8, opacity: 0.28, lineCap: "round", lineJoin: "round" }).addTo(overlay);
+    const path = L.polyline(line, { color: ink.route, weight: follow ? 5 : 3, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(overlay);
+    map.fitBounds(path.getBounds(), { padding: follow ? [48, 48] : [12, 12], maxZoom: follow ? 14 : 15 });
+    const marker = L.circleMarker(line[0], {
+      radius: follow ? 8 : 6,
+      color: ink.ink,
+      weight: 2,
+      fillColor: ink.route,
+      fillOpacity: 1,
+    }).addTo(overlay);
+    markerRef.current = marker;
+    fromRef.current = null;
+    map.dragging[follow ? "disable" : "enable"]();
+  }, [coordKey, coordinates, follow, ink]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -93,5 +105,5 @@ export function LeafletStage({
     frame.current = requestAnimationFrame(tick);
   }, [focus, follow, glideMs]);
 
-  return <div ref={node} className={cn("h-full w-full", className)} />;
+  return <div ref={node} className={cn("h-full w-full bg-[#0E0F12]", className)} />;
 }

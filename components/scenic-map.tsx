@@ -1,32 +1,42 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { RideMap } from "@/components/ride-map";
 import type { ScenicStop } from "@/lib/types";
 
 const CHIME_EVENT = "long-way-chime";
+const STAGGER_MS = 120;
 
 function chimeOn() {
   try {
-    return window.localStorage.getItem("long-way-chime") === "on";
+    const stored = window.localStorage.getItem("long-way-chime");
+    if (stored == null) return true;
+    return stored === "on";
   } catch {
-    return false;
+    return true;
   }
 }
 
 function ding() {
   if (!chimeOn()) return;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const audio = new AudioContext();
-  const oscillator = audio.createOscillator();
-  const gain = audio.createGain();
-  oscillator.frequency.value = 784;
-  gain.gain.value = 0.03;
-  oscillator.connect(gain);
-  gain.connect(audio.destination);
-  oscillator.start();
-  oscillator.stop(audio.currentTime + 0.08);
-  oscillator.onended = () => void audio.close();
+  try {
+    const audio = new Audio("/sounds/ding.wav");
+    audio.volume = 0.45;
+    void audio.play().catch(() => {
+      const ctx = new AudioContext();
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.frequency.value = 784;
+      gain.gain.value = 0.04;
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + 0.12);
+      oscillator.onended = () => void ctx.close();
+    });
+  } catch {
+    /* ignore audio failures */
+  }
 }
 
 function PinSequence({
@@ -41,16 +51,27 @@ function PinSequence({
   className?: string;
 }) {
   const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const [count, setCount] = useState(reduce ? stops.length : Math.min(1, stops.length));
+  const visible = Math.min(3, stops.length);
+  const [count, setCount] = useState(reduce ? visible : Math.min(1, visible));
+  const dinged = useRef(0);
 
   useEffect(() => {
-    if (reduce || stops.length <= 1) return;
-    const timers = stops.slice(1).map((_, index) => window.setTimeout(() => setCount(index + 2), 360 * (index + 1)));
+    setCount(reduce ? visible : Math.min(1, visible));
+    dinged.current = 0;
+  }, [reduce, visible, stops.map((stop) => stop.id).join("|")]);
+
+  useEffect(() => {
+    if (reduce || visible <= 1) return;
+    const timers = Array.from({ length: Math.max(0, visible - 1) }, (_, index) =>
+      window.setTimeout(() => setCount(index + 2), STAGGER_MS * (index + 1)),
+    );
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [reduce, stops]);
+  }, [reduce, visible, stops.map((stop) => stop.id).join("|")]);
 
   useEffect(() => {
-    if (count > 0) ding();
+    if (count <= 0 || count <= dinged.current) return;
+    dinged.current = count;
+    ding();
   }, [count]);
 
   return <RideMap routeId={routeId} polyline={polyline} stops={stops.slice(0, count)} className={className} />;
@@ -67,8 +88,7 @@ export function ScenicMap({
   stops: ScenicStop[];
   className?: string;
 }) {
-  const key = stops.map((stop) => stop.id).join("|");
-  return <PinSequence key={key} routeId={routeId} polyline={polyline} stops={stops} className={className} />;
+  return <PinSequence routeId={routeId} polyline={polyline} stops={stops} className={className} />;
 }
 
 export function ChimeToggle() {
@@ -78,7 +98,7 @@ export function ChimeToggle() {
       return () => window.removeEventListener(CHIME_EVENT, notify);
     },
     chimeOn,
-    () => false,
+    () => true,
   );
   return (
     <button
@@ -88,7 +108,7 @@ export function ChimeToggle() {
         window.localStorage.setItem("long-way-chime", on ? "off" : "on");
         window.dispatchEvent(new Event(CHIME_EVENT));
       }}
-      className="inline-flex min-h-12 items-center rounded-control border border-line bg-raised px-4 text-sm font-semibold text-ink hover:bg-raised-hover"
+      className="inline-flex min-h-12 items-center rounded-control border border-line bg-raised px-4 text-sm font-medium text-ink hover:bg-raised-hover"
     >
       {on ? "Chime on" : "Chime off"}
     </button>

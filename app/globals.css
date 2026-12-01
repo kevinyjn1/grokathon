@@ -1,34 +1,34 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-instrument), "Iowan Old Style", Georgia, serif;
-  --color-canvas: #121212;
-  --color-surface: #242424;
-  --color-raised: #383838;
-  --color-raised-hover: #454545;
-  --color-line: #b0b0b0;
-  --color-ink: #f6f3ea;
-  --color-muted: #d2cdc2;
-  --color-maize: #ffd447;
-  --color-gold: #ffd447;
-  --color-gold-hover: #e6be2e;
-  --color-gold-ink: #1a1406;
-  --color-maize-ink: #1a1406;
-  --color-urgent: #ff7a68;
-  --color-success: #5dca8a;
-  --radius-control: 8px;
-  --radius-card: 16px;
-  --text-title: 1.25rem;
-  --text-title--line-height: 1.75rem;
-  --text-headline: 2rem;
-  --text-headline--line-height: 2.5rem;
-  --text-brief: 2.5rem;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, "SF Pro Text", sans-serif;
+  --font-display: var(--font-geist), ui-sans-serif, system-ui, "SF Pro Text", sans-serif;
+  --color-canvas: #0e0f12;
+  --color-surface: #171a20;
+  --color-raised: #22262e;
+  --color-raised-hover: #2b3039;
+  --color-line: #3a3d44;
+  --color-ink: #f3f0e8;
+  --color-muted: #b8b3a6;
+  --color-maize: #c9a24a;
+  --color-gold: #c9a24a;
+  --color-gold-hover: #d4b45a;
+  --color-gold-ink: #171a20;
+  --color-maize-ink: #171a20;
+  --color-urgent: #e0544a;
+  --color-success: #8fbf88;
+  --radius-control: 4px;
+  --radius-card: 12px;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.25;
+  --text-headline: 1.375rem;
+  --text-headline--line-height: 1.3;
+  --text-brief: 2rem;
   --text-brief--line-height: 1.15;
-  --text-display: 3.5rem;
-  --text-display--line-height: 1.05;
-  --shadow-card: 0 24px 64px rgb(0 0 0 / 0.35);
-  --shadow-glow: 0 0 32px rgb(255 212 71 / 0.35);
+  --text-display: 2rem;
+  --text-display--line-height: 1.15;
+  --shadow-card: none;
+  --shadow-glow: none;
 }
 
 [data-theme="light"] {
@@ -48,18 +48,19 @@
 }
 
 .night-stage {
-  --color-canvas: #121212;
-  --color-surface: #242424;
-  --color-raised: #383838;
-  --color-raised-hover: #454545;
-  --color-line: #b0b0b0;
-  --color-ink: #f6f3ea;
-  --color-muted: #d2cdc2;
-  --color-maize: #ffd447;
-  --color-urgent: #ff7a68;
-  --color-success: #5dca8a;
+  --color-canvas: #0e0f12;
+  --color-surface: #171a20;
+  --color-raised: #22262e;
+  --color-raised-hover: #2b3039;
+  --color-line: #3a3d44;
+  --color-ink: #f3f0e8;
+  --color-muted: #b8b3a6;
+  --color-maize: #c9a24a;
+  --color-gold: #c9a24a;
+  --color-urgent: #e0544a;
+  --color-success: #8fbf88;
   color: var(--color-ink);
-  background: #121212;
+  background: #0e0f12;
 }
 
 @layer base {
@@ -89,9 +90,19 @@
   z-index: 0;
   width: 100%;
   height: 100%;
-  background: var(--color-raised);
+  background: #0e0f12 !important;
   font-family: inherit;
   isolation: isolate;
+}
+
+.leaflet-tile-pane,
+.leaflet-overlay-pane,
+.map-tiles-dark {
+  background: #0e0f12;
+}
+
+.leaflet-container .leaflet-tile {
+  background: #0e0f12;
 }
 
 .leaflet-container img {
