@@ -1,46 +1,40 @@
+.scenic-pin-wrap {
+  background: transparent !important;
+  border: 0 !important;
+}
+
 .scenic-pin,
 .scenic-pin-out {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  background: #c9a24a;
-  box-shadow: 0 0 0 8px rgb(201 162 74 / 0.35);
+  background: #fff;
+  color: #000;
+  font: 600 11px/22px var(--font-sans), sans-serif;
+  text-align: center;
+  border: 2px solid #000;
+  /* No glow blobs — they stacked into amber mush near Barton Pond. */
+  box-shadow: none;
 }
 
 .scenic-label {
-  position: absolute;
-  top: 22px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  border: 1px solid var(--color-line);
-  font: 600 12px/16px var(--font-sans), sans-serif;
-  white-space: nowrap;
+  display: none;
 }
 
 .scenic-pin {
-  animation: scenic-ding 520ms ease;
+  animation: scenic-ding 420ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .scenic-pin-out {
-  animation: scenic-out 400ms ease forwards;
+  animation: scenic-out 320ms ease forwards;
 }
 
 @keyframes scenic-ding {
   0% {
-    transform: scale(0.6);
-    box-shadow: 0 0 0 0 rgb(212 180 90 / 0);
-  }
-  55% {
-    transform: scale(1.05);
-    box-shadow: 0 0 0 10px rgb(212 180 90 / 0.35);
+    transform: scale(0.7);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 6px rgb(201 162 74 / 0.3);
   }
 }
 

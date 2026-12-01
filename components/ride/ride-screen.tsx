@@ -1,37 +1,67 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RideMap } from "@/components/ride-map";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { getRoute } from "@/lib/catalog";
+import { openDrivePreview } from "@/lib/drive-preview";
+import { friendlyRideLabel } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), {
-  ssr: false,
-  loading: () => <div className="fixed inset-0 z-50 bg-black" />,
-});
-
-function statusLine(ride: Ride) {
-  const driver = ride.plan?.driverName ?? "Alex";
-  const minutes = ride.scenic?.scenicMinutes ?? ride.scenic?.directMinutes ?? 3;
-  if (ride.status === "done") return `${ride.scenic?.destinationName ?? ride.destination ?? "Campus"}, on your left.`;
-  if (ride.status === "en_route") return `${driver} · ${minutes} min · Model Y`;
-  if (ride.accepted) return `${driver} is on the way · Model Y`;
-  return `${driver} is 3 min away · Model Y`;
+function shortDest(ride: Ride) {
+  const name = ride.scenic?.destinationName ?? ride.destination ?? "Campus";
+  if (/pierpont|north campus|duderstadt/i.test(name)) return "North Campus";
+  if (/union/i.test(name)) return "Michigan Union";
+  if (/ross/i.test(name)) return "Ross";
+  if (/stadium|big house/i.test(name)) return "Stadium";
+  return name.replace(/\s*\(.*?\)\s*/g, "").trim();
 }
 
-export function RideScreen({ rideId }: { rideId: string }) {
+function etaMinutes(ride: Ride) {
+  if (ride.status === "done") return null;
+  if (ride.status === "en_route") {
+    return ride.scenic?.scenicMinutes
+      ? Math.min(12, Math.max(3, Math.round((ride.scenic.scenicMinutes || 20) * 0.2)))
+      : 4;
+  }
+  if (ride.accepted) return 3;
+  return 3;
+}
+
+/** Status headlines — short, no odd sentences. */
+export function rideStatusHeadline(ride: Ride) {
+  const driver = ride.plan?.driverName ?? "Alex";
+  const dest = shortDest(ride);
+  const routeName =
+    getRoute(ride.scenic?.routeId || ride.plan?.routeId)?.name ?? ride.scenic?.title ?? "Scenic road";
+  const eta = etaMinutes(ride);
+
+  if (ride.status === "done") return "You've arrived";
+  if (ride.status === "en_route") {
+    if (eta != null && eta <= 5) return `Arriving · ${dest} · ${eta} min`;
+    return `Riding · ${routeName}`;
+  }
+  if (ride.accepted || ride.status === "assigned") {
+    return `${driver} is on the way · ${eta ?? 3} min`;
+  }
+  return `${driver} is on the way · ${eta ?? 3} min`;
+}
+
+function trimGrok(text: string) {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  return sentences.slice(0, 2).join(" ");
+}
+
+export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: boolean }) {
   const [ride, setRide] = useState<Ride | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [chat, setChat] = useState("");
   const [sending, setSending] = useState(false);
-  const [playing, setPlaying] = useState(false);
-  const [useVideo, setUseVideo] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -97,17 +127,6 @@ export function RideScreen({ rideId }: { rideId: string }) {
     if (response.ok && json.ride) setRide(json.ride);
   }
 
-  async function playDrive() {
-    if (!routeId) return;
-    try {
-      const head = await fetch(`/walkthrough/${routeId}.mp4`, { method: "HEAD" });
-      setUseVideo(head.ok);
-    } catch {
-      setUseVideo(false);
-    }
-    setPlaying(true);
-  }
-
   if (error) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black px-5 text-ink">
@@ -121,64 +140,52 @@ export function RideScreen({ rideId }: { rideId: string }) {
     return <div className="min-h-dvh bg-black" aria-busy="true" />;
   }
 
-  if (playing) {
-    if (useVideo && routeId) {
-      return (
-        <div className="fixed inset-0 z-50 bg-black" data-testid="drive-player">
-          <button
-            type="button"
-            data-testid="drive-player-close"
-            className="absolute top-5 right-5 z-10 h-12 rounded-full bg-raised px-5 text-[15px] font-semibold"
-            onClick={() => setPlaying(false)}
-          >
-            Close
-          </button>
-          <video className="h-full w-full object-cover" src={`/walkthrough/${routeId}.mp4`} autoPlay muted playsInline controls />
-        </div>
-      );
-    }
-    return (
-      <div className="fixed inset-0 z-50 bg-black" data-testid="drive-player">
-        <button
-          type="button"
-          data-testid="drive-player-close"
-          className="absolute top-5 right-5 z-10 h-12 rounded-full bg-raised px-5 text-[15px] font-semibold"
-          onClick={() => setPlaying(false)}
-        >
-          Close
-        </button>
-        {routeId ? <RouteGlide routeId={routeId} /> : null}
-      </div>
-    );
-  }
-
-  const lastGrok = [...ride.messages].reverse().find((message) => message.from === "grok")?.text ?? "Grok is with you.";
+  const lastGrokRaw =
+    [...ride.messages].reverse().find((message) => message.from === "grok")?.text ?? "Grok is with you.";
+  const lastGrok = trimGrok(lastGrokRaw);
 
   return (
-    <div className="night-stage relative min-h-dvh bg-black text-ink">
-      <div className="absolute inset-0">
-        <RideMap routeId={routeId} polyline={polyline} stops={stops} className="h-full rounded-none" testId="ride-map" />
+    <div className="night-stage flex min-h-dvh flex-col bg-black text-ink">
+      <div className="relative min-h-0 flex-1">
+        <RideMap
+          routeId={routeId}
+          polyline={polyline}
+          stops={stops}
+          className="absolute inset-0 h-full rounded-none"
+          testId="ride-map"
+          fitPadBottom={48}
+        />
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 px-5 pt-5">
-        <div className="pointer-events-auto flex items-center justify-between">
-          <Wordmark />
-          <span className="inline-flex items-center gap-2 rounded-full bg-black/55 px-3 py-2 text-[13px] text-muted backdrop-blur">
-            <span className="status-dot" aria-hidden />
-            Live
-          </span>
-        </div>
-      </div>
+      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[52dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1">
+        <div className="sheet-handle" aria-hidden />
+        {!embed ? (
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <Wordmark />
+            <span className="inline-flex items-center gap-2 rounded-full bg-raised px-3 py-2 text-[13px] text-muted">
+              <span className="status-dot" aria-hidden />
+              Live
+            </span>
+          </div>
+        ) : (
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="text-[13px] font-medium text-muted">{friendlyRideLabel(ride)}</p>
+            <span className="inline-flex items-center gap-2 rounded-full bg-raised px-3 py-1.5 text-[12px] text-muted">
+              <span className="status-dot" aria-hidden />
+              Live
+            </span>
+          </div>
+        )}
 
-      <div className="absolute inset-x-0 bottom-0 z-20">
-        <section className="sheet sheet-enter flex max-h-[68dvh] flex-col px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1">
-          <div className="sheet-handle" aria-hidden />
-          <p data-testid="ride-status" className="text-[16px] font-semibold">
-            {statusLine(ride)}
-          </p>
-          <p className="mt-1 text-[13px] text-muted">{route?.name ?? ride.scenic?.title ?? "Scenic road"}</p>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+          <div>
+            <p data-testid="ride-status" className="text-[16px] font-semibold">
+              {rideStatusHeadline(ride)}
+            </p>
+            <p className="mt-1 text-[13px] text-muted">{route?.name ?? ride.scenic?.title ?? "Scenic road"}</p>
+          </div>
 
-          <ul className="mt-4 space-y-2">
+          <ul className="space-y-2">
             {stops.map((stop, index) => (
               <li key={stop.id} data-testid="stop-item" className="flex items-start gap-3 text-[15px]">
                 <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[12px] font-semibold text-black">
@@ -189,7 +196,7 @@ export function RideScreen({ rideId }: { rideId: string }) {
             ))}
           </ul>
 
-          <div className="mt-4 rounded-[14px] border border-line bg-raised px-4 py-3">
+          <div className="rounded-[14px] border border-line bg-raised px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <p className="min-w-0 text-[14px] leading-snug text-muted">{askOpen ? "Ask Grok" : lastGrok}</p>
               <button
@@ -202,10 +209,13 @@ export function RideScreen({ rideId }: { rideId: string }) {
               </button>
             </div>
             {askOpen ? (
-              <div className="mt-3 max-h-40 space-y-2 overflow-y-auto overscroll-contain pr-1">
+              <div className="mt-3 max-h-36 space-y-2 overflow-y-auto overscroll-contain pr-1">
                 {ride.messages.slice(-8).map((message, index) => (
-                  <p key={`${message.from}-${index}`} className={cn("text-[14px] leading-snug", message.from === "grok" ? "text-muted" : "text-ink")}>
-                    {message.text}
+                  <p
+                    key={`${message.from}-${index}`}
+                    className={cn("text-[14px] leading-snug", message.from === "grok" ? "text-muted" : "text-ink")}
+                  >
+                    {message.from === "grok" ? trimGrok(message.text) : message.text}
                   </p>
                 ))}
                 <div ref={endRef} className="thread-end" />
@@ -213,7 +223,7 @@ export function RideScreen({ rideId }: { rideId: string }) {
             ) : null}
           </div>
 
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               data-testid="ride-mood-nature"
@@ -238,51 +248,59 @@ export function RideScreen({ rideId }: { rideId: string }) {
             </button>
           </div>
 
-          <div className="sticky bottom-0 mt-4 space-y-3 bg-surface pt-1">
-            {askOpen ? (
-              <form
-                className="flex gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void sendChat(chat);
+          {askOpen ? (
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendChat(chat);
+              }}
+            >
+              <input
+                data-testid="chat-input"
+                value={chat}
+                onChange={(event) => setChat(event.target.value)}
+                className="h-12 min-w-0 flex-1 rounded-full border border-line bg-raised px-4 text-[15px] outline-none"
+                placeholder="Ask Grok"
+              />
+              <Button data-testid="chat-send" type="submit" variant="secondary" disabled={sending || !chat.trim()}>
+                Send
+              </Button>
+            </form>
+          ) : null}
+        </div>
+
+        <div className="mt-3 shrink-0 space-y-3 bg-[#0b0b0c] pt-1">
+          {ride.status === "done" ? (
+            <ButtonLink href={`/postcard/${ride.rideId}`} size="lg" className="w-full" data-testid="postcard-link">
+              See postcard
+            </ButtonLink>
+          ) : (
+            <div className="flex gap-3">
+              <Button
+                data-testid="play-drive"
+                variant="secondary"
+                size="lg"
+                className="w-full"
+                onClick={() => {
+                  if (routeId) openDrivePreview(routeId);
                 }}
               >
-                <input
-                  data-testid="chat-input"
-                  value={chat}
-                  onChange={(event) => setChat(event.target.value)}
-                  className="h-12 min-w-0 flex-1 rounded-full border border-line bg-raised px-4 text-[15px] outline-none"
-                  placeholder="Ask Grok"
-                />
-                <Button data-testid="chat-send" type="submit" variant="secondary" disabled={sending || !chat.trim()}>
-                  Send
-                </Button>
-              </form>
-            ) : null}
-
-            {ride.status === "done" ? (
-              <ButtonLink href={`/postcard/${ride.rideId}`} size="lg" className="w-full" data-testid="postcard-link">
-                See postcard
-              </ButtonLink>
-            ) : (
-              <div className="flex gap-3">
-                <Button data-testid="play-drive" variant="secondary" size="lg" className="w-full" onClick={() => void playDrive()}>
-                  Play the drive
-                </Button>
-                {ride.status === "en_route" || ride.accepted ? (
-                  <Link
-                    href={`/postcard/${ride.rideId}`}
-                    data-testid="postcard-link"
-                    className="inline-flex h-[52px] shrink-0 items-center rounded-full px-2 text-[13px] font-medium text-muted"
-                  >
-                    Postcard
-                  </Link>
-                ) : null}
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
+                Play the drive
+              </Button>
+              {ride.status === "en_route" || ride.accepted ? (
+                <Link
+                  href={`/postcard/${ride.rideId}`}
+                  data-testid="postcard-link"
+                  className="inline-flex h-[52px] shrink-0 items-center rounded-full px-2 text-[13px] font-medium text-muted"
+                >
+                  Postcard
+                </Link>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

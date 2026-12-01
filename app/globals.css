@@ -125,13 +125,37 @@
 }
 
 .leaflet-control-attribution {
-  background: transparent !important;
-  color: var(--color-muted) !important;
-  font-size: 11px !important;
+  background: rgba(11, 11, 12, 0.72) !important;
+  color: #8e8e93 !important;
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+  margin: 0 6px 6px 0 !important;
+  padding: 2px 6px !important;
+  border-radius: 4px !important;
+  max-width: calc(100% - 12px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaflet-control-attribution a {
-  color: var(--color-ink) !important;
+  color: #a1a1a6 !important;
+}
+
+.agentation-dock {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 70;
+  transform: scale(0.92);
+  transform-origin: top left;
+  pointer-events: auto;
+}
+
+.agentation-dock [class*="Agentation"],
+.agentation-dock > * {
+  /* Keep the toolbar clear of primary CTAs at the bottom. */
+  max-width: 56px;
 }
 
 .hero-scrim {
@@ -143,6 +167,11 @@
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-bottom: 0;
+}
+
+.sheet-solid {
+  background: #0b0b0c;
+  border-color: #1f1f22;
 }
 
 .sheet-handle {
