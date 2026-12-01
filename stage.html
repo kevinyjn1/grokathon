@@ -2,20 +2,53 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=1440">
   <title>The Long Way</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body class="stage">
-  <header class="top">
-    <h1>The Long Way</h1>
-    <p class="credit">Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Map tiles <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
-  </header>
-  <div class="frame">
-    <iframe title="Customer" src="/"></iframe>
-    <section id="timeline" aria-live="polite"></section>
-    <iframe title="Crew" src="http://127.0.0.1:8643/"></iframe>
+<body class="stage-page">
+  <div class="stage">
+    <header class="topstrip">
+      <h1 class="t30">The Long Way</h1>
+      <p class="muted">Campus rides from Ross. The scenic drive when you have the minutes.</p>
+    </header>
+    <div class="zones">
+      <section class="zone customer">
+        <h2>Customer app <span>the rider's phone</span></h2>
+        <div class="slot"><iframe id="customer-frame" title="Customer app" scrolling="no"></iframe></div>
+      </section>
+      <section class="zone grok">
+        <h2>Grok Bot <span>the office manager, between the two apps</span></h2>
+        <div class="slot">
+          <div class="panel" id="panel">
+            <div class="panel-head">
+              <h2 class="t22" id="g-title">Waiting for a booking</h2>
+              <span class="pill idle" id="g-pill">Idle</span>
+            </div>
+            <p class="on-muted" id="g-line">A ride shows up here when the rider books.</p>
+            <div class="diagram" id="g-flow">
+              <div class="cols"><span>Customer app</span><span>Grok</span><span>Crew app</span></div>
+              <div class="arrow to-grok" data-arrow="booking"><i></i><b>booking</b></div>
+              <div class="arrow to-crew" data-arrow="drive"><i></i><b>job with the drive</b></div>
+              <div class="arrow from-crew" data-arrow="roster"><i></i><b>job and roster</b></div>
+              <div class="arrow to-crew" data-arrow="pickup"><i></i><b>driver and pickup time</b></div>
+            </div>
+            <article class="flow-card idle" id="card-intake" data-kind="intake"></article>
+            <article class="flow-card idle" id="card-dispatch" data-kind="dispatch"></article>
+            <p class="t12 on-muted" id="g-foot"></p>
+          </div>
+        </div>
+      </section>
+      <section class="zone crew">
+        <h2>Crew app <span>the board and the driver's phone</span></h2>
+        <div class="slot"><iframe id="crew-frame" title="Crew app" scrolling="no"></iframe></div>
+      </section>
+    </div>
+    <footer class="foot">
+      <p>Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette" target="_blank" rel="noopener">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, resized. Map data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</p>
+    </footer>
   </div>
+  <script src="ui.js"></script>
   <script src="stage.js"></script>
 </body>
 </html>

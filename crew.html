@@ -8,27 +8,35 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <main class="crew">
-    <header class="top">
-      <h1>Crew board</h1>
-      <p class="credit">Map tiles <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
-    </header>
-    <div class="crew-grid">
-      <section>
-        <h2>Jobs</h2>
-        <div id="jobs"></div>
-        <h2>Drivers</h2>
-        <div id="drivers"></div>
-      </section>
-      <section class="phone" aria-label="Driver phone">
-        <div class="bezel">
-          <div class="statusbar"><span id="who">Driver</span><span id="clock">--</span></div>
-          <div class="screen" id="phone"></div>
+  <main class="alone" id="shell">
+    <div class="crew-row">
+      <div class="board">
+        <div class="board-head"><h1 class="t22">Jobs</h1><span class="t13 muted" id="job-count"></span></div>
+        <div class="jobs" id="jobs"></div>
+        <h2 class="t22">Drivers</h2>
+        <div class="jobs" id="drivers"></div>
+      </div>
+      <div class="phone crew-phone" aria-label="Driver phone">
+        <div class="screen" id="dscreen">
+          <div class="status"><time id="dclock"></time><span id="downer">Driver</span></div>
+          <div class="map" id="dmap"></div>
+          <div class="phone-body" id="dbody">
+            <div class="drive-row"><h2 class="t22" id="dtitle"></h2><span class="t15 muted" id="dmins"></span></div>
+            <p class="serif t22" id="dtime"></p>
+            <p class="t13 muted" id="dsub"></p>
+            <div id="dstrip"></div>
+            <div class="words" id="dwords"><b>From the office</b><p id="dbrief"></p></div>
+            <p class="t13" id="dmark"></p>
+            <p class="problem" id="derror" role="alert"></p>
+            <button class="btn block" id="dact" type="button">Accept the job</button>
+            <p class="pill assigned" id="ddone" hidden>Completed</p>
+          </div>
         </div>
-      </section>
+      </div>
     </div>
   </main>
   <script src="leaflet.js"></script>
+  <script src="ui.js"></script>
   <script src="crew.js"></script>
 </body>
 </html>
