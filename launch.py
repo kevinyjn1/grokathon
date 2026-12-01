@@ -56,26 +56,36 @@ def archive_ledger():
 
 
 def write_public(url):
-    host = url.split("/")[2]
     path = ROOT / ".env"
     lines = path.read_text().splitlines() if path.exists() else []
-    found = {"PUBLIC_BASE_URL": False, "PUBLIC_HOST": False}
+    found = False
     out = []
     for line in lines:
+        if line.startswith("PUBLIC_HOST="):
+            continue
         if line.startswith("PUBLIC_BASE_URL="):
             out.append(f"PUBLIC_BASE_URL={url}")
-            found["PUBLIC_BASE_URL"] = True
-        elif line.startswith("PUBLIC_HOST="):
-            out.append(f"PUBLIC_HOST={host}")
-            found["PUBLIC_HOST"] = True
+            found = True
         else:
             out.append(line)
-    if not found["PUBLIC_BASE_URL"]:
+    if not found:
         out.append(f"PUBLIC_BASE_URL={url}")
-    if not found["PUBLIC_HOST"]:
-        out.append(f"PUBLIC_HOST={host}")
     path.write_text("\n".join(out) + "\n")
-    return host
+
+
+def wait_ready(url, ok):
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                if response.status in ok:
+                    return True
+        except urllib.error.HTTPError as err:
+            if err.code in ok:
+                return True
+        except urllib.error.URLError:
+            time.sleep(0.2)
+    return False
 
 
 def probe(url):
@@ -111,6 +121,7 @@ def probe(url):
 def main():
     require_free(8642)
     require_free(8643)
+    require_free(8644)
     if "--fresh" in sys.argv:
         archive_ledger()
     LOGS.mkdir(exist_ok=True)
@@ -145,7 +156,7 @@ def main():
             tunnel.wait(timeout=5)
         tunnel_log = open(LOGS / "tunnel.log", "w")
         tunnel = subprocess.Popen(
-            [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8643"],
+            [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8644"],
             cwd=ROOT,
             stdout=tunnel_log,
             stderr=subprocess.STDOUT,
@@ -170,16 +181,26 @@ def main():
         if tunnel and tunnel.poll() is None:
             tunnel.terminate()
         raise SystemExit(1)
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen("http://127.0.0.1:8643/api/health", timeout=2) as response:
-                if response.status == 200:
-                    break
-        except urllib.error.URLError:
-            time.sleep(0.2)
-    else:
+    if not wait_ready("http://127.0.0.1:8642/api/health", {200}):
+        print("The customer app did not answer on port 8642.")
+        customer.terminate()
+        crew.terminate()
+        if tunnel and tunnel.poll() is None:
+            tunnel.terminate()
+        raise SystemExit(1)
+    if not wait_ready("http://127.0.0.1:8643/api/health", {200}):
         print("The crew app did not answer on port 8643.")
+        customer.terminate()
+        crew.terminate()
+        if tunnel and tunnel.poll() is None:
+            tunnel.terminate()
+        raise SystemExit(1)
+    if not wait_ready("http://127.0.0.1:8644/api/grok/intake/probe", {405}):
+        print("The callback port did not answer on 8644.")
+        customer.terminate()
+        crew.terminate()
+        if tunnel and tunnel.poll() is None:
+            tunnel.terminate()
         raise SystemExit(1)
     write_public(url)
     time.sleep(1)

@@ -1,10 +1,11 @@
 """Small HTTP helpers shared by the two apps."""
 
 import json
+import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
-from office import ROOT, env
+from office import ROOT
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -13,14 +14,32 @@ TYPES = {
     ".json": "application/json",
     ".jpg": "image/jpeg",
     ".png": "image/png",
-    ".txt": "text/plain; charset=utf-8",
 }
-BLOCKED = {".py", ".sqlite", ".db", ".env"}
+ALLOWED = {
+    "index.html",
+    "stage.html",
+    "crew.html",
+    "app.css",
+    "app.js",
+    "crew.js",
+    "stage.js",
+    "leaflet.css",
+    "leaflet.js",
+    "route.json",
+    "photos/arboretum.jpg",
+    "photos/gallup.jpg",
+    "photos/bridge.jpg",
+    "images/marker-icon.png",
+    "images/marker-icon-2x.png",
+    "images/marker-shadow.png",
+}
+TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch)/)[^/\s\"?]+")
 
 
 class Desk(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        print(f"{self.address_string()} {fmt % args}", flush=True)
+        line = TOKEN.sub(r"\1[token]", fmt % args)
+        print(f"{self.address_string()} {line}", flush=True)
 
     def send_json(self, code, obj):
         raw = json.dumps(obj).encode()
@@ -56,25 +75,14 @@ class Desk(BaseHTTPRequestHandler):
             return None, (400, {"error": "Expected a JSON object"})
         return body, None
 
-    def public_request(self):
-        expected = env("PUBLIC_HOST").split(":")[0].lower()
-        if not expected:
-            return False
-        host = self.headers.get("Host", "").split(":")[0].lower()
-        return host == expected
-
     def serve_file(self, rel):
-        if rel.startswith(".") or rel.startswith(("data/", "logs/", "bot/")) or "/." in rel:
-            self.send_error(404)
+        rel = rel.lstrip("/")
+        if rel not in ALLOWED:
+            self.send_json(404, {"error": "Not found"})
             return
         full = (ROOT / rel).resolve()
-        if (
-            not full.is_relative_to(ROOT)
-            or not full.is_file()
-            or full.name.startswith(".")
-            or full.suffix in BLOCKED
-        ):
-            self.send_error(404)
+        if not full.is_relative_to(ROOT) or not full.is_file():
+            self.send_json(404, {"error": "Not found"})
             return
         data = full.read_bytes()
         self.send_response(200)

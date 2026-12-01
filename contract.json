@@ -42,12 +42,14 @@
     "shift": "free|busy|off",
     "busyUntil": "string?",
     "activeJob": "boolean",
-    "available": "boolean"
+    "available": "boolean",
+    "minutesAway": "number"
   },
   "dispatchCallback": {
     "rideId": "string",
-    "driverName": "string",
-    "pickupInMinutes": "number",
+    "answer": "assign|hold",
+    "driverName": "string?",
+    "pickupInMinutes": "number?",
     "reason": "string"
   }
 }

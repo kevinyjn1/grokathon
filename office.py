@@ -1,7 +1,11 @@
 """Shared desk: env, routes, the Grok call, and the contract."""
 
 import json
+import math
 import os
+import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,7 +28,8 @@ BANNED = {
     "longitude",
     "geometry",
 }
-UNSAFE = ("i don't feel safe", "i dont feel safe")
+UNSAFE = ("i don't feel safe", "i dont feel safe", "i do not feel safe")
+APOSTROPHE = re.compile("['\u2018\u2019\u02bc`\u00b4]")
 PICKUP = "Ross"
 
 
@@ -85,9 +90,42 @@ def public_catalog():
     ]
 
 
+def normalize_words(text):
+    text = APOSTROPHE.sub("'", text or "")
+    text = text.lower()
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def unsafe_phrase(*parts):
-    text = " ".join(part or "" for part in parts).lower().replace("\u2019", "'")
+    text = normalize_words(" ".join(part or "" for part in parts))
     return any(phrase in text for phrase in UNSAFE)
+
+
+def whole_minutes(value, low=0, high=240):
+    """A whole number of minutes in range, or None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value) or value != math.trunc(value):
+            return None
+        value = int(value)
+    if value < low or value > high:
+        return None
+    return value
+
+
+def minute_problem(value):
+    whole = whole_minutes(value)
+    if whole is not None:
+        return whole, None
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value < 0
+    ):
+        return None, "pickupInMinutes is in the past. Send a whole number from 0 to 240."
+    return None, "pickupInMinutes must be a whole number from 0 to 240."
 
 
 def reject_coordinates(value):
@@ -171,6 +209,9 @@ def check_value(key, value, rule):
     elif rule == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return [f"{key} must be a number."]
+    elif rule == "number?":
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            return [f"{key} must be a number or null."]
     elif rule == "boolean":
         if not isinstance(value, bool):
             return [f"{key} must be true or false."]

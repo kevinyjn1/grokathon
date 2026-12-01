@@ -4,8 +4,8 @@
 from http.server import ThreadingHTTPServer
 
 from calls import fire_intake_for, spawn
-from ledger import create_ride, get_ride, init, list_rides, present
-from office import env, load_routes, public_catalog
+from ledger import claim_retry, create_ride, get_ride, init, list_rides, present
+from office import env, load_routes, public_catalog, unsafe_phrase
 from serve import Desk
 
 HOST = "127.0.0.1"
@@ -71,6 +71,9 @@ def book(body):
         return 400, {"error": "Say how you feel"}
     if not isinstance(talk, str) or not talk.strip():
         return 400, {"error": "Say whether you want to talk"}
+    mood_full = mood.strip()
+    talk_full = talk.strip()
+    note_full = note.strip()
     try:
         spare = int(body.get("spareMinutes"))
     except (TypeError, ValueError):
@@ -80,11 +83,12 @@ def book(body):
     route = routes[dest]
     ride = create_ride(
         {
-            "mood": mood.strip()[:80],
+            "mood": mood_full[:80],
             "destination_id": dest,
             "destination": route["label"],
-            "talk": talk.strip()[:80],
-            "note": note.strip()[:500],
+            "talk": talk_full[:80],
+            "note": note_full[:500],
+            "unsafe": unsafe_phrase(mood_full, talk_full, note_full),
             "spare_minutes": spare,
             "direct_minutes": route["directMinutes"],
             "scenic_minutes": route["scenicMinutes"],
@@ -104,6 +108,8 @@ def retry(ride_id):
     view = present(ride)
     if not view["canRetry"] or ride["status"] != "booking":
         return 409, {"error": "Intake is still within the wait"}
+    if not claim_retry(ride_id):
+        return 200, present(get_ride(ride_id))
     routes = load_routes()
     route = routes[ride["destination_id"]]
     spawn(lambda rid: fire_intake_for(rid, route["stops"]), ride_id)

@@ -5,6 +5,8 @@ import time
 import urllib.error
 
 from ledger import get_ride, issue_token, list_drivers, update_ride
+
+FAILED = "The call to Grok failed before a run started."
 from office import callback_url, env, post_webhook
 from pricing import fare
 
@@ -15,7 +17,10 @@ def spawn(fn, ride_id):
             fn(ride_id)
         except Exception as exc:
             print(f"grok call failed for {ride_id}: {exc}", flush=True)
-            update_ride(ride_id, error="The call to Grok failed before a run started.")
+            ride = get_ride(ride_id)
+            if ride and (ride["intake_run_id"] or ride["dispatch_run_id"]):
+                return
+            update_ride(ride_id, error=FAILED, crew_error=FAILED, rider_message=FAILED)
 
     threading.Thread(target=guard, daemon=True).start()
 
@@ -78,6 +83,7 @@ def fire_dispatch(ride_id):
                 "busyUntil": driver["busyUntil"],
                 "activeJob": driver["activeJob"],
                 "available": driver["available"],
+                "minutesAway": driver["minutesAway"],
             }
         )
     payload = {
@@ -100,8 +106,8 @@ def fire_dispatch(ride_id):
 def _send(kind, url, token, payload, ride_id):
     try:
         status, run, seconds = post_webhook(url, token, payload)
-    except urllib.error.URLError:
-        update_ride(ride_id, error="The call to Grok failed before a run started.")
+    except (urllib.error.URLError, TimeoutError):
+        update_ride(ride_id, error=FAILED, crew_error=FAILED, rider_message=FAILED)
         print(f"{kind} webhook failed for {ride_id}", flush=True)
         return
     print(f"{kind} webhook {status} in {seconds:.1f}s run {run or '-'}", flush=True)

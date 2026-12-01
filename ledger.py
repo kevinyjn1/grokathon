@@ -1,5 +1,6 @@
 """One SQLite ledger for the customer app and the crew app."""
 
+import math
 import secrets
 import sqlite3
 import time
@@ -7,10 +8,11 @@ from pathlib import Path
 
 from office import ROOT, env, unsafe_phrase
 
+# minutes_away values are placeholders, not measured drive times.
 SEED = (
-    ("Maya", "Silence"),
-    ("Jonah", "A little"),
-    ("Priya", "Talk to me"),
+    ("Maya", "Silence", 4),
+    ("Jonah", "A little", 6),
+    ("Priya", "Talk to me", 9),
 )
 
 ACTIVE = ("assigned", "accepted", "started")
@@ -27,7 +29,14 @@ def connect():
     conn = sqlite3.connect(path, timeout=5)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA journal_mode=WAL")
+    for _ in range(5):
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            break
+        except sqlite3.OperationalError:
+            time.sleep(0.05)
+    else:
+        conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
@@ -68,13 +77,17 @@ def init():
               accepted_at REAL,
               started_at REAL,
               completed_at REAL,
-              error TEXT
+              error TEXT,
+              crew_error TEXT,
+              rider_message TEXT,
+              last_retry_at REAL
             );
             CREATE TABLE IF NOT EXISTS drivers (
               name TEXT PRIMARY KEY,
               talk TEXT NOT NULL,
               shift TEXT NOT NULL,
-              busy_until REAL
+              busy_until REAL,
+              minutes_away INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS callbacks (
               token TEXT PRIMARY KEY,
@@ -86,12 +99,28 @@ def init():
             );
             """
         )
+        ensure_column(conn, "rides", "crew_error", "TEXT")
+        ensure_column(conn, "rides", "rider_message", "TEXT")
+        ensure_column(conn, "rides", "last_retry_at", "REAL")
+        ensure_column(conn, "drivers", "minutes_away", "INTEGER NOT NULL DEFAULT 0")
         count = conn.execute("SELECT COUNT(*) AS n FROM drivers").fetchone()["n"]
         if count == 0:
             conn.executemany(
-                "INSERT INTO drivers (name, talk, shift, busy_until) VALUES (?, ?, 'free', NULL)",
+                "INSERT INTO drivers (name, talk, shift, busy_until, minutes_away) VALUES (?, ?, 'free', NULL, ?)",
                 SEED,
             )
+        else:
+            for name, _talk, away in SEED:
+                conn.execute(
+                    "UPDATE drivers SET minutes_away = ? WHERE name = ? AND minutes_away = 0",
+                    (away, name),
+                )
+
+
+def ensure_column(conn, table, column, declaration):
+    have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in have:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
 
 
 def row_ride(row):
@@ -101,7 +130,7 @@ def row_ride(row):
 def create_ride(fields):
     ride_id = "ride_" + secrets.token_hex(4)
     now = time.time()
-    phrase = unsafe_phrase(fields["mood"], fields["talk"], fields["note"])
+    phrase = fields["unsafe"] if "unsafe" in fields else unsafe_phrase(fields["mood"], fields["talk"], fields["note"])
     with connect() as conn:
         conn.execute(
             """
@@ -212,6 +241,7 @@ def list_drivers(now=None):
                 "busyUntilAt": until,
                 "activeJob": working,
                 "available": available,
+                "minutesAway": driver["minutes_away"],
             }
         )
     return views
@@ -233,10 +263,57 @@ def set_shift(name, shift, busy_for_minutes=None):
     return next(item for item in list_drivers(now) if item["name"] == name)
 
 
+def claim_retry(ride_id):
+    """One retry per wait. The loser leaves the ride untouched."""
+    from office import wait_seconds
+
+    now = time.time()
+    limit = wait_seconds()
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT last_retry_at FROM rides WHERE id = ?", (ride_id,)).fetchone()
+        if not row:
+            conn.rollback()
+            return False
+        last = row["last_retry_at"]
+        if last is not None and now - last < limit:
+            conn.rollback()
+            return False
+        wrote = conn.execute(
+            """
+            UPDATE rides SET last_retry_at = ?
+            WHERE id = ? AND (last_retry_at IS NULL OR last_retry_at <= ?)
+            """,
+            (now, ride_id, now - limit),
+        ).rowcount
+        conn.commit()
+        return wrote == 1
+    finally:
+        conn.close()
+
+
+def oldest_held():
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM rides WHERE status = 'holding' ORDER BY created_at ASC LIMIT 1"
+        ).fetchone()
+    return row["id"] if row else None
+
+
 def clock(stamp):
     if stamp is None:
         return None
-    return time.strftime("%-I:%M %p", time.localtime(stamp)).lstrip()
+    try:
+        stamp = float(stamp)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(stamp):
+        return None
+    try:
+        return time.strftime("%-I:%M %p", time.localtime(stamp)).lstrip()
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def present(ride, now=None):
@@ -248,19 +325,37 @@ def present(ride, now=None):
         "booking": ride["intake_started_at"] or ride["created_at"],
         "boarded": ride["boarded_at"],
         "dispatching": ride["dispatch_started_at"] or ride["boarded_at"],
+        "holding": ride["boarded_at"] or ride["created_at"],
         "assigned": ride["assigned_at"],
         "accepted": ride["accepted_at"],
         "started": ride["started_at"],
         "completed": ride["completed_at"],
     }.get(status, ride["created_at"])
     seconds = max(0, int(now - since)) if since else 0
-    waiting = status in {"booking", "dispatching"}
-    timed_out = waiting and seconds >= wait_seconds()
-    failed = bool(ride["error"]) and status in {"booking", "boarded", "dispatching"}
+    limit = wait_seconds()
+    waiting = status in {"booking", "dispatching"} or (status == "boarded" and not ride["dispatch_started_at"])
+    slow = waiting and seconds >= limit
+    late = waiting and seconds >= limit * 2
+    if status == "booking":
+        run_id = ride["intake_run_id"]
+    else:
+        run_id = ride["dispatch_run_id"]
+    false_start = ride["error"] == "The call to Grok failed before a run started." and bool(run_id)
+    rider = ride.get("rider_message")
+    if false_start:
+        rider = None
+    if not rider and late:
+        rider = "Grok has not answered."
+    elif not rider and slow:
+        rider = "Grok is taking longer than usual."
+    elif not rider and ride["error"] and not false_start:
+        rider = ride["error"]
+    failed = bool(ride.get("crew_error") or ride["error"]) and not run_id and status in {"booking", "boarded", "dispatching"}
     step = {
         "booking": "Intake",
         "boarded": "On the board",
         "dispatching": "Dispatch",
+        "holding": "Waiting for a driver",
         "assigned": "Assigned",
         "accepted": "Accepted",
         "started": "Started",
@@ -293,8 +388,8 @@ def present(ride, now=None):
         "status": status,
         "step": step,
         "seconds": seconds,
-        "timedOut": timed_out,
-        "canRetry": timed_out or failed,
+        "timedOut": late,
+        "canRetry": late or failed,
         "mood": ride["mood"],
         "destinationId": ride["destination_id"],
         "destination": ride["destination"],
@@ -317,6 +412,7 @@ def present(ride, now=None):
         "price": ride["price"],
         "intakeRunId": ride["intake_run_id"],
         "dispatchRunId": ride["dispatch_run_id"],
-        "error": ride["error"],
+        "error": rider,
+        "crewError": None if false_start else ride.get("crew_error"),
         "events": events,
     }
