@@ -22,6 +22,7 @@ export async function PATCH(req: NextRequest, context: Context) {
   return respond(async () => {
     const body = await readJson(req);
     const action = typeof body.action === "string" ? body.action : "";
-    return { ride: applyAction(id, action) };
+    const suggestionId = typeof body.suggestionId === "string" ? body.suggestionId : undefined;
+    return { ride: applyAction(id, action, suggestionId) };
   });
 }

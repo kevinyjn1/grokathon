@@ -18,6 +18,52 @@ export type RidePlan = {
   pickupTime: string;
 };
 
+export type ScenicPhoto = {
+  kind: "streetview" | "places" | "gradient";
+  url?: string;
+  from: string;
+  to: string;
+};
+
+export type ScenicStop = {
+  id: string;
+  name: string;
+  short: string;
+  lat: number;
+  lng: number;
+  tags: string[];
+  blurb: string;
+  photo: ScenicPhoto;
+};
+
+export type ScenicPrompt = { label: string; text: string };
+
+export type ScenicPlan = {
+  title: string;
+  destinationName: string | null;
+  pickupName: string | null;
+  stops: ScenicStop[];
+  routeId: string | null;
+  polyline: [number, number][] | null;
+  geometry: "curated" | "routes-api" | null;
+  directMinutes: number | null;
+  scenicMinutes: number | null;
+  deltaMinutes: number | null;
+  changeLine: string | null;
+  prompts: ScenicPrompt[];
+  tags: string[];
+  avoid: string[];
+  targetMinutes: number | null;
+  quiet: boolean;
+};
+
+export type RideSuggestion = {
+  id: string;
+  text: string;
+  status: "open" | "accepted";
+  createdAt: string;
+};
+
 export type Ride = {
   rideId: string;
   status: RideStatus;
@@ -32,6 +78,10 @@ export type Ride = {
   accepted: boolean;
   messages: RideMessage[];
   plan: RidePlan | null;
+  scenic: ScenicPlan | null;
+  suggestions: RideSuggestion[];
+  story: string | null;
+  riderId: string | null;
   updatedAt: string;
 };
 
@@ -49,6 +99,8 @@ export type RouteRecord = {
   legs: string[];
   coordinates: [number, number][];
   direct: boolean;
+  /** True only when coordinates are a road-following trace safe to draw. */
+  road?: boolean;
 };
 
 export type Soundtrack = {

@@ -5,12 +5,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlbumArt, DriverAvatar } from "@/components/album-art";
 import { Elapsed } from "@/components/elapsed";
 import { LegThumbnails } from "@/components/leg-thumbnails";
-import { RideMap } from "@/components/ride-map";
+import { ChimeToggle, ScenicMap } from "@/components/scenic-map";
 import { SiteHeader } from "@/components/site-header";
 import { StatusTimeline } from "@/components/status-timeline";
+import { StopCard } from "@/components/stop-card";
 import { Button, ButtonLink, TextLink } from "@/components/ui/button";
 import { getDriver, getRoute } from "@/lib/catalog";
-import type { Ride } from "@/lib/types";
+import type { Ride, ScenicPrompt } from "@/lib/types";
 
 const RoutePreview = dynamic(() => import("@/components/route-preview").then((mod) => mod.RoutePreview), { ssr: false });
 
@@ -38,13 +39,26 @@ function withRiderLine(current: Ride | null, text: string): Ride {
       accepted: false,
       messages: [{ from: "rider", text }],
       plan: null,
+      scenic: null,
+      suggestions: [],
+      story: null,
+      riderId: null,
       updatedAt: now,
     };
   }
   return { ...current, messages: [...current.messages, { from: "rider", text }], updatedAt: now };
 }
 
-function suggestions(ride: Ride | null) {
+function riderKey() {
+  const key = "long-way-rider";
+  const existing = window.localStorage.getItem(key);
+  if (existing) return existing;
+  const created = crypto.randomUUID();
+  window.localStorage.setItem(key, created);
+  return created;
+}
+
+function fallbackSuggestions(ride: Ride | null): ScenicPrompt[] {
   const lastGrok = [...(ride?.messages ?? [])].reverse().find((message) => message.from === "grok");
   if (!lastGrok) return ride && ride.messages.length > 0 ? [] : STARTERS;
   if (lastGrok.text.includes("extra minutes")) {
@@ -79,12 +93,22 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
   const [pending, setPending] = useState(false);
   const [missing, setMissing] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [greeting, setGreeting] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLButtonElement>(null);
   const threadEnd = useRef<HTMLDivElement>(null);
   const focusInput = useRef(false);
   const seenMessages = useRef(0);
+
+  useEffect(() => {
+    if (rideId) return;
+    const id = riderKey();
+    void fetch("/api/rider", { headers: { "x-rider-id": id }, cache: "no-store" })
+      .then((response) => response.json())
+      .then((body: { greeting?: string | null }) => setGreeting(body.greeting ?? null))
+      .catch(() => setGreeting(null));
+  }, [rideId]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -130,7 +154,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
     try {
       const response = await fetch(activeId ? `/api/rides/${activeId}/messages` : "/api/rides", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-rider-id": riderKey() },
         body: JSON.stringify({ text }),
       });
       const body = (await response.json()) as { ride?: Ride; error?: string };
@@ -155,6 +179,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
   }
 
   const talking = !ride || ride.status === "talking";
+  const canCompose = Boolean(!missing && (!ride || talking || (!ride.urgent && ride.status !== "done" && (ride.scenic?.prompts.length ?? 0) > 0)));
   const waiting = Boolean(ride && ride.status === "talking" && ride.messages.at(-1)?.from === "rider");
   const showWait = Boolean(waiting && ride && Date.parse(ride.updatedAt) + 200 <= now);
 
@@ -181,8 +206,19 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
   const waitingDispatch = Boolean(ride && ride.status === "filed" && !ride.plan);
   const route = getRoute(ride?.plan?.routeId);
   const driver = getDriver(ride?.plan?.driverName);
-  const chips = waiting ? [] : suggestions(ride);
-  const place = ride?.destination === "Duderstadt" ? "North Campus" : ride?.destination;
+  const serverChips = ride?.scenic?.prompts ?? [];
+  const chips = waiting ? [] : serverChips.length > 0 ? serverChips : fallbackSuggestions(ride);
+  const shownChips = greeting && !ride ? [{ label: "Same again", text: "same again" }, ...chips] : chips;
+  const place = ride?.scenic?.destinationName || (ride?.destination === "Duderstadt" ? "North Campus" : ride?.destination);
+  const heading = route?.name || ride?.scenic?.title || "Your way";
+  const timing =
+    ride?.scenic?.deltaMinutes != null
+      ? `About ${ride.scenic.deltaMinutes} min longer than direct`
+      : route
+        ? route.extraMinutes === 0
+          ? "Direct"
+          : `About ${route.extraMinutes} min longer`
+        : "Stops pinned. The line waits for a real road.";
 
   return (
     <div className="min-h-dvh">
@@ -230,28 +266,42 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
           <section className="py-8">
             <p className="text-sm font-semibold text-maize">Grok</p>
             <h1 className="mt-4 font-display text-headline italic md:text-display">Where to?</h1>
+            {greeting ? <p className="mt-4 max-w-md text-ink">{greeting}</p> : null}
             <p className="mt-4 max-w-md text-muted">Tell Grok how you feel and where you are going.</p>
           </section>
         ) : null}
 
-        {ride?.plan && route ? (
-          <section key={route.routeId} className="route-in rounded-card border border-line bg-surface p-4 shadow-card md:p-8" aria-live="polite">
-            <h1 className="font-display text-headline md:text-display">{route.name}</h1>
+        {ride?.plan && (route || ride.scenic) ? (
+          <section className="route-in rounded-card border border-line bg-surface p-4 shadow-card md:p-8" aria-live="polite">
+            <h1 className="font-display text-headline md:text-display">{heading}</h1>
+            {ride.messages.filter((message) => message.from === "grok").at(-1)?.text ? (
+              <p className="mt-4 max-w-xl text-pretty">{ride.messages.filter((message) => message.from === "grok").at(-1)?.text}</p>
+            ) : null}
             <p className="mt-4 text-muted">
-              {route.extraMinutes === 0 ? "Direct" : `About ${route.extraMinutes} min longer`}
+              {timing}
               {place ? ` · ${place}` : ""}
             </p>
+            {ride.scenic?.changeLine && ride.scenic.changeLine !== ride.messages.filter((message) => message.from === "grok").at(-1)?.text ? (
+              <p className="mt-4">{ride.scenic.changeLine}</p>
+            ) : null}
             <div className="mt-8">
-              <RideMap key={route.routeId} routeId={route.routeId} className="h-80 md:h-96" />
+              <ScenicMap
+                routeId={route?.routeId}
+                polyline={ride.scenic?.polyline}
+                stops={ride.scenic?.stops ?? []}
+                className="h-64 md:h-96"
+              />
             </div>
-            <Button
-              ref={previewRef}
-              className="mt-4 w-full"
-              size="lg"
-              onClick={() => setPreview(true)}
-            >
-              Preview your route
-            </Button>
+            {ride.scenic?.stops.length ? (
+              <div className="mt-4">
+                <ChimeToggle />
+              </div>
+            ) : null}
+            {route ? (
+              <Button ref={previewRef} className="mt-4 w-full" size="lg" onClick={() => setPreview(true)}>
+                Preview your route
+              </Button>
+            ) : null}
             <div className="mt-8 grid gap-4 md:grid-cols-2">
               <div className="flex items-center gap-4 rounded-card border border-line bg-raised p-4">
                 <AlbumArt soundtrackId={ride.plan.soundtrackId} name={ride.plan.soundtrackName} />
@@ -280,7 +330,20 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
                 <dd className="mt-2 text-title font-semibold">{ride.fare}</dd>
               </div>
             </dl>
-            <LegThumbnails routeId={route.routeId} />
+            {ride.scenic?.stops.length ? (
+              <ul className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3">
+                {ride.scenic.stops.map((stop) => (
+                  <StopCard key={stop.id} stop={stop} />
+                ))}
+              </ul>
+            ) : route ? (
+              <LegThumbnails routeId={route.routeId} />
+            ) : null}
+            {ride.status === "done" ? (
+              <ButtonLink href={`/postcard/${ride.rideId}`} variant="secondary" className="mt-8">
+                Ride postcard
+              </ButtonLink>
+            ) : null}
           </section>
         ) : null}
 
@@ -321,11 +384,11 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
           </section>
         ) : null}
 
-        {talking && !missing ? (
+        {canCompose ? (
           <form onSubmit={send} className="sticky bottom-0 border-t border-line bg-canvas py-4">
-            {chips.length > 0 ? (
+            {shownChips.length > 0 ? (
               <div className="mb-4 flex flex-wrap gap-2">
-                {chips.map((chip) => (
+                {shownChips.map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
@@ -359,7 +422,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
           </form>
         ) : null}
       </main>
-      {preview && route ? (
+      {preview && route?.routeId ? (
         <RoutePreview
           key={route.routeId}
           routeId={route.routeId}

@@ -1,0 +1,4 @@
+{
+  "_comment": "Drop 3–5 real scenic drives here. The map draws a line only from polyline, and only when that polyline is a road-following trace (many points, no long jumps). Do not connect places with straight segments. A direct drive belongs here too, or it comes from the Routes API — never from a campus shortcut.",
+  "routes": []
+}
