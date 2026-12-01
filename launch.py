@@ -252,7 +252,92 @@ def supervise(work):
     return started
 
 
+def practice():
+    """Both apps, a local pretend Grok, and a ledger that is emptied each start."""
+    require_free(8642)
+    require_free(8643)
+    require_free(8644)
+    pretend_port = 8900
+    require_free(pretend_port)
+    data = ROOT / "data"
+    data.mkdir(exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        path = data / f"practice.sqlite{suffix}"
+        if path.exists():
+            path.unlink()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", ""),
+        "PRACTICE": "1",
+        "LEDGER_PATH": str(data / "practice.sqlite"),
+        "CUSTOMER_PORT": "8642",
+        "CREW_PORT": "8643",
+        "CREW_PUBLIC_PORT": "8644",
+        "PUBLIC_BASE_URL": "http://127.0.0.1:8644",
+        "GROK_INTAKE_WEBHOOK_URL": f"http://127.0.0.1:{pretend_port}/plan",
+        "GROK_INTAKE_BEARER": "practice",
+        "GROK_DISPATCH_WEBHOOK_URL": f"http://127.0.0.1:{pretend_port}/dispatch",
+        "GROK_DISPATCH_BEARER": "practice",
+        "PHOTON_OFFLINE": "1",
+    }
+    LOGS.mkdir(exist_ok=True)
+    customer_log = open(LOGS / "customer.log", "w")
+    crew_log = open(LOGS / "crew.log", "w")
+
+    def work(started):
+        grok = subprocess.Popen(
+            [sys.executable, "-u", "-c", f"import pretend; pretend.serve({pretend_port})"],
+            cwd=ROOT,
+            env=env,
+            stdout=open(LOGS / "pretend.log", "w"),
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        started.append(grok)
+        customer = subprocess.Popen(
+            [sys.executable, "-u", "customer.py"],
+            cwd=ROOT,
+            env=env,
+            stdout=customer_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        started.append(customer)
+        crew = subprocess.Popen(
+            [sys.executable, "-u", "crew.py"],
+            cwd=ROOT,
+            env=env,
+            stdout=crew_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        started.append(crew)
+        if not wait_ready("http://127.0.0.1:8642/api/health", {200}):
+            raise SystemExit("The customer app did not answer on port 8642.")
+        if not wait_ready("http://127.0.0.1:8643/api/health", {200}):
+            raise SystemExit("The crew app did not answer on port 8643.")
+        if not wait_ready("http://127.0.0.1:8644/api/grok/intake/probe", {405}):
+            raise SystemExit("The callback port did not answer on 8644.")
+        print("Customer http://127.0.0.1:8642")
+        print("Crew http://127.0.0.1:8643")
+        print(f"Pretend Grok http://127.0.0.1:{pretend_port}")
+        signal.pause()
+
+    try:
+        supervise(work)
+    except KeyboardInterrupt:
+        print("stopped")
+
+
 def main():
+    known = {"--fresh", "--tunnel", "--practice"}
+    unknown = [arg for arg in sys.argv[1:] if arg not in known]
+    if unknown:
+        print(f"Unknown argument: {unknown[0]}")
+        return
+    if "--practice" in sys.argv:
+        practice()
+        return
     if "--tunnel" in sys.argv:
         replace_tunnel()
         return
