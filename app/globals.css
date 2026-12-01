@@ -125,17 +125,16 @@
 }
 
 .leaflet-control-attribution {
-  background: rgba(11, 11, 12, 0.72) !important;
-  color: #8e8e93 !important;
+  background: rgba(11, 11, 12, 0.82) !important;
+  color: #a1a1a6 !important;
   font-size: 10px !important;
-  line-height: 1.2 !important;
-  margin: 0 6px 6px 0 !important;
-  padding: 2px 6px !important;
+  line-height: 1.25 !important;
+  margin: 0 8px 8px 0 !important;
+  padding: 3px 7px !important;
   border-radius: 4px !important;
-  max-width: calc(100% - 12px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: min(280px, calc(100% - 16px));
+  white-space: normal;
+  overflow: visible;
 }
 
 .leaflet-control-attribution a {
@@ -144,7 +143,7 @@
 
 .agentation-dock {
   position: fixed;
-  top: 56px;
+  top: 12px;
   left: 12px;
   right: auto;
   bottom: auto;
@@ -168,12 +167,12 @@
 
 .hero-scrim {
   background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 18%, transparent 36%),
-    linear-gradient(180deg, transparent 42%, rgba(0, 0, 0, 0.45) 64%, rgba(0, 0, 0, 0.82) 84%, #000 100%);
+    linear-gradient(180deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.55) 14%, rgba(0, 0, 0, 0.22) 28%, transparent 42%),
+    linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, 0.5) 62%, rgba(0, 0, 0, 0.86) 84%, #000 100%);
 }
 
 .hero-grade {
-  filter: contrast(1.08) brightness(0.82) saturate(1.05);
+  filter: contrast(1.1) brightness(0.74) saturate(1.06);
 }
 
 .sheet {

@@ -84,23 +84,14 @@ function placePins(map: L.Map, stops: Pin[]) {
       });
       continue;
     }
-    if (cluster.members.length >= 3 || cluster.members.every((member, index, list) => {
-      if (index === 0) return true;
-      return member.point.distanceTo(list[0].point) < 14;
-    })) {
-      const numbers = cluster.members.map((member) => member.number).sort((a, b) => a - b);
-      const label = `${numbers[0]}–${numbers[numbers.length - 1]}`;
-      placed.push({
-        stop: cluster.members[0].stop,
-        latlng: map.layerPointToLatLng(cluster.point),
-        label,
-      });
-      continue;
-    }
-    // Spread close pins in a small ring so they stay readable.
+    // Always spread close pins — never blob into a "1–3" chip on the map.
+    const radius = 20 + Math.max(0, cluster.members.length - 2) * 6;
     cluster.members.forEach((member, index) => {
       const angle = (Math.PI * 2 * index) / cluster.members.length - Math.PI / 2;
-      const offset = L.point(cluster.point.x + Math.cos(angle) * 18, cluster.point.y + Math.sin(angle) * 18);
+      const offset = L.point(
+        cluster.point.x + Math.cos(angle) * radius,
+        cluster.point.y + Math.sin(angle) * radius,
+      );
       placed.push({
         stop: member.stop,
         latlng: map.layerPointToLatLng(offset),
@@ -278,13 +269,19 @@ export default function RideMapInner({
     cancelAnimationFrame(motionRef.current);
     if (!lineKey || !moving) {
       const latLngs = latLngsRef.current;
-      if (carRef.current && latLngs[0]) carRef.current.setLatLng(latLngs[0]);
+      try {
+        if (carRef.current && latLngs[0] && (carRef.current as L.CircleMarker & { _map?: L.Map | null })._map) {
+          carRef.current.setLatLng(latLngs[0]);
+        }
+      } catch {
+        // Leaflet may be mid-teardown.
+      }
       return;
     }
     const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) return;
-    // Arm motion when Riding begins so the dot does not jump mid-route.
-    motionStarts.set(lineKey, performance.now());
+    // Arm once when Riding begins so polls / re-renders never reset the trip.
+    if (!motionStarts.has(lineKey)) motionStarts.set(lineKey, performance.now());
     const started = motionStarts.get(lineKey)!;
 
     const tick = (now: number) => {
@@ -294,9 +291,14 @@ export default function RideMapInner({
         motionRef.current = requestAnimationFrame(tick);
         return;
       }
+      if (!(dot as L.CircleMarker & { _map?: L.Map | null })._map) return;
       const raw = Math.min(1, Math.max(0, (now - started) / MOTION_MS));
       const t = easeInOut(raw);
-      dot.setLatLng(pointAlong(latLngs, t));
+      try {
+        dot.setLatLng(pointAlong(latLngs, t));
+      } catch {
+        return;
+      }
       if (raw < 1) motionRef.current = requestAnimationFrame(tick);
     };
     motionRef.current = requestAnimationFrame(tick);

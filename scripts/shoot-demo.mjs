@@ -3,13 +3,13 @@ import fs from "fs";
 import path from "path";
 
 const BASE = process.env.SHOOT_BASE || "http://127.0.0.1:4740";
-const OUT = "/Users/kevinna/grokathon/sim/round-2/agent-shots-demo";
+const OUT = "/Users/kevinna/grokathon/sim/round-3/agent-shots-demo";
 const LOG = path.join(OUT, "console.log");
 
 const VIEWPORTS = [
+  { width: 1280, height: 800 },
   { width: 1440, height: 900 },
   { width: 1600, height: 1000 },
-  { width: 1280, height: 800 },
 ];
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -63,15 +63,15 @@ async function shootRun(page, viewport, { autoPlay }) {
     ? [
         { name: "t0", wait: 0 },
         { name: "t2", wait: 2000 },
-        { name: "t5", wait: 3000 },
-        { name: "t10", wait: 5000 },
-        { name: "t20", wait: 10000 },
+        { name: "t6", wait: 4000 },
+        { name: "t12", wait: 6000 },
+        { name: "t25", wait: 13000 },
       ]
     : [
         { name: "t0", wait: 0 },
         { name: "t2", wait: 2000 },
-        { name: "t5", wait: 3000 },
-        { name: "t10", wait: 5000 },
+        { name: "t6", wait: 4000 },
+        { name: "t12", wait: 6000 },
       ];
 
   for (const mark of marks) {
@@ -81,25 +81,49 @@ async function shootRun(page, viewport, { autoPlay }) {
     logLine(`saved ${path.basename(file)}`);
 
     const riderSrc = await page.locator('[data-testid="demo-rider-frame"] iframe').getAttribute("src");
+    const driverSrc = await page.locator('[data-testid="demo-driver-frame"] iframe').getAttribute("src");
     const activeStatus = await page
       .locator('[data-testid="demo-ride-status"] [data-state="active"]')
       .first()
       .textContent()
       .catch(() => "");
-    const reasoning = await page.locator('[data-testid="demo-reasoning"]').count();
-    const phoneBoxes = await page.locator(".demo-phone").evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const rect = node.getBoundingClientRect();
-        return {
-          top: Math.round(rect.top),
-          bottom: Math.round(rect.bottom),
-          height: Math.round(rect.height),
-          clipped: rect.bottom > window.innerHeight - 2 || rect.top < 40,
-        };
-      }),
-    );
+    const assignStep = await page
+      .locator(".demo-workflow:nth-child(2) .demo-step-label")
+      .nth(2)
+      .textContent()
+      .catch(() => "");
+    const scroll = await page.evaluate(() => ({
+      doc: document.documentElement.scrollHeight,
+      inner: window.innerHeight,
+      mapVisible: (() => {
+        const map = document.querySelector(".demo-live-map");
+        if (!map) return false;
+        const style = window.getComputedStyle(map);
+        return style.display !== "none" && map.getBoundingClientRect().height > 0;
+      })(),
+      mapBottom: (() => {
+        const map = document.querySelector(".demo-live-map");
+        if (!map) return null;
+        const style = window.getComputedStyle(map);
+        if (style.display === "none") return null;
+        return Math.round(map.getBoundingClientRect().bottom);
+      })(),
+      doneClipped: (() => {
+        const pills = [...document.querySelectorAll(".demo-ride-pill")];
+        const done = pills.find((p) => /Done/i.test(p.textContent || ""));
+        const track = document.querySelector(".demo-ride-track");
+        if (!done || !track) return null;
+        const r = done.getBoundingClientRect();
+        const tr = track.getBoundingClientRect();
+        return r.right > tr.right + 1;
+      })(),
+      duties: [...document.querySelectorAll("[data-testid='demo-driver-toggle']")].map((row) => ({
+        id: row.getAttribute("data-driver"),
+        active: row.querySelector("[data-active='true']")?.textContent?.trim(),
+      })),
+    }));
     logLine(
-      `${mark.name}: riderSrc=${riderSrc || ""} status=${(activeStatus || "").trim()} reasoning=${reasoning} phones=${JSON.stringify(phoneBoxes)}`,
+      `${mark.name}: rider=${riderSrc || ""} driver=${driverSrc || ""} assign=${(assignStep || "").trim()} status=${(activeStatus || "").trim()} ${JSON.stringify(scroll)}`,
     );
   }
 }
@@ -128,9 +152,9 @@ async function main() {
   for (const viewport of VIEWPORTS) {
     await shootRun(page, viewport, { autoPlay: false });
   }
-
-  // One auto-play pass at 1440 for the t+20s acceptance shot.
-  await shootRun(page, VIEWPORTS[0], { autoPlay: true });
+  for (const viewport of VIEWPORTS) {
+    await shootRun(page, viewport, { autoPlay: true });
+  }
 
   if (errors.length) logLine(`console errors: ${errors.length}`);
   else logLine("console errors: 0");

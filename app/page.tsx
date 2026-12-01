@@ -25,7 +25,7 @@ export default function Home() {
         <div className="hero-scrim absolute inset-0" />
         <div className="relative z-10 flex min-h-dvh flex-col">
           <header className="px-5 pt-5 md:px-8">
-            <Wordmark />
+            <Wordmark className="text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]" />
           </header>
           <div id="content" className="mt-auto px-5 pb-10 md:px-8 md:pb-14">
             <h1 className="max-w-xl text-[34px] leading-[38px] font-semibold tracking-[-0.02em] text-white">Take the long way.</h1>
