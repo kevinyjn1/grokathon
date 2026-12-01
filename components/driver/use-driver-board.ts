@@ -1,0 +1,105 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { ActivityItem, Ride } from "@/lib/types";
+
+type Board = { rides: Ride[]; activity: ActivityItem[] };
+export type DriverAction = "accept" | "start" | "shorten" | "complete" | "accept-change";
+
+export function useDriverBoard() {
+  const [board, setBoard] = useState<Board | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    const pull = async () => {
+      try {
+        const response = await fetch("/api/rides", { cache: "no-store" });
+        if (!response.ok) return;
+        const body = (await response.json()) as Board;
+        if (stop) return;
+        setBoard((current) => {
+          if (!current) return body;
+          const rides = body.rides.map((ride) => {
+            const previous = current.rides.find((item) => item.rideId === ride.rideId);
+            if (previous && previous.updatedAt > ride.updatedAt) return previous;
+            return ride;
+          });
+          return { rides, activity: body.activity };
+        });
+        setOpenId((current) => {
+          if (current && body.rides.some((ride) => ride.rideId === current)) return current;
+          return body.rides.find((ride) => ride.status !== "done")?.rideId ?? body.rides[0]?.rideId ?? null;
+        });
+      } catch {
+        if (!stop) setError("The board did not load.");
+      }
+    };
+    void pull();
+    const timer = setInterval(() => void pull(), 1000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const open = board?.rides.find((ride) => ride.rideId === openId) ?? null;
+
+  const run = useCallback(
+    async (action: DriverAction, suggestionId?: string, rideId?: string) => {
+      const id = rideId ?? open?.rideId;
+      if (!id || pending) return null;
+      setPending(true);
+      setError(null);
+      try {
+        const response = await fetch(`/api/rides/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action, suggestionId }),
+        });
+        const body = (await response.json()) as { ride?: Ride; error?: string };
+        if (!response.ok || !body.ride) throw new Error(body.error || "That did not update");
+        const next = body.ride;
+        setBoard((current) =>
+          current
+            ? { ...current, rides: current.rides.map((ride) => (ride.rideId === next.rideId ? next : ride)) }
+            : current,
+        );
+        return next;
+      } catch (actionError) {
+        setError(actionError instanceof Error ? actionError.message : "That did not update");
+        return null;
+      } finally {
+        setPending(false);
+      }
+    },
+    [open?.rideId, pending],
+  );
+
+  return {
+    board,
+    open,
+    openId,
+    setOpenId,
+    error,
+    setError,
+    pending,
+    run,
+  };
+}
+
+export function pickupLabel(ride: Ride) {
+  if (ride.urgent) return "Pickup now · stay direct";
+  if (ride.pickup?.toLowerCase().includes("union")) return "Pickup at the Union curb";
+  if (ride.pickup?.toLowerCase().includes("ross")) return "Pickup at Ross";
+  if (ride.pickup) return `Pickup at ${ride.pickup}`;
+  return "Pickup at the Union curb";
+}
+
+export function destinationLabel(ride: Ride) {
+  if (ride.destination === "Duderstadt") return "North Campus";
+  if (ride.destination === "Michigan Union") return "the Union";
+  return ride.destination ?? "campus";
+}
