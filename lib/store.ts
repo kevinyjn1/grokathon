@@ -1,39 +1,12 @@
+import { catalogForAgent, drivers, getRoute, soundtracks } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
+import { buildPlan, chooseRoute, planFrom, shortenedBrief } from "@/lib/dispatch";
 import { HttpError } from "@/lib/errors";
-import { landmarkById } from "@/lib/landmarks";
-import { buildPlan, type NarrationLine, type Playlist, type RiderBrief } from "@/lib/plan";
-import { getRoute } from "@/lib/routes";
-import { detroitLocalToIso, formatWhen, money } from "@/lib/time";
-import type { ActivityItem, Driver, DriverPublic, Ride, RideMessage, RideStatus } from "@/lib/types";
+import { chooseFare, confirmation, filingFrom, missingFields, nextQuestion, riderTranscript } from "@/lib/interpret";
+import { shouldFallback } from "@/lib/auth";
+import type { ActivityItem, Filing, Ride, RideMessage, RidePlan, RideStatus, StoredRide } from "@/lib/types";
 
-const STATUSES: RideStatus[] = [
-  "requested",
-  "confirmed",
-  "en_route",
-  "completed",
-  "cancelled",
-  "needs_reassignment",
-];
-
-const TRANSITIONS: Record<RideStatus, RideStatus[]> = {
-  requested: ["confirmed", "cancelled"],
-  confirmed: ["en_route", "cancelled", "needs_reassignment"],
-  en_route: ["completed", "cancelled", "needs_reassignment"],
-  needs_reassignment: ["confirmed", "cancelled"],
-  completed: [],
-  cancelled: [],
-};
-
-const RANK: Record<RideStatus, number> = {
-  needs_reassignment: 0,
-  requested: 1,
-  en_route: 2,
-  confirmed: 3,
-  completed: 4,
-  cancelled: 5,
-};
-
-type Actor = "grok" | "driver";
+const STATUSES: RideStatus[] = ["talking", "filed", "assigned", "en_route", "done"];
 
 function db() {
   return getDb();
@@ -42,117 +15,6 @@ function db() {
 function text(row: Record<string, unknown>, key: string) {
   const value = row[key];
   return value == null ? null : String(value);
-}
-
-function num(row: Record<string, unknown>, key: string) {
-  const value = row[key];
-  return value == null || value === "" ? null : Number(value);
-}
-
-export function parsePickup(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (/[zZ]$/.test(trimmed) || /[+-]\d{2}:\d{2}$/.test(trimmed)) {
-    const date = new Date(trimmed);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-  }
-  return detroitLocalToIso(trimmed);
-}
-
-function publicDriver(row: Record<string, unknown> | undefined): DriverPublic | null {
-  if (!row || row.driver_name == null) return null;
-  return {
-    id: String(row.driver_id),
-    name: String(row.driver_name),
-    car: String(row.driver_car),
-    color: String(row.driver_color),
-    plate: String(row.driver_plate),
-    seats: Number(row.driver_seats),
-    rating: Number(row.driver_rating),
-  };
-}
-
-function mapDriver(row: Record<string, unknown>): Driver {
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    phone: String(row.phone),
-    car: String(row.car),
-    color: String(row.color),
-    plate: String(row.plate),
-    seats: Number(row.seats),
-    rating: Number(row.rating),
-    payoutCents: Number(row.payout_cents),
-    activeRides: Number(row.active_rides ?? 0),
-    onRide: Number(row.on_ride ?? 0) > 0,
-  };
-}
-
-function mapMessage(row: Record<string, unknown>): RideMessage {
-  return {
-    id: Number(row.id),
-    body: String(row.body),
-    author: String(row.author) as RideMessage["author"],
-    createdAt: String(row.created_at),
-  };
-}
-
-function rideSelect() {
-  return `
-    SELECT rides.*,
-      drivers.name AS driver_name,
-      drivers.car AS driver_car,
-      drivers.color AS driver_color,
-      drivers.plate AS driver_plate,
-      drivers.seats AS driver_seats,
-      drivers.rating AS driver_rating
-    FROM rides
-    LEFT JOIN drivers ON drivers.id = rides.driver_id
-  `;
-}
-
-function hydrate(row: Record<string, unknown>): Ride {
-  const id = String(row.id);
-  const messages = db()
-    .prepare("SELECT * FROM messages WHERE ride_id = ? ORDER BY id ASC")
-    .all(id)
-    .map((item) => mapMessage(item));
-  const route = getRoute(String(row.route_id));
-  return {
-    id,
-    customerName: String(row.customer_name),
-    phone: text(row, "phone"),
-    email: text(row, "email"),
-    pickupAddress: String(row.pickup_address),
-    routeId: String(row.route_id),
-    routeName: route?.name ?? String(row.route_id),
-    scheduledAt: String(row.scheduled_at),
-    partySize: Number(row.party_size),
-    notes: text(row, "notes"),
-    vibe: text(row, "vibe"),
-    status: String(row.status) as RideStatus,
-    driverId: text(row, "driver_id"),
-    driver: publicDriver(row),
-    pickupTime: text(row, "pickup_time"),
-    priceCents: Number(row.price_cents),
-    dispatchNote: text(row, "dispatch_note"),
-    cancelReason: text(row, "cancel_reason"),
-    payoutCents: num(row, "payout_cents"),
-    rating: num(row, "rating"),
-    reviewComment: text(row, "review_comment"),
-    mood: text(row, "mood"),
-    persona: text(row, "persona"),
-    personaDetail: text(row, "persona_detail"),
-    interests: text(row, "interests"),
-    playlist: parseJson<Ride["playlist"]>(row.playlist),
-    narration: parseJson<Ride["narration"]>(row.narration),
-    riderBrief: parseJson<Ride["riderBrief"]>(row.rider_brief),
-    narrationIndex: Number(row.narration_index ?? 0),
-    followUps: parseJson<string[]>(row.follow_ups),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-    messages,
-  };
 }
 
 function parseJson<T>(value: unknown): T | null {
@@ -181,104 +43,124 @@ export function logActivity(input: {
     );
 }
 
-export function listActivity(limit = 60): ActivityItem[] {
-  const rows = db()
-    .prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?")
-    .all(limit);
-  return rows.map((row) => {
-    let detail: unknown = null;
-    if (row.detail != null) {
-      try {
-        detail = JSON.parse(String(row.detail));
-      } catch {
-        detail = String(row.detail);
-      }
-    }
-    return {
-      id: Number(row.id),
-      kind: String(row.kind) as ActivityItem["kind"],
-      title: String(row.title),
-      detail,
-      rideId: row.ride_id == null ? null : String(row.ride_id),
-      createdAt: String(row.created_at),
-    };
-  });
+export function listActivity(limit = 40): ActivityItem[] {
+  const rows = db().prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit);
+  return rows.map((row) => ({
+    id: Number(row.id),
+    kind: String(row.kind) as ActivityItem["kind"],
+    title: String(row.title),
+    rideId: row.ride_id == null ? null : String(row.ride_id),
+    createdAt: String(row.created_at),
+  }));
 }
 
-export function listDrivers(): Driver[] {
-  const rows = db()
-    .prepare(
-      `SELECT drivers.*,
-        (SELECT COUNT(*) FROM rides WHERE rides.driver_id = drivers.id AND rides.status IN ('confirmed', 'en_route')) AS active_rides,
-        (SELECT COUNT(*) FROM rides WHERE rides.driver_id = drivers.id AND rides.status = 'en_route') AS on_ride
-       FROM drivers
-       ORDER BY drivers.name`,
-    )
-    .all();
-  return rows.map((row) => mapDriver(row));
+function messagesFor(rideId: string): RideMessage[] {
+  return db()
+    .prepare("SELECT author, body FROM messages WHERE ride_id = ? ORDER BY id ASC")
+    .all(rideId)
+    .map((row) => ({
+      from: String(row.author) as RideMessage["from"],
+      text: String(row.body),
+    }));
 }
 
-export function getDriver(id: string) {
-  return listDrivers().find((driver) => driver.id === id) ?? null;
+function hydrate(row: Record<string, unknown>): StoredRide {
+  const extra = row.extra_minutes == null ? null : Number(row.extra_minutes);
+  const talk = text(row, "talk");
+  const rideType = text(row, "ride_type");
+  const status = String(row.status);
+  return {
+    rideId: String(row.id),
+    status: (STATUSES.includes(status as RideStatus) ? status : "talking") as RideStatus,
+    pickup: text(row, "pickup"),
+    destination: text(row, "destination"),
+    mood: text(row, "mood"),
+    talk: talk === "silence" || talk === "if_they_start" || talk === "chat" ? talk : null,
+    extraMinutes: extra,
+    rideType: rideType === "direct" || rideType === "scenic" || rideType === "reset" ? rideType : null,
+    urgent: Number(row.urgent) === 1,
+    fare: text(row, "fare"),
+    accepted: Number(row.accepted) === 1,
+    messages: messagesFor(String(row.id)),
+    plan: parseJson<RidePlan>(row.plan),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
 }
 
-export function getRide(id: string) {
-  const row = db().prepare(`${rideSelect()} WHERE rides.id = ?`).get(id);
-  return row ? hydrate(row) : null;
-}
-
-export function listRides(status?: string) {
-  let filter = status?.trim() || undefined;
-  if (filter === "all") filter = undefined;
-  if (filter === "new") filter = "requested";
-  if (filter && !STATUSES.includes(filter as RideStatus)) {
-    throw new HttpError(400, "Unknown status filter");
-  }
-  const rows = filter
-    ? db().prepare(`${rideSelect()} WHERE rides.status = ?`).all(filter)
-    : db().prepare(rideSelect()).all();
-  return rows
-    .map((row) => hydrate(row))
-    .sort((a, b) => RANK[a.status] - RANK[b.status] || b.createdAt.localeCompare(a.createdAt));
+export function toPublic(ride: StoredRide): Ride {
+  return {
+    rideId: ride.rideId,
+    status: ride.status,
+    pickup: ride.pickup,
+    destination: ride.destination,
+    mood: ride.mood,
+    talk: ride.talk,
+    extraMinutes: ride.extraMinutes,
+    rideType: ride.rideType,
+    urgent: ride.urgent,
+    fare: ride.fare,
+    accepted: ride.accepted,
+    messages: ride.messages,
+    plan: ride.plan,
+    updatedAt: ride.updatedAt,
+  };
 }
 
 function requireRide(id: string) {
-  const ride = getRide(id);
-  if (!ride) throw new HttpError(404, "Ride not found");
-  return ride;
+  const row = db().prepare("SELECT * FROM rides WHERE id = ?").get(id);
+  if (!row) throw new HttpError(404, "Ride not found");
+  return hydrate(row);
+}
+
+export function getPublicRide(id: string) {
+  const row = db().prepare("SELECT * FROM rides WHERE id = ?").get(id);
+  return row ? toPublic(hydrate(row)) : null;
+}
+
+function compareRides(a: StoredRide, b: StoredRide) {
+  const urgentA = a.urgent && a.status !== "done" ? 0 : 1;
+  const urgentB = b.urgent && b.status !== "done" ? 0 : 1;
+  if (urgentA !== urgentB) return urgentA - urgentB;
+  const doneA = a.status === "done" ? 1 : 0;
+  const doneB = b.status === "done" ? 1 : 0;
+  if (doneA !== doneB) return doneA - doneB;
+  return b.createdAt.localeCompare(a.createdAt);
+}
+
+export function listBoard() {
+  const rows = db().prepare("SELECT * FROM rides WHERE status != 'talking'").all();
+  return rows.map((row) => hydrate(row)).sort(compareRides).map((ride) => toPublic(ride));
 }
 
 function newRideId() {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const alphabet = "23456789abcdefghjkmnpqrstuvwxyz";
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    let id = "LM-";
-    for (let index = 0; index < 4; index += 1) {
-      id += alphabet[Math.floor(Math.random() * alphabet.length)];
-    }
+    let id = "r_";
+    for (let index = 0; index < 4; index += 1) id += alphabet[Math.floor(Math.random() * alphabet.length)];
     if (!db().prepare("SELECT id FROM rides WHERE id = ?").get(id)) return id;
   }
   throw new HttpError(500, "Could not allocate a ride id");
 }
 
-function demoEnabled(url: string | undefined, skip: boolean) {
-  if (skip) return false;
-  const flag = process.env.GROK_DEMO_AGENT;
-  if (flag === "false" || flag === "0") return false;
-  if (flag === "true" || flag === "1") return true;
-  return !url;
+function addMessage(rideId: string, from: RideMessage["from"], body: string) {
+  const now = new Date().toISOString();
+  db().prepare("INSERT INTO messages (ride_id, author, body, created_at) VALUES (?, ?, ?, ?)").run(rideId, from, body, now);
+  db().prepare("UPDATE rides SET updated_at = ? WHERE id = ?").run(now, rideId);
 }
 
-async function deliver<T extends { event: string }>(
+async function deliver(
   envName: string,
   url: string | undefined,
-  payload: T,
+  payload: { event: string; [key: string]: unknown },
   rideId: string,
 ) {
   const body = { ...payload, sentAt: new Date().toISOString() };
+  const label = payload.event === "intake.message" ? "Intake" : "Dispatch";
   if (!url) {
     logActivity({
       kind: "webhook",
-      title: `Webhook ${payload.event} logged (${envName} unset)`,
+      title: `${label} webhook logged (${envName} unset)`,
       detail: body,
       rideId,
     });
@@ -293,405 +175,232 @@ async function deliver<T extends { event: string }>(
     });
     logActivity({
       kind: "webhook",
-      title: `Webhook ${payload.event} delivered (${response.status})`,
+      title: `${label} webhook delivered (${response.status})`,
       detail: { url, status: response.status, payload: body },
       rideId,
     });
   } catch (error) {
     logActivity({
       kind: "webhook",
-      title: `Webhook ${payload.event} failed`,
+      title: `${label} webhook failed`,
       detail: { url, error: error instanceof Error ? error.message : String(error), payload: body },
       rideId,
     });
   }
 }
 
-function scheduleAgent(
-  rideId: string,
-  event: "booking.requested" | "ride.started" | "ride.completed" | "ride.cancelled" | "ride.driver_issue",
-  delay: number,
-) {
-  setTimeout(() => {
-    void import("@/lib/agent")
-      .then((mod) => {
-        if (event === "booking.requested") mod.runBookingAgent(rideId);
-        else mod.runRideEventAgent(rideId, event);
-      })
-      .catch((error) => {
-        console.error(error);
-        logActivity({
-          kind: "agent",
-          title: `Grok failed on ${rideId}`,
-          detail: { error: error instanceof Error ? error.message : String(error), event },
-          rideId,
-        });
-      });
-  }, delay);
-}
-
-function clean(value: unknown, max: number) {
-  if (typeof value !== "string") return "";
-  return value.trim().slice(0, max);
-}
-
-export async function createRide(input: Record<string, unknown>, options?: { skipDemoAgent?: boolean }) {
-  const customerName = clean(input.customerName, 80);
-  const phone = clean(input.phone, 40);
-  const email = clean(input.email, 120);
-  const pickupAddress = clean(input.pickupAddress, 160);
-  const routeId = clean(input.routeId, 80);
-  const notes = clean(input.notes, 400);
-  const vibe = clean(input.vibe, 40);
-  const mood = clean(input.mood, 40);
-  const persona = clean(input.persona, 40);
-  const personaDetail = clean(input.personaDetail, 160);
-  const interests = clean(input.interests, 200);
-  const partySize = Number(input.partySize);
-  const scheduledRaw = clean(input.scheduledAt, 40);
-
-  if (customerName.length < 2) throw new HttpError(400, "Tell us your name");
-  if (!phone && !email) throw new HttpError(400, "Add a phone number or an email");
-  if (phone && phone.replace(/\D/g, "").length < 10) throw new HttpError(400, "That phone number looks short");
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "That email doesn't look right");
-  if (pickupAddress.length < 4) throw new HttpError(400, "Where should we pick you up?");
-  const route = getRoute(routeId);
-  if (!route) throw new HttpError(400, "Pick a route from the list");
-  if (!vibe) throw new HttpError(400, "Pick a vibe");
-  if (!Number.isInteger(partySize) || partySize < 1 || partySize > 6) {
-    throw new HttpError(400, "Party size has to be from 1 to 6");
-  }
-  const scheduledAt = parsePickup(scheduledRaw);
-  if (!scheduledAt) throw new HttpError(400, "Choose a date and time");
-  const when = new Date(scheduledAt).getTime();
-  if (when < Date.now() - 24 * 3600 * 1000) throw new HttpError(400, "That pickup time is too far in the past");
-  if (when > Date.now() + 120 * 86400000) throw new HttpError(400, "Bookings only go out about four months");
-
-  const id = newRideId();
+function saveFiling(rideId: string, filing: Filing) {
   const now = new Date().toISOString();
   db()
     .prepare(
-      `INSERT INTO rides (
-        id, customer_name, phone, email, pickup_address, route_id, scheduled_at, party_size,
-        notes, vibe, mood, persona, persona_detail, interests, status, price_cents, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?)`,
+      `UPDATE rides SET
+        status = 'filed', pickup = ?, destination = ?, mood = ?, talk = ?, extra_minutes = ?, ride_type = ?,
+        urgent = ?, fare = ?, accepted = 0, plan = NULL, updated_at = ?
+       WHERE id = ?`,
     )
     .run(
-      id,
-      customerName,
-      phone || null,
-      email || null,
-      pickupAddress,
-      route.id,
-      scheduledAt,
-      partySize,
-      notes || null,
-      vibe,
-      mood || null,
-      persona || null,
-      personaDetail || null,
-      interests || null,
-      route.priceCents,
+      filing.pickup,
+      filing.destination,
+      filing.mood,
+      filing.talk,
+      filing.extraMinutes,
+      filing.rideType,
+      filing.urgent ? 1 : 0,
+      filing.fare,
       now,
-      now,
+      rideId,
     );
+}
 
-  const url = process.env.GROK_WEBHOOK_URL_BOOKING;
-  const demo = demoEnabled(url, options?.skipDemoAgent === true);
-  writePlan(
-    id,
-    {
-      mood: mood || null,
-      persona: persona || null,
-      personaDetail: personaDetail || null,
-      interests: interests || null,
-      routeId: route.id,
-      lockRoute: !mood,
-    },
-    demo ? "silent" : "system",
-  );
-  const ride = requireRide(id);
+function savePlan(rideId: string, plan: RidePlan) {
+  const now = new Date().toISOString();
+  db()
+    .prepare("UPDATE rides SET status = 'assigned', plan = ?, updated_at = ? WHERE id = ?")
+    .run(JSON.stringify(plan), now, rideId);
+}
+
+function alignWithRoute(filing: Filing) {
+  const route = chooseRoute(filing);
+  if (!route.direct) return filing;
+  return {
+    ...filing,
+    extraMinutes: 0 as const,
+    rideType: "direct" as const,
+    fare: chooseFare(0, filing.urgent),
+  };
+}
+
+export async function fileRide(id: string, input: Record<string, unknown>, options?: { skipFallback?: boolean }) {
+  const existing = requireRide(id);
+  if (existing.status !== "talking" && existing.status !== "filed") {
+    throw new HttpError(409, "This ride can't be filed now");
+  }
+  const filing = alignWithRoute(filingFrom(existing.messages, input));
+  saveFiling(id, filing);
+  logActivity({
+    kind: "agent",
+    title: `Filed ${id} · ${filing.destination} · ${filing.urgent ? "direct · urgent" : `${filing.extraMinutes} min · ${filing.talk}`}`,
+    detail: filing,
+    rideId: id,
+  });
+  const filed = requireRide(id);
   await deliver(
-    "GROK_WEBHOOK_URL_BOOKING",
-    url,
-    { event: "booking.requested", ride, drivers: listDrivers() },
+    "GROK_WEBHOOK_URL_DISPATCH",
+    process.env.GROK_WEBHOOK_URL_DISPATCH,
+    {
+      event: "dispatch.filed",
+      ride: toPublic(filed),
+      catalog: catalogForAgent(),
+      soundtracks,
+      drivers: drivers.map((driver) => driver.name),
+    },
     id,
   );
-  if (demoEnabled(url, options?.skipDemoAgent === true)) {
-    scheduleAgent(id, "booking.requested", 1800);
+  if (!options?.skipFallback && shouldFallback(process.env.GROK_WEBHOOK_URL_DISPATCH)) {
+    const plan = buildPlan(filing);
+    applyPlan(id, plan);
   }
-  return ride;
+  return toPublic(requireRide(id));
 }
 
-export function assignRide(input: {
-  rideId: string;
-  driverId: string;
-  pickupTime: string;
-  note?: string | null;
-  actor: Actor;
-}) {
-  const ride = requireRide(input.rideId);
-  if (ride.status === "completed" || ride.status === "cancelled" || ride.status === "en_route") {
-    throw new HttpError(409, `Can't assign a ride that is ${ride.status.replaceAll("_", " ")}`);
+function applyPlan(id: string, plan: RidePlan) {
+  const before = requireRide(id);
+  if (before.status !== "filed" && before.status !== "assigned") {
+    throw new HttpError(409, "File the ride before planning it");
   }
-  const driver = getDriver(input.driverId);
-  if (!driver) throw new HttpError(400, "Unknown driver");
-  const pickupTime = parsePickup(input.pickupTime);
-  if (!pickupTime) throw new HttpError(400, "pickupTime must be an ISO time or Ann Arbor local time");
-  const now = new Date().toISOString();
-  db()
-    .prepare(
-      `UPDATE rides
-       SET driver_id = ?, pickup_time = ?, dispatch_note = ?, status = 'confirmed', updated_at = ?
-       WHERE id = ?`,
-    )
-    .run(driver.id, pickupTime, input.note?.trim() || null, now, ride.id);
-  const who = input.actor === "grok" ? "Grok" : "Dispatch";
-  logActivity({
-    kind: input.actor === "grok" ? "agent" : "driver",
-    title: `${who} assigned ${driver.name} to ${ride.id}`,
-    detail: { driverId: driver.id, pickupTime, note: input.note ?? null },
-    rideId: ride.id,
-  });
-  return requireRide(ride.id);
-}
-
-export async function setStatus(input: {
-  rideId: string;
-  status: string;
-  reason?: string | null;
-  actor: Actor;
-  skipDemoAgent?: boolean;
-}) {
-  const ride = requireRide(input.rideId);
-  if (!STATUSES.includes(input.status as RideStatus)) throw new HttpError(400, "Unknown status");
-  const status = input.status as RideStatus;
-  if (!TRANSITIONS[ride.status].includes(status)) {
-    throw new HttpError(409, `Can't move ${ride.id} from ${ride.status.replaceAll("_", " ")} to ${status.replaceAll("_", " ")}`);
-  }
-  if (status === "confirmed" && !ride.driverId) {
-    throw new HttpError(400, "Assign a driver before confirming");
-  }
-  const now = new Date().toISOString();
-  db()
-    .prepare("UPDATE rides SET status = ?, cancel_reason = ?, updated_at = ? WHERE id = ?")
-    .run(status, input.reason?.trim() || ride.cancelReason, now, ride.id);
-  const who = input.actor === "grok" ? "Grok" : "Dispatch";
-  logActivity({
-    kind: input.actor === "grok" ? "agent" : "driver",
-    title: `${who} set ${ride.id} to ${status.replaceAll("_", " ")}`,
-    detail: { from: ride.status, to: status, reason: input.reason ?? null },
-    rideId: ride.id,
-  });
-  const updated = requireRide(ride.id);
-  const event =
-    status === "completed"
-      ? "ride.completed"
-      : status === "cancelled"
-        ? "ride.cancelled"
-        : status === "needs_reassignment"
-          ? "ride.driver_issue"
-          : status === "en_route"
-            ? "ride.started"
-            : null;
-  if (event) {
-    const url = process.env.GROK_WEBHOOK_URL_RIDE_EVENT;
-    await deliver(
-      "GROK_WEBHOOK_URL_RIDE_EVENT",
-      url,
-      {
-        event,
-        reason: input.reason ?? null,
-        ride: updated,
-        driver: updated.driver,
-        suggestedPayoutCents: Math.round(updated.priceCents * 0.7),
-      },
-      ride.id,
-    );
-    if (input.actor !== "grok" && demoEnabled(url, input.skipDemoAgent === true)) {
-      scheduleAgent(ride.id, event, 1000);
-    }
-  }
-  return updated;
-}
-
-export function addMessage(input: { rideId: string; body: string; author: RideMessage["author"] }) {
-  const ride = requireRide(input.rideId);
-  const body = input.body.trim();
-  if (!body) throw new HttpError(400, "Message is empty");
-  if (body.length > 700) throw new HttpError(400, "Message is too long");
-  const now = new Date().toISOString();
-  db()
-    .prepare("INSERT INTO messages (ride_id, body, author, created_at) VALUES (?, ?, ?, ?)")
-    .run(ride.id, body, input.author, now);
-  db().prepare("UPDATE rides SET updated_at = ? WHERE id = ?").run(now, ride.id);
-  const who = input.author === "grok" ? "Grok" : input.author === "driver" ? ride.driver?.name ?? "Driver" : "Lumen";
-  logActivity({
-    kind: input.author === "grok" ? "agent" : input.author === "driver" ? "driver" : "system",
-    title: `${who} messaged ${ride.customerName.split(" ")[0]}`,
-    detail: { body },
-    rideId: ride.id,
-  });
-  return requireRide(ride.id);
-}
-
-export function postPayout(input: { rideId: string; amountCents?: number; note?: string | null; actor: Actor }) {
-  const ride = requireRide(input.rideId);
-  if (ride.status !== "completed") throw new HttpError(409, "Payouts are posted after the ride is completed");
-  if (!ride.driverId || !ride.driver) throw new HttpError(409, "This ride has no driver to pay");
-  if (ride.payoutCents != null) throw new HttpError(409, "Payout already posted");
-  const amount = input.amountCents ?? Math.round(ride.priceCents * 0.7);
-  if (!Number.isInteger(amount) || amount <= 0 || amount > 100000) {
-    throw new HttpError(400, "amountCents must be a positive whole number of cents");
-  }
-  const now = new Date().toISOString();
-  db().prepare("UPDATE rides SET payout_cents = ?, updated_at = ? WHERE id = ?").run(amount, now, ride.id);
-  db().prepare("UPDATE drivers SET payout_cents = payout_cents + ? WHERE id = ?").run(amount, ride.driverId);
-  logActivity({
-    kind: input.actor === "grok" ? "agent" : "driver",
-    title: `Payout ${money(amount)} posted to ${ride.driver.name}`,
-    detail: { amountCents: amount, note: input.note ?? null, driverId: ride.driverId },
-    rideId: ride.id,
-  });
-  return requireRide(ride.id);
-}
-
-export function reviewRide(rideId: string, rating: number, comment?: string) {
-  const ride = requireRide(rideId);
-  if (ride.status !== "completed") throw new HttpError(409, "You can rate the ride after it's completed");
-  if (ride.rating != null) throw new HttpError(409, "This ride already has a rating");
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    throw new HttpError(400, "Rating has to be a whole number from 1 to 5");
-  }
-  const note = comment?.trim().slice(0, 280) || null;
-  const now = new Date().toISOString();
-  db()
-    .prepare("UPDATE rides SET rating = ?, review_comment = ?, updated_at = ? WHERE id = ?")
-    .run(rating, note, now, ride.id);
-  logActivity({
-    kind: "system",
-    title: `${ride.customerName.split(" ")[0]} rated ${ride.id} a ${rating}`,
-    detail: { rating, comment: note },
-    rideId: ride.id,
-  });
-  return requireRide(ride.id);
-}
-
-export function writePlan(
-  rideId: string,
-  body: {
-    mood?: string | null;
-    persona?: string | null;
-    personaDetail?: string | null;
-    interests?: string | null;
-    routeId?: string | null;
-    lockRoute?: boolean;
-    playlist?: Playlist | null;
-    narration?: NarrationLine[] | null;
-    riderBrief?: RiderBrief | null;
-  },
-  actor: "grok" | "system" | "silent",
-) {
-  const ride = requireRide(rideId);
-  const plan = buildPlan({
-    customerName: ride.customerName,
-    mood: body.mood ?? ride.mood,
-    persona: body.persona ?? ride.persona,
-    personaDetail: body.personaDetail ?? ride.personaDetail,
-    interests: body.interests ?? ride.interests,
-    routeId: body.routeId ?? ride.routeId,
-    lockRoute: body.lockRoute,
-  });
-  const narration = body.narration?.length ? normalizeNarration(body.narration, plan.narration) : plan.narration;
-  const playlist = body.playlist?.name ? body.playlist : plan.playlist;
-  const riderBrief = body.riderBrief?.headline ? body.riderBrief : plan.riderBrief;
+  savePlan(id, plan);
   const route = getRoute(plan.routeId);
-  if (!route) throw new HttpError(400, "Unknown route");
-  const now = new Date().toISOString();
-  db()
-    .prepare(
-      `UPDATE rides SET route_id = ?, price_cents = ?, mood = ?, persona = ?, persona_detail = ?, interests = ?,
-        playlist = ?, narration = ?, rider_brief = ?, follow_ups = ?, narration_index = 0, updated_at = ?
-       WHERE id = ?`,
-    )
-    .run(
-      route.id,
-      route.priceCents,
-      plan.mood,
-      plan.persona,
-      (body.personaDetail ?? ride.personaDetail) || null,
-      (body.interests ?? ride.interests) || null,
-      JSON.stringify(playlist),
-      JSON.stringify(narration),
-      JSON.stringify(riderBrief),
-      JSON.stringify(plan.followUps),
-      now,
-      ride.id,
+  logActivity({
+    kind: "agent",
+    title: `Plan for ${id} · ${plan.driverName} · ${plan.routeId} · ${plan.soundtrackName ?? "no soundtrack"}`,
+    detail: plan,
+    rideId: id,
+  });
+  if (before.status !== "assigned") {
+    const ride = requireRide(id);
+    addMessage(
+      id,
+      "grok",
+      confirmation({
+        urgent: ride.urgent,
+        driverName: plan.driverName ?? "Your driver",
+        routeName: route?.name ?? plan.routeId,
+        soundtrackName: plan.soundtrackName,
+        pickup: ride.pickup ?? "Central Campus",
+        pickupTime: plan.pickupTime,
+        fare: ride.fare ?? "",
+      }),
     );
-  if (actor === "grok") {
+  }
+}
+
+export function planRide(id: string, input: Record<string, unknown>) {
+  const ride = requireRide(id);
+  const plan = planFrom(ride, input);
+  applyPlan(id, plan);
+  return toPublic(requireRide(id));
+}
+
+async function fallbackIntake(id: string) {
+  const ride = requireRide(id);
+  if (ride.status !== "talking") return;
+  const text = riderTranscript(ride.messages);
+  const question = nextQuestion(text);
+  if (question) {
+    const last = ride.messages[ride.messages.length - 1];
+    if (!(last?.from === "grok" && last.text === question)) {
+      addMessage(id, "grok", question);
+      const topic = question.startsWith("Where") ? "a destination" : question.includes("extra minutes") ? "extra minutes" : "talk preference";
+      logActivity({ kind: "agent", title: `Grok asked ${id} for ${topic}`, detail: { question }, rideId: id });
+    }
+    return;
+  }
+  await fileRide(id, {});
+}
+
+export async function postRiderMessage(rideId: string | null, raw: string, options?: { skipFallback?: boolean }) {
+  const body = raw.trim();
+  if (!body) throw new HttpError(400, "Message is empty");
+  if (body.length > 500) throw new HttpError(400, "Message is too long");
+
+  let id = rideId;
+  if (!id) {
+    id = newRideId();
+    const now = new Date().toISOString();
+    db()
+      .prepare("INSERT INTO rides (id, status, urgent, accepted, created_at, updated_at) VALUES (?, 'talking', 0, 0, ?, ?)")
+      .run(id, now, now);
+  }
+
+  const ride = requireRide(id);
+  if (ride.status !== "talking") throw new HttpError(409, "This ride is already filed");
+  addMessage(id, "rider", body);
+  const current = requireRide(id);
+  await deliver(
+    "GROK_WEBHOOK_URL_INTAKE",
+    process.env.GROK_WEBHOOK_URL_INTAKE,
+    {
+      event: "intake.message",
+      ride: toPublic(current),
+      message: { from: "rider", text: body },
+      missing: missingFields(riderTranscript(current.messages)),
+    },
+    id,
+  );
+  if (!options?.skipFallback && shouldFallback(process.env.GROK_WEBHOOK_URL_INTAKE)) {
+    await fallbackIntake(id);
+  }
+  return toPublic(requireRide(id));
+}
+
+function setStatus(id: string, status: RideStatus) {
+  db().prepare("UPDATE rides SET status = ?, updated_at = ? WHERE id = ?").run(status, new Date().toISOString(), id);
+}
+
+export function applyAction(id: string, action: string) {
+  const ride = requireRide(id);
+  if (action === "accept") {
+    if (ride.status !== "assigned") throw new HttpError(409, "This ride isn't ready to accept");
+    if (ride.accepted) throw new HttpError(409, "Already accepted");
+    if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");
+    db().prepare("UPDATE rides SET accepted = 1, updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
     logActivity({
-      kind: "agent",
-      title: `Grok wrote the tour for ${ride.customerName}`,
-      detail: { routeId: route.id, playlist: playlist.name, stops: narration.length, mood: plan.mood, persona: plan.persona },
-      rideId: ride.id,
+      kind: "driver",
+      title: `${ride.plan.driverName} accepted ${id}`,
+      rideId: id,
     });
-  } else if (actor === "system") {
+  } else if (action === "start") {
+    if (!ride.accepted) throw new HttpError(409, "Accept the ride first");
+    if (ride.status !== "assigned") throw new HttpError(409, "This ride can't be started");
+    setStatus(id, "en_route");
+    logActivity({ kind: "driver", title: `${ride.plan?.driverName ?? "Driver"} started ${id}`, rideId: id });
+  } else if (action === "shorten") {
+    if (ride.status !== "assigned" && ride.status !== "en_route") throw new HttpError(409, "This ride can't be shortened");
+    if (!ride.plan || !ride.destination) throw new HttpError(409, "This ride has no route yet");
+    const direct = chooseRoute({
+      destination: ride.destination,
+      extraMinutes: 0,
+      rideType: "direct",
+      urgent: false,
+    });
+    if (ride.plan.routeId === direct.routeId) throw new HttpError(409, "Already on the direct route");
+    const plan: RidePlan = { ...ride.plan, routeId: direct.routeId, brief: shortenedBrief(ride.plan.brief) };
+    db()
+      .prepare("UPDATE rides SET plan = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(plan), new Date().toISOString(), id);
     logActivity({
-      kind: "system",
-      title: `Fallback tour plan stored for ${ride.id}`,
-      detail: { routeId: route.id, playlist: playlist.name, stops: narration.length },
-      rideId: ride.id,
+      kind: "driver",
+      title: `Driver shortened ${id} to ${direct.routeId}`,
+      detail: { from: ride.plan.routeId, to: direct.routeId },
+      rideId: id,
     });
+    addMessage(id, "grok", `Shortened to the ${direct.name} route.`);
+  } else if (action === "complete") {
+    if (ride.status !== "en_route") throw new HttpError(409, "Start the ride before completing it");
+    setStatus(id, "done");
+    logActivity({ kind: "driver", title: `${ride.plan?.driverName ?? "Driver"} completed ${id}`, rideId: id });
+  } else {
+    throw new HttpError(400, "Unknown action");
   }
-  return requireRide(ride.id);
-}
-
-function normalizeNarration(raw: NarrationLine[], fallback: NarrationLine[]) {
-  const lines: NarrationLine[] = [];
-  for (const item of raw) {
-    if (!item || typeof item.waypointId !== "string" || typeof item.text !== "string" || !item.text.trim()) continue;
-    const known = landmarkById(item.waypointId);
-    const prior = fallback.find((line) => line.waypointId === item.waypointId);
-    lines.push({
-      waypointId: item.waypointId,
-      title: item.title || known?.name || prior?.title || item.waypointId,
-      lat: typeof item.lat === "number" ? item.lat : known?.lat ?? prior?.lat ?? 42.28,
-      lng: typeof item.lng === "number" ? item.lng : known?.lng ?? prior?.lng ?? -83.74,
-      text: item.text.trim(),
-      tip: item.tip || known?.tip || prior?.tip || "",
-    });
-  }
-  return lines.length > 0 ? lines : fallback;
-}
-
-export function setNarrationIndex(rideId: string, index: number) {
-  const ride = requireRide(rideId);
-  const count = ride.narration?.length ?? 0;
-  if (!count) throw new HttpError(409, "This ride doesn't have a script yet");
-  if (!Number.isInteger(index) || index < 0 || index >= count) {
-    throw new HttpError(400, "That stop isn't on the script");
-  }
-  db()
-    .prepare("UPDATE rides SET narration_index = ?, updated_at = ? WHERE id = ?")
-    .run(index, new Date().toISOString(), ride.id);
-  return requireRide(ride.id);
-}
-
-export function rememberFollowUps(rideId: string, items: string[]) {
-  db()
-    .prepare("UPDATE rides SET follow_ups = ?, updated_at = ? WHERE id = ?")
-    .run(JSON.stringify(items), new Date().toISOString(), rideId);
-  return requireRide(rideId);
-}
-
-export function board() {
-  return { rides: listRides(), drivers: listDrivers(), activity: listActivity(80) };
-}
-
-export function firstName(name: string) {
-  return name.trim().split(/\s+/)[0] || name;
-}
-
-export function pickupLabel(iso: string) {
-  return formatWhen(iso);
+  return toPublic(requireRide(id));
 }

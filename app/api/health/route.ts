@@ -3,5 +3,5 @@ import { respond } from "@/lib/http";
 
 export async function GET() {
   await connection();
-  return respond(() => ({ ok: true, service: "lumen", time: new Date().toISOString() }));
+  return respond(() => ({ ok: true, service: "the-long-way", time: new Date().toISOString() }));
 }

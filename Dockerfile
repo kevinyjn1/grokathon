@@ -6,6 +6,6 @@ COPY . .
 RUN npm run build
 ENV NODE_ENV=production
 ENV PORT=4721
-ENV AGENT_API_KEY=lumen-demo-key
+ENV AGENT_API_KEY=long-way-demo-key
 EXPOSE 4721
 CMD ["npm", "start"]
