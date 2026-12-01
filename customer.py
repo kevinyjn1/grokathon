@@ -20,7 +20,8 @@ class Customer(Desk):
     def do_GET(self):
         path = self.url_path()
         if path == "/api/health":
-            self.send_json(200, {"ok": True, "role": "customer"})
+            port = env("CREW_PORT") or "8643"
+            self.send_json(200, {"ok": True, "role": "customer", "crew": f"http://127.0.0.1:{port}"})
             return
         if path == "/api/catalog":
             self.send_json(200, {"pickup": "Ross", "routes": public_catalog()})
@@ -40,6 +41,9 @@ class Customer(Desk):
             return
         if path == "/stage":
             self.serve_file("stage.html")
+            return
+        if path == "/kit":
+            self.serve_file("kit.html")
             return
         self.serve_file(path.lstrip("/"))
 

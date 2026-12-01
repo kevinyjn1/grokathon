@@ -356,6 +356,7 @@ def run_cases(customer, crew, public_port):
         ("whole call", whole_call),
         ("launcher stops", launcher_stops),
         ("contract", contract_shapes),
+        ("desk fields", desk_fields),
     ):
         try:
             fn(customer, crew)
@@ -967,6 +968,14 @@ def contract_shapes(customer, crew):
         {"rideId": "ride_x", "answer": "hold", "driverName": None, "pickupInMinutes": None, "reason": "Nobody is free."},
     )
     print("pass contract")
+
+
+def desk_fields(customer, crew):
+    status, health = call("GET", f"{customer}/api/health")
+    assert status == 200 and health.get("crew") == crew, health
+    status, _body = call("GET", f"{customer}/kit")
+    assert status == 200, status
+    print("pass desk fields")
 
 
 def quote(customer):

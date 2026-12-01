@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Long Way parts</title>
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="kit">
+    <header>
+      <h1 class="t30">Parts</h1>
+      <p class="muted">Every part, in every state. Made-up data. No back end.</p>
+    </header>
+
+    <section>
+      <h2 class="t22">Route strip</h2>
+      <div class="kit-row">
+        <div class="kit-card" id="strip-scenic"><p class="t13 muted">The long way</p></div>
+        <div class="kit-card" id="strip-direct"><p class="t13 muted">Direct</p></div>
+        <div class="office-bg" id="strip-signal" style="width:320px"><p class="t13 on-muted">On the Grok panel</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Map</h2>
+      <div class="kit-row">
+        <div class="kit-card"><p class="t13 muted">Before a choice</p><div id="map-both" class="map" style="height:220px"></div></div>
+        <div class="kit-card"><p class="t13 muted">The long way chosen</p><div id="map-chosen" class="map" style="height:220px"></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Chips</h2>
+      <div class="chips">
+        <button class="chip" type="button" aria-pressed="false">Duderstadt</button>
+        <button class="chip" type="button" aria-pressed="true">Union</button>
+        <button class="chip" type="button" aria-pressed="false">Gallup Park</button>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Segmented control</h2>
+      <div class="kit-row">
+        <div class="seg" style="width:320px">
+          <button type="button" aria-pressed="false">0</button>
+          <button type="button" aria-pressed="false">10</button>
+          <button type="button" aria-pressed="true">15</button>
+          <button type="button" aria-pressed="false">20</button>
+          <button type="button" aria-pressed="false">30</button>
+        </div>
+        <div class="seg small" style="width:240px">
+          <button type="button" aria-pressed="true">Free</button>
+          <button type="button" aria-pressed="false">Busy 30</button>
+          <button type="button" aria-pressed="false">Off</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Button</h2>
+      <div class="kit-row">
+        <button class="btn" type="button">Book the ride</button>
+        <button class="btn show-hover" type="button">Hover</button>
+        <button class="btn show-pressed" type="button">Pressed</button>
+        <button class="btn" type="button" disabled>Disabled</button>
+        <button class="btn is-loading" type="button" disabled>Booking</button>
+        <button class="btn ghost" type="button">Book another ride</button>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Pills</h2>
+      <div class="pills">
+        <span class="pill long">The long way</span>
+        <span class="pill assigned">Assigned</span>
+        <span class="pill direct">Direct</span>
+        <span class="pill wait"><i class="pulse-dot"></i>Grok is choosing</span>
+        <span class="pill urgent">Urgent</span>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Grok's words</h2>
+      <div class="kit-row">
+        <div class="words" style="width:300px">
+          <b>Grok, the office manager</b>
+          <p>You have 15 spare minutes and the long way needs 15, so I booked the scenic drive.</p>
+        </div>
+        <div class="words" style="width:300px">
+          <b>From the office</b>
+          <p>Pick up at Ross and take the long way to Duderstadt. The rider wants silence.</p>
+        </div>
+        <div class="office-bg" style="width:300px">
+          <p class="office-quote">Maya is free, 4 minutes away, and drives in silence.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Progress</h2>
+      <div class="kit-card">
+        <ol class="steps">
+          <li class="done">Requested</li>
+          <li class="done">Drive chosen</li>
+          <li class="now">Driver assigned</li>
+          <li>On the way</li>
+          <li>Arrived</li>
+        </ol>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Workflow</h2>
+      <div class="office-bg kit-row">
+        <div class="diagram" style="width:340px">
+          <div class="cols"><span>Customer app</span><span>Grok</span><span>Crew app</span></div>
+          <div class="arrow to-grok on"><i></i><b>booking</b></div>
+          <div class="arrow to-crew"><i></i><b>job with the drive</b></div>
+          <div class="arrow from-crew"><i></i><b>job and roster</b></div>
+          <div class="arrow to-crew"><i></i><b>driver and pickup time</b></div>
+        </div>
+        <div class="flow-card idle" style="width:300px">
+          <p class="t17">Intake</p>
+          <p class="on-muted">A booking will start this. Grok chooses the drive.</p>
+        </div>
+        <div class="flow-card working" style="width:300px">
+          <div class="flow-head"><span class="num"><i class="pulse-dot"></i></span><span class="name">Intake</span><span class="secs">8 s</span></div>
+          <p class="t15">Grok is deciding</p>
+          <div class="ph"></div><div class="ph"></div><div class="ph"></div>
+        </div>
+        <div class="flow-card done" style="width:320px">
+          <div class="flow-head"><span class="num">1</span><span class="name">Intake</span><span class="secs">12 s</span></div>
+          <p class="t12 on-muted">Webhook from the customer app <span class="run">run 0963d397</span></p>
+          <p class="t17">Chose the long way</p>
+          <div id="strip-card"></div>
+          <p class="office-quote">You have 15 spare minutes and the long way needs 15, so I booked the scenic drive.</p>
+          <p class="t12 on-muted">Posted the job to the crew app</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Job row</h2>
+      <div class="board">
+        <button class="job is-on" type="button"><i class="bar"></i><span class="job-main"><span class="row-top"><span class="t17">Duderstadt</span><span class="t17">$21</span></span><span class="pills"><span class="pill long">The long way</span><span class="pill assigned">Assigned</span></span><span class="t13 muted">Maya, pickup 11:46 PM</span></span></button>
+        <button class="job is-wait" type="button"><i class="bar"></i><span class="job-main"><span class="row-top"><span class="t17">Gallup Park</span><span class="t17">$19</span></span><span class="pills"><span class="pill long">The long way</span><span class="pill wait"><i class="pulse-dot"></i>Grok is choosing a driver</span></span><span class="t13 muted">9 seconds so far</span></span></button>
+        <button class="job is-urgent" type="button"><i class="bar"></i><span class="job-main"><span class="row-top"><span class="t17">Union</span><span class="t17">$7</span></span><span class="pills"><span class="pill direct">Direct</span><span class="pill urgent">Urgent</span></span><span class="t13 muted">Jonah, pickup 11:44 PM</span></span></button>
+        <button class="job is-done" type="button"><i class="bar"></i><span class="job-main"><span class="t17">Finished tonight</span><span class="t13 muted">2 rides</span></span></button>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Driver row</h2>
+      <div class="board">
+        <div class="driver is-on">
+          <div class="avatar">M</div>
+          <div><div class="t17">Maya</div><div class="t12 muted">Silence. Driving to Duderstadt</div></div>
+          <div class="seg small"><button type="button" aria-pressed="true">Free</button><button type="button" aria-pressed="false">Busy 30</button><button type="button" aria-pressed="false">Off</button></div>
+        </div>
+        <div class="driver">
+          <div class="avatar">P</div>
+          <div><div class="t17">Priya</div><div class="t12 muted">Talk to me. Free, 9 min away</div></div>
+          <div class="seg small"><button type="button" aria-pressed="false">Free</button><button type="button" aria-pressed="false">Busy 30</button><button type="button" aria-pressed="true">Off</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="t22">Phone frames</h2>
+      <div class="kit-row">
+        <div class="phone" aria-label="Rider phone">
+          <div class="screen">
+            <div class="status"><span>11:42 PM</span><span>The Long Way</span></div>
+            <div class="hero"><img src="photos/gallup.jpg" alt=""><div class="hero-copy"><h3 class="t22">Where to?</h3><p>Leaving from Ross</p></div></div>
+            <div class="pad"><p class="t13 muted">The form lives in this screen.</p></div>
+          </div>
+        </div>
+        <div class="phone driver" aria-label="Driver phone">
+          <div class="screen">
+            <div class="status"><span>11:42 PM</span><span>Maya, driver</span></div>
+            <div class="map" id="map-phone"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="leaflet.js"></script>
+  <script src="ui.js"></script>
+  <script>
+    const stops = ["Ross", "Arboretum", "Gallup Park", "Fuller Road", "Duderstadt"];
+    document.getElementById("strip-scenic").append(Desk.strip(stops, "scenic"));
+    document.getElementById("strip-direct").append(Desk.strip(["Ross", "Duderstadt"], ""));
+    document.getElementById("strip-signal").append(Desk.strip(stops, "signal"));
+    document.getElementById("strip-card").append(Desk.strip(stops, "signal"));
+    fetch("/route.json").then((response) => response.json()).then((routes) => {
+      const route = routes.duderstadt;
+      const both = Desk.mountMap(document.getElementById("map-both"));
+      Desk.updateMap(both, { scenic: route.line, direct: route.direct, choice: null, dropName: "Duderstadt" });
+      const chosen = Desk.mountMap(document.getElementById("map-chosen"));
+      Desk.updateMap(chosen, { scenic: route.line, direct: route.direct, choice: "scenic", dropName: "Duderstadt", animate: true });
+      const phone = Desk.mountMap(document.getElementById("map-phone"));
+      Desk.updateMap(phone, { scenic: route.line, direct: route.direct, choice: "scenic", dropName: "Duderstadt" });
+    });
+  </script>
+</body>
+</html>
