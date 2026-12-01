@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { getFleetRoute, type FleetCar } from "@/lib/fleet-sim";
+import { clearLeafletId, isMapAlive, safeMapCall } from "@/lib/map-guard";
 import { tiles } from "@/lib/palette";
 
 function carIcon(number: number, selected: boolean) {
@@ -30,6 +31,7 @@ export function FleetMap({
 }) {
   const node = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const mountedRef = useRef(true);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
   const linesRef = useRef<L.Polyline[]>([]);
   const routeKey = useMemo(() => cars.map((car) => `${car.id}:${car.routeId}`).join("|"), [cars]);
@@ -37,6 +39,8 @@ export function FleetMap({
   useEffect(() => {
     const element = node.current;
     if (!element) return;
+    mountedRef.current = true;
+    clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
       attributionControl: true,
@@ -50,20 +54,34 @@ export function FleetMap({
       className: "map-tiles-dark",
     }).addTo(map);
     mapRef.current = map;
-    const frame = requestAnimationFrame(() => map.invalidateSize());
+    const frame = requestAnimationFrame(() => {
+      safeMapCall(map, mountedRef.current, (alive) => alive.invalidateSize?.());
+    });
     return () => {
+      mountedRef.current = false;
       cancelAnimationFrame(frame);
       markersRef.current.clear();
       linesRef.current = [];
-      map.remove();
       mapRef.current = null;
+      try {
+        map.remove();
+      } catch {
+        // Already torn down.
+      }
+      clearLeafletId(element);
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    for (const line of linesRef.current) line.remove();
+    if (!isMapAlive(map, mountedRef.current)) return;
+    for (const line of linesRef.current) {
+      try {
+        line.remove();
+      } catch {
+        // ignore
+      }
+    }
     linesRef.current = [];
     const bounds: L.LatLngExpression[] = [];
     for (const car of cars) {
@@ -80,13 +98,15 @@ export function FleetMap({
       for (const point of route.polyline) bounds.push(point);
     }
     if (bounds.length > 1) {
-      map.fitBounds(L.latLngBounds(bounds), { padding: [28, 28], maxZoom: 14 });
+      safeMapCall(map, mountedRef.current, (alive) => {
+        (alive as L.Map).fitBounds(L.latLngBounds(bounds), { padding: [28, 28], maxZoom: 14 });
+      });
     }
   }, [cars, routeKey, selectedId]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!isMapAlive(map, mountedRef.current)) return;
     const seen = new Set<string>();
     cars.forEach((car, index) => {
       seen.add(car.id);

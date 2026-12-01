@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "@/components/scenic-pin.css";
+import { clearLeafletId, isMapAlive, safeMapCall } from "@/lib/map-guard";
 import { palette, tiles } from "@/lib/palette";
 import { CAR_TRIP_MS } from "@/lib/ride-eta";
 
@@ -124,6 +125,7 @@ export default function RideMapInner({
   const overlayRef = useRef<L.LayerGroup | null>(null);
   const carRef = useRef<L.CircleMarker | null>(null);
   const motionRef = useRef(0);
+  const mountedRef = useRef(true);
   const latLngsRef = useRef<L.LatLng[]>([]);
   const boundsRef = useRef<L.LatLng[]>([]);
   const padBottomRef = useRef(fitPadBottom);
@@ -137,27 +139,25 @@ export default function RideMapInner({
   }, [fitPadBottom]);
 
   function fitRoute(map: L.Map) {
-    try {
-      if (!(map.getContainer() as HTMLElement | null)?.isConnected) return;
-      const bounds = boundsRef.current;
-      const bottom = Math.max(EDGE_PAD, padBottomRef.current);
-      if (bounds.length > 1) {
-        map.fitBounds(L.latLngBounds(bounds), {
-          paddingTopLeft: [EDGE_PAD, EDGE_PAD],
-          paddingBottomRight: [EDGE_PAD, bottom],
-          maxZoom: 14,
-        });
-      } else if (bounds.length === 1) {
-        map.setView(bounds[0], 14);
-      }
-    } catch {
-      // Leaflet may be mid-teardown in demo iframes.
+    if (!isMapAlive(map, mountedRef.current)) return;
+    const bounds = boundsRef.current;
+    const bottom = Math.max(EDGE_PAD, padBottomRef.current);
+    if (bounds.length > 1) {
+      map.fitBounds(L.latLngBounds(bounds), {
+        paddingTopLeft: [EDGE_PAD, EDGE_PAD],
+        paddingBottomRight: [EDGE_PAD, bottom],
+        maxZoom: 14,
+      });
+    } else if (bounds.length === 1) {
+      map.setView(bounds[0], 14);
     }
   }
 
   useEffect(() => {
     const element = node.current;
     if (!element || mapRef.current) return;
+    mountedRef.current = true;
+    clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
       attributionControl: true,
@@ -174,9 +174,10 @@ export default function RideMapInner({
     mapRef.current = map;
     overlayRef.current = overlay;
     const syncSize = () => {
-      if (mapRef.current !== map) return;
-      map.invalidateSize({ animate: false });
-      fitRoute(map);
+      safeMapCall(map, mountedRef.current, (alive) => {
+        alive.invalidateSize?.({ animate: false });
+        fitRoute(alive as L.Map);
+      });
     };
     const frame = requestAnimationFrame(syncSize);
     const late = window.setTimeout(syncSize, 120);
@@ -184,22 +185,28 @@ export default function RideMapInner({
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
     observer?.observe(element);
     return () => {
+      mountedRef.current = false;
       cancelAnimationFrame(frame);
       window.clearTimeout(late);
       cancelAnimationFrame(motionRef.current);
       window.removeEventListener("resize", syncSize);
       observer?.disconnect();
-      map.remove();
       mapRef.current = null;
       overlayRef.current = null;
       carRef.current = null;
+      try {
+        map.remove();
+      } catch {
+        // Already torn down.
+      }
+      clearLeafletId(element);
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
     const overlay = overlayRef.current;
-    if (!map || !overlay) return;
+    if (!isMapAlive(map, mountedRef.current) || !overlay) return;
     overlay.clearLayers();
     carRef.current = null;
 
@@ -223,6 +230,7 @@ export default function RideMapInner({
     const lineChanged = lineKey !== lastLineKey.current;
     lastLineKey.current = lineKey;
 
+    let path: L.Polyline | null = null;
     if (latLngs.length >= 2) {
       L.polyline(latLngs, {
         color: ink.route,
@@ -231,7 +239,7 @@ export default function RideMapInner({
         lineCap: "round",
         lineJoin: "round",
       }).addTo(overlay);
-      const path = L.polyline(latLngs, {
+      path = L.polyline(latLngs, {
         color: ink.route,
         weight: 4,
         opacity: 1,
@@ -257,28 +265,6 @@ export default function RideMapInner({
         fillOpacity: 1,
       }).addTo(overlay);
       carRef.current = dot;
-
-      if (lineChanged) {
-        requestAnimationFrame(() => {
-          map.invalidateSize();
-          fitRoute(map);
-          const shape = path.getElement();
-          if (!shape || !(shape instanceof SVGGeometryElement) || reduce) return;
-          const length = shape.getTotalLength();
-          if (!length) return;
-          shape.style.strokeDasharray = `${length}`;
-          shape.style.strokeDashoffset = `${length}`;
-          shape.style.transition = "stroke-dashoffset 600ms cubic-bezier(0.23, 1, 0.32, 1)";
-          requestAnimationFrame(() => {
-            shape.style.strokeDashoffset = "0";
-          });
-        });
-      } else {
-        requestAnimationFrame(() => {
-          map.invalidateSize();
-          fitRoute(map);
-        });
-      }
     }
 
     for (const placed of placePins(map, stops)) {
@@ -287,13 +273,49 @@ export default function RideMapInner({
     }
 
     boundsRef.current = bounds;
-    if (bounds.length > 1) {
-      fitRoute(map);
+
+    const frames: number[] = [];
+    const scheduleFit = (animateStroke: boolean) => {
+      const frame = requestAnimationFrame(() => {
+        safeMapCall(map, mountedRef.current, (alive) => {
+          (alive as L.Map).invalidateSize();
+          fitRoute(alive as L.Map);
+          if (!animateStroke || !path) return;
+          const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          const shape = path.getElement();
+          if (!shape || !(shape instanceof SVGGeometryElement) || reduce) return;
+          const length = shape.getTotalLength();
+          if (!length) return;
+          shape.style.strokeDasharray = `${length}`;
+          shape.style.strokeDashoffset = `${length}`;
+          shape.style.transition = "stroke-dashoffset 600ms cubic-bezier(0.23, 1, 0.32, 1)";
+          const draw = requestAnimationFrame(() => {
+            if (!mountedRef.current) return;
+            shape.style.strokeDashoffset = "0";
+          });
+          frames.push(draw);
+        });
+      });
+      frames.push(frame);
+    };
+
+    if (latLngs.length >= 2) {
+      scheduleFit(lineChanged);
     } else if (bounds.length === 1) {
-      map.setView(bounds[0], 14);
+      safeMapCall(map, mountedRef.current, (alive) => {
+        (alive as L.Map).setView(bounds[0], 14);
+      });
+    } else if (bounds.length === 0) {
+      safeMapCall(map, mountedRef.current, (alive) => {
+        (alive as L.Map).setView([42.2808, -83.743], 13);
+      });
     } else {
-      map.setView([42.2808, -83.743], 13);
+      scheduleFit(false);
     }
+
+    return () => {
+      for (const frame of frames) cancelAnimationFrame(frame);
+    };
   }, [ink, lineKey, altKey, stopKey, line, stops, alts, fitPadBottom, moving]);
 
   // Car motion is independent of overlay redraws; progress comes from a fixed start time.
@@ -302,7 +324,12 @@ export default function RideMapInner({
     if (!lineKey || !moving) {
       const latLngs = latLngsRef.current;
       try {
-        if (carRef.current && latLngs[0] && (carRef.current as L.CircleMarker & { _map?: L.Map | null })._map) {
+        if (
+          mountedRef.current &&
+          carRef.current &&
+          latLngs[0] &&
+          (carRef.current as L.CircleMarker & { _map?: L.Map | null })._map
+        ) {
           carRef.current.setLatLng(latLngs[0]);
         }
       } catch {
@@ -317,6 +344,7 @@ export default function RideMapInner({
     const started = motionStarts.get(lineKey)!;
 
     const tick = (now: number) => {
+      if (!mountedRef.current) return;
       const dot = carRef.current;
       const latLngs = latLngsRef.current;
       if (!dot || latLngs.length < 2) {

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { clearLeafletId, isMapAlive, safeMapCall } from "@/lib/map-guard";
 import { palette, tiles } from "@/lib/palette";
 import type { LatLng } from "@/lib/route-path";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ export function LeafletStage({
   const node = useRef<HTMLDivElement>(null);
   const ink = palette.dark;
   const mapRef = useRef<L.Map | null>(null);
+  const mountedRef = useRef(true);
   const markerRef = useRef<L.CircleMarker | null>(null);
   const overlayRef = useRef<L.LayerGroup | null>(null);
   const frame = useRef(0);
@@ -32,6 +34,8 @@ export function LeafletStage({
   useEffect(() => {
     const element = node.current;
     if (!element || mapRef.current) return;
+    mountedRef.current = true;
+    clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
       attributionControl: true,
@@ -42,32 +46,42 @@ export function LeafletStage({
     const overlay = L.layerGroup().addTo(map);
     mapRef.current = map;
     overlayRef.current = overlay;
-    const fit = () => map.invalidateSize();
+    const fit = () => {
+      safeMapCall(map, mountedRef.current, (alive) => alive.invalidateSize?.());
+    };
     const raf = requestAnimationFrame(fit);
     const later = window.setTimeout(fit, 150);
     window.addEventListener("resize", fit);
     return () => {
+      mountedRef.current = false;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(frame.current);
       window.clearTimeout(later);
       window.removeEventListener("resize", fit);
-      map.remove();
       mapRef.current = null;
       markerRef.current = null;
       overlayRef.current = null;
+      try {
+        map.remove();
+      } catch {
+        // Already torn down.
+      }
+      clearLeafletId(element);
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
     const overlay = overlayRef.current;
-    if (!map || !overlay || coordinates.length < 2) return;
+    if (!isMapAlive(map, mountedRef.current) || !overlay || coordinates.length < 2) return;
     cancelAnimationFrame(frame.current);
     overlay.clearLayers();
     const line = coordinates.map(([lat, lng]) => L.latLng(lat, lng));
     L.polyline(line, { color: ink.route, weight: follow ? 14 : 8, opacity: 0.28, lineCap: "round", lineJoin: "round" }).addTo(overlay);
     const path = L.polyline(line, { color: ink.route, weight: follow ? 5 : 3, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(overlay);
-    map.fitBounds(path.getBounds(), { padding: follow ? [48, 48] : [12, 12], maxZoom: follow ? 14 : 15 });
+    safeMapCall(map, mountedRef.current, (alive) => {
+      (alive as L.Map).fitBounds(path.getBounds(), { padding: follow ? [48, 48] : [12, 12], maxZoom: follow ? 14 : 15 });
+    });
     const marker = L.circleMarker(line[0], {
       radius: follow ? 8 : 6,
       color: ink.ink,
@@ -83,23 +97,36 @@ export function LeafletStage({
   useEffect(() => {
     const map = mapRef.current;
     const marker = markerRef.current;
-    if (!map || !marker || !focus) return;
+    if (!isMapAlive(map, mountedRef.current) || !marker || !focus) return;
     const start = fromRef.current ?? focus;
     fromRef.current = focus;
     cancelAnimationFrame(frame.current);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!glideMs || reduce || (start.lat === focus.lat && start.lng === focus.lng)) {
-      marker.setLatLng([focus.lat, focus.lng]);
-      if (follow) map.panTo([focus.lat, focus.lng], { animate: false });
+      try {
+        marker.setLatLng([focus.lat, focus.lng]);
+        if (follow) {
+          safeMapCall(map, mountedRef.current, (alive) => {
+            (alive as L.Map).panTo([focus.lat, focus.lng], { animate: false });
+          });
+        }
+      } catch {
+        return;
+      }
       return;
     }
     const began = performance.now();
     const tick = (now: number) => {
+      if (!mountedRef.current || !isMapAlive(map, true)) return;
       const t = Math.min(1, (now - began) / glideMs);
       const lat = start.lat + (focus.lat - start.lat) * t;
       const lng = start.lng + (focus.lng - start.lng) * t;
-      marker.setLatLng([lat, lng]);
-      if (follow) map.panTo([lat, lng], { animate: false });
+      try {
+        marker.setLatLng([lat, lng]);
+        if (follow) map.panTo([lat, lng], { animate: false });
+      } catch {
+        return;
+      }
       if (t < 1) frame.current = requestAnimationFrame(tick);
     };
     frame.current = requestAnimationFrame(tick);

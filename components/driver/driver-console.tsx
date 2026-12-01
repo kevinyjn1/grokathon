@@ -328,8 +328,8 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                 ) : null}
 
                 {showDone && open ? (
-                  <div>
-                    <p className="text-[22px] font-semibold">Ride finished</p>
+                  <div data-testid="driver-done">
+                    <p className="text-[22px] font-semibold">Ride complete</p>
                     <p className="mt-2 text-[14px] text-[var(--driver-text-2)]">{friendlyRideLabel(open)}</p>
                   </div>
                 ) : null}

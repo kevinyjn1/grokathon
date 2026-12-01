@@ -30,11 +30,14 @@ export function useDriverBoard(preferredRideId?: string | null) {
           return { rides, activity: body.activity };
         });
         setOpenId((current) => {
-          if (preferredRideId && body.rides.some((ride) => ride.rideId === preferredRideId && ride.status !== "done")) {
+          // Prefer the URL/embed ride even when it is done so the demo Done beat
+          // does not fall back to a leftover Accept / queue item.
+          if (preferredRideId && body.rides.some((ride) => ride.rideId === preferredRideId)) {
             return preferredRideId;
           }
-          if (current && body.rides.some((ride) => ride.rideId === current && ride.status !== "done")) {
-            return current;
+          if (current && body.rides.some((ride) => ride.rideId === current)) {
+            const stillOpen = body.rides.find((ride) => ride.rideId === current);
+            if (stillOpen && stillOpen.status !== "done") return current;
           }
           const waiting = [...body.rides]
             .filter((ride) => ride.status === "assigned" && !ride.accepted)

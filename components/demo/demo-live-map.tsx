@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { clearLeafletId, isMapAlive, safeMapCall } from "@/lib/map-guard";
 import { tiles } from "@/lib/palette";
 
 export function DemoLiveMap({
@@ -14,6 +15,7 @@ export function DemoLiveMap({
 }) {
   const node = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const mountedRef = useRef(true);
   const layersRef = useRef<L.Layer[]>([]);
   const carRef = useRef<L.CircleMarker | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -27,6 +29,7 @@ export function DemoLiveMap({
   useEffect(() => {
     const element = node.current;
     if (!element) return;
+    mountedRef.current = true;
 
     // Strict Mode remounts quickly; clear any leftover Leaflet id first.
     const existingId = (element as HTMLDivElement & { _leaflet_id?: number })._leaflet_id;
@@ -38,7 +41,7 @@ export function DemoLiveMap({
       } catch {
         // ignore
       }
-      delete (element as HTMLDivElement & { _leaflet_id?: number })._leaflet_id;
+      clearLeafletId(element);
       element.innerHTML = "";
     }
 
@@ -58,9 +61,10 @@ export function DemoLiveMap({
     }).addTo(map);
     mapRef.current = map;
     const frame = requestAnimationFrame(() => {
-      if (mapRef.current === map) map.invalidateSize();
+      safeMapCall(map, mountedRef.current, (alive) => alive.invalidateSize?.());
     });
     return () => {
+      mountedRef.current = false;
       cancelAnimationFrame(frame);
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -72,12 +76,13 @@ export function DemoLiveMap({
       } catch {
         // Leaflet may already be torn down.
       }
+      clearLeafletId(element);
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!isMapAlive(map, mountedRef.current)) return;
 
     if (rafRef.current != null) {
       cancelAnimationFrame(rafRef.current);
@@ -127,30 +132,24 @@ export function DemoLiveMap({
     }
     layersRef.current = [glow, path, car];
     carRef.current = car;
-    try {
-      map.fitBounds(path.getBounds(), { padding: [28, 28], maxZoom: 13 });
-    } catch {
-      // ignore
-    }
-    requestAnimationFrame(() => {
-      if (mapRef.current === map) {
-        try {
-          map.invalidateSize();
-        } catch {
-          // ignore
-        }
-      }
+    safeMapCall(map, mountedRef.current, (alive) => {
+      (alive as L.Map).fitBounds(path.getBounds(), { padding: [28, 28], maxZoom: 13 });
+    });
+    const sizeFrame = requestAnimationFrame(() => {
+      safeMapCall(map, mountedRef.current, (alive) => alive.invalidateSize?.());
     });
 
     const reduce =
       typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!moving || reduce) return;
+    if (!moving || reduce) {
+      return () => cancelAnimationFrame(sizeFrame);
+    }
 
     const started = performance.now();
     const duration = 35000;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
     const tick = (now: number) => {
-      if (mapRef.current !== map || !carRef.current) return;
+      if (!mountedRef.current || mapRef.current !== map || !carRef.current) return;
       const raw = Math.min(1, Math.max(0, (now - started) / duration));
       const t = easeInOut(raw);
       const index = Math.min(latLngs.length - 1, Math.floor(t * (latLngs.length - 1)));
@@ -171,6 +170,7 @@ export function DemoLiveMap({
     rafRef.current = requestAnimationFrame(tick);
 
     return () => {
+      cancelAnimationFrame(sizeFrame);
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     };

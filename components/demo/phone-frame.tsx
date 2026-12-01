@@ -13,6 +13,7 @@ export function PhoneFrame({
 }) {
   const slotRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.4);
+  const [frameSrc, setFrameSrc] = useState<string | null>(null);
 
   useEffect(() => {
     const slot = slotRef.current;
@@ -36,6 +37,20 @@ export function PhoneFrame({
       : `${src}?embed=1`;
   const keyed = `${framed}${framed.includes("?") ? "&" : "?"}bump=${bump}`;
 
+  // Wait one frame when the phone URL changes so the previous Leaflet map can
+  // finish unmounting before the next document loads (new=1 → id, reset, bump).
+  useEffect(() => {
+    let alive = true;
+    setFrameSrc(null);
+    const frame = requestAnimationFrame(() => {
+      if (alive) setFrameSrc(keyed);
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [keyed]);
+
   return (
     <div className="demo-phone-slot" ref={slotRef}>
       <div
@@ -43,7 +58,17 @@ export function PhoneFrame({
         data-testid={testId}
         style={{ width: `${390 * scale}px`, height: `${844 * scale}px` }}
       >
-        <iframe title={testId} src={keyed} style={{ transform: `scale(${scale})` }} allow="autoplay; clipboard-write" />
+        {frameSrc ? (
+          <iframe
+            key={frameSrc}
+            title={testId}
+            src={frameSrc}
+            style={{ transform: `scale(${scale})` }}
+            allow="autoplay; clipboard-write"
+          />
+        ) : (
+          <div className="h-full w-full bg-[#0b0b0c]" aria-hidden="true" />
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,4 @@
 import { connection, type NextRequest } from "next/server";
-import { HttpError } from "@/lib/errors";
 import { readJson, respond } from "@/lib/http";
 import { applyAction, catchUp, getPublicRide } from "@/lib/store";
 
@@ -11,7 +10,9 @@ export async function GET(_req: NextRequest, context: Context) {
   return respond(async () => {
     await catchUp(id);
     const ride = getPublicRide(id);
-    if (!ride) throw new HttpError(404, "Ride not found");
+    // Soft-miss during demo iframe handoff (reset / robotaxi next) so browsers
+    // do not log a 404 console error while the phone URL catches up.
+    if (!ride) return { ride: null, error: "Ride not found" };
     return { ride };
   });
 }
