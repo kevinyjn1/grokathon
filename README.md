@@ -29,3 +29,5 @@ python3 scripts/live_check.py
 ```
 
 Books one ride through the saved routines. Needs both webhook lines and an https `PUBLIC_BASE_URL` in `.env`.
+
+The hand-in notes are `WRITEUP.md`. A recording order is `SHOTLIST.md`.
