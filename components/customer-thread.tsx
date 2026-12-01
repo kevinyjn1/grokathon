@@ -13,7 +13,7 @@ import { Button, ButtonLink, TextLink } from "@/components/ui/button";
 import { getDriver, getRoute } from "@/lib/catalog";
 import type { Ride, ScenicPrompt } from "@/lib/types";
 
-const RoutePreview = dynamic(() => import("@/components/route-preview").then((mod) => mod.RoutePreview), { ssr: false });
+const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), { ssr: false });
 
 const STARTERS = [
   { label: "Sad, North Campus", text: "I'm sad, I need to go to North Campus" },
@@ -205,6 +205,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
   }, [pending, waiting, ride?.messages.length]);
   const waitingDispatch = Boolean(ride && ride.status === "filed" && !ride.plan);
   const route = getRoute(ride?.plan?.routeId);
+  const glideRouteId = ride?.scenic?.routeId ?? null;
   const driver = getDriver(ride?.plan?.driverName);
   const serverChips = ride?.scenic?.prompts ?? [];
   const chips = waiting ? [] : serverChips.length > 0 ? serverChips : fallbackSuggestions(ride);
@@ -297,9 +298,9 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
                 <ChimeToggle />
               </div>
             ) : null}
-            {route ? (
+            {glideRouteId ? (
               <Button ref={previewRef} className="mt-4 w-full" size="lg" onClick={() => setPreview(true)}>
-                Preview your route
+                Play the drive
               </Button>
             ) : null}
             <div className="mt-8 grid gap-4 md:grid-cols-2">
@@ -422,10 +423,10 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
           </form>
         ) : null}
       </main>
-      {preview && route?.routeId ? (
-        <RoutePreview
-          key={route.routeId}
-          routeId={route.routeId}
+      {preview && glideRouteId ? (
+        <RouteGlide
+          key={glideRouteId}
+          routeId={glideRouteId}
           onClose={() => {
             setPreview(false);
             previewRef.current?.focus();
