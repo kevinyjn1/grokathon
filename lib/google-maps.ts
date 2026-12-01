@@ -8,19 +8,60 @@ type StreetViewPanorama = {
   setPano: (id: string) => void;
   setPov: (pov: { heading: number; pitch: number }) => void;
   setOptions: (options: object) => void;
+  setVisible?: (visible: boolean) => void;
+  getStatus?: () => string;
+  addListener?: (event: string, handler: () => void) => { remove: () => void };
 };
 
 type Map3D = HTMLElement & {
+  mode?: string;
+  center?: { lat: number; lng: number; altitude: number };
+  heading?: number;
+  tilt?: number;
+  range?: number;
+  roll?: number;
+  defaultUIHidden?: boolean;
   flyCameraTo?: (options: {
     endCamera: {
       center: { lat: number; lng: number; altitude: number };
       range: number;
       tilt: number;
       heading: number;
+      roll: number;
+      altitudeMode: string;
     };
     durationMillis: number;
   }) => void;
+  stopCameraAnimation?: () => void;
 };
+
+export type FlyoverCamera = {
+  lat: number;
+  lng: number;
+  heading: number;
+  range: number;
+  tilt: number;
+};
+
+export type FlyoverRig = {
+  look: (camera: FlyoverCamera, durationMillis: number) => void;
+  ready: Promise<void>;
+  destroy: () => void;
+};
+
+export type StreetLayer = {
+  show: (panoId: string, heading: number) => void;
+  setHeading: (heading: number) => void;
+  prefetch: (panoId: string) => void;
+  destroy: () => void;
+  onPainted?: (handler: () => void) => void;
+};
+
+// Look-at point sits just above the roadway. Range and tilt then place the
+// camera itself low and behind it. Altitude is relative to the ground, not
+// mean sea level: https://developers.google.com/maps/documentation/javascript/3d/altitude-modes
+const LOOK_ALTITUDE_M = 16;
+const MAP_READY_MS = 6000;
 
 type MapsNamespace = {
   importLibrary?: ImportLibrary;
@@ -67,7 +108,10 @@ function installLoader(key: string): Promise<ImportLibrary> {
       const search = new URLSearchParams();
       search.set("libraries", [...requested].join(","));
       search.set("key", key);
-      search.set("v", "weekly");
+      // beta carries Map3DElement, Polyline3DElement, and flyCameraTo altitudeMode.
+      // https://developers.google.com/maps/documentation/javascript/3d/get-started
+      // https://developers.google.com/maps/documentation/javascript/reference/3d-map
+      search.set("v", "beta");
       search.set("callback", "google.maps.__ib__");
       script.src = `https://maps.googleapis.com/maps/api/js?${search}`;
       script.async = true;
@@ -166,11 +210,12 @@ export async function headingLibrary() {
   return (a: LatLng, b: LatLng) => compute(a, b);
 }
 
-export async function createStreetView(container: HTMLElement) {
+export async function mountStreetLayer(container: HTMLElement): Promise<StreetLayer> {
   const street = await loadGoogleMaps(googleMapsKey()).then((importLibrary) => importLibrary("streetView"));
   const Panorama = street.StreetViewPanorama as new (element: HTMLElement, options: object) => StreetViewPanorama;
   if (!Panorama) throw new Error("Google Maps did not load");
   const panorama = new Panorama(container, {
+    visible: true,
     addressControl: false,
     linksControl: false,
     panControl: false,
@@ -180,13 +225,37 @@ export async function createStreetView(container: HTMLElement) {
     motionTracking: false,
     clickToGo: false,
     scrollwheel: false,
+    showRoadLabels: false,
+    disableDefaultUI: true,
     pov: { heading: 0, pitch: 0 },
     zoom: 1,
   });
+  panorama.setVisible?.(true);
+  let painted: (() => void) | null = null;
+  const statusListener = panorama.addListener?.("status_changed", () => {
+    if (panorama.getStatus?.() === "OK") painted?.();
+  });
   return {
-    show(step: PanoStep) {
-      panorama.setPano(step.panoId);
-      panorama.setPov({ heading: step.heading, pitch: 0 });
+    show(panoId, heading) {
+      panorama.setVisible?.(true);
+      panorama.setPano(panoId);
+      panorama.setPov({ heading, pitch: 0 });
+    },
+    setHeading(heading) {
+      panorama.setPov({ heading, pitch: 0 });
+    },
+    prefetch(panoId) {
+      panorama.setPano(panoId);
+    },
+    onPainted(handler) {
+      painted = handler;
+      if (panorama.getStatus?.() === "OK") handler();
+    },
+    destroy() {
+      statusListener?.remove();
+      painted = null;
+      panorama.setVisible?.(false);
+      container.replaceChildren();
     },
   };
 }
@@ -200,39 +269,107 @@ export async function flyoverAvailable() {
   }
 }
 
-export async function createFlyover(container: HTMLElement, first: PathSample) {
+function tokenColor(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+const GOLD_FALLBACK = "#C9A24A";
+
+export async function mountFlyover(
+  container: HTMLElement,
+  coordinates: [number, number][],
+  initial: FlyoverCamera,
+  label: string,
+  onFatal: () => void,
+): Promise<FlyoverRig | null> {
   const maps3d = await loadGoogleMaps(googleMapsKey()).then((importLibrary) => importLibrary("maps3d"));
   const Element = maps3d.Map3DElement as (new (options?: object) => Map3D) | undefined;
   if (!Element) return null;
   const map = new Element({
-    center: { lat: first.lat, lng: first.lng, altitude: 0 },
-    heading: first.heading,
-    tilt: 67.5,
-    range: 280,
-    mode: "SATELLITE",
+    center: { lat: initial.lat, lng: initial.lng, altitude: LOOK_ALTITUDE_M },
+    heading: initial.heading,
+    tilt: initial.tilt,
+    range: initial.range,
+    roll: 0,
+    mode: "HYBRID",
+    defaultUIHidden: true,
+    gestureHandling: "GREEDY",
+    description: label,
   });
+  map.mode = "HYBRID";
+  map.defaultUIHidden = true;
   map.style.width = "100%";
   map.style.height = "100%";
   map.style.display = "block";
   container.replaceChildren(map);
+
+  const Polyline = maps3d.Polyline3DElement as (new (options?: object) => HTMLElement) | undefined;
+  if (Polyline && coordinates.length > 1) {
+    try {
+      const strokeColor = tokenColor("--color-gold") || tokenColor("--color-maize") || GOLD_FALLBACK;
+      const line = new Polyline({
+        // Polyline3DElement.path — https://developers.google.com/maps/documentation/javascript/3d/shapes-lines
+        path: coordinates.map(([lat, lng]) => ({ lat, lng, altitude: 3 })),
+        strokeWidth: 10,
+        altitudeMode: "RELATIVE_TO_GROUND",
+        drawsOccludedSegments: true,
+        strokeColor: strokeColor || GOLD_FALLBACK,
+      });
+      map.append(line);
+    } catch {
+      // The chase camera still runs if the route line cannot be added.
+    }
+  }
+
+  let settled = false;
+  let readyTimer = 0;
+  const ready = new Promise<void>((resolve) => {
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(readyTimer);
+      resolve();
+    };
+    readyTimer = window.setTimeout(finish, MAP_READY_MS);
+    map.addEventListener("gmp-steadychange", (event) => {
+      const steady = (event as Event & { isSteady?: boolean }).isSteady;
+      if (steady === false) return;
+      finish();
+    });
+  });
+  map.addEventListener("gmp-error", () => onFatal());
+
+  let removed = false;
+  const look = (camera: FlyoverCamera, durationMillis: number) => {
+    if (removed) return;
+    const endCamera = {
+      center: { lat: camera.lat, lng: camera.lng, altitude: LOOK_ALTITUDE_M },
+      range: camera.range,
+      tilt: camera.tilt,
+      heading: camera.heading,
+      roll: 0,
+      altitudeMode: "RELATIVE_TO_GROUND",
+    };
+    if (map.flyCameraTo) {
+      // Short hops follow our Catmull-Rom samples. altitudeMode keeps the chase
+      // cam above the terrain: https://developers.google.com/maps/documentation/javascript/3d/animate-camera
+      map.flyCameraTo({ endCamera, durationMillis: Math.max(0, Math.round(durationMillis)) });
+      return;
+    }
+    map.heading = camera.heading;
+    map.tilt = camera.tilt;
+    map.range = camera.range;
+    map.center = endCamera.center;
+  };
+
+  look(initial, 0);
   return {
-    fly(step: PathSample) {
-      if (map.flyCameraTo) {
-        map.flyCameraTo({
-          endCamera: {
-            center: { lat: step.lat, lng: step.lng, altitude: 40 },
-            range: 280,
-            tilt: 67.5,
-            heading: step.heading,
-          },
-          durationMillis: 1500,
-        });
-        return;
-      }
-      map.setAttribute("center", `${step.lat}, ${step.lng}, 40`);
-      map.setAttribute("heading", String(step.heading));
-    },
+    look,
+    ready,
     destroy() {
+      if (removed) return;
+      removed = true;
+      map.stopCameraAnimation?.();
       map.remove();
     },
   };
