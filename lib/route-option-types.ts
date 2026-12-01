@@ -19,13 +19,10 @@ export function pickByMood(options: RouteOption[], mood: "nature" | "lights" | "
   const score = (option: RouteOption) => {
     const tags = option.tags.map((tag) => tag.toLowerCase()).join(" ");
     if (mood === "nature") {
-      return /(nature|river|trees|arb|quiet|fall)/.test(tags) ||
-        option.routeId === "huron-river-drive" ||
-        option.routeId === "arb-and-river"
-        ? 3
-        : option.kind === "scenic"
-          ? 1
-          : 0;
+      // More nature always takes the long river road when present.
+      if (option.routeId === "huron-river-drive") return 5;
+      if (option.routeId === "arb-and-river") return 2;
+      return /(nature|river|trees|arb|quiet|fall)/.test(tags) ? 3 : option.kind === "scenic" ? 1 : 0;
     }
     if (mood === "lights") {
       return /(light|downtown|night|main)/.test(tags) || option.routeId === "main-street-lights"

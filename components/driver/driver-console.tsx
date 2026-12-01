@@ -45,8 +45,8 @@ function stopThumbs(ride: Ride) {
   }));
 }
 
-export function DriverConsole({ embed = false }: { embed?: boolean }) {
-  const { board, open, openId, setOpenId, error, setError, pending, run } = useDriverBoard();
+export function DriverConsole({ embed = false, rideId = null }: { embed?: boolean; rideId?: string | null }) {
+  const { board, open, openId, setOpenId, error, setError, pending, run } = useDriverBoard(rideId);
   const [robotaxi, setRobotaxi] = useState(false);
   const [keptSuggestionId, setKeptSuggestionId] = useState<string | null>(null);
   const [routeOverride, setRouteOverride] = useState<string | null>(null);
@@ -157,34 +157,6 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
                 </p>
               ) : null}
 
-              {showQueue && waiting.length > 1 ? (
-                <div className="mb-4">
-                  <p className="mb-2 text-[13px] font-medium text-[var(--driver-text-3)]">Requests</p>
-                  <ul className="space-y-1">
-                    {waiting.map((ride) => (
-                      <li key={ride.rideId}>
-                        <button
-                          type="button"
-                          className="flex w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left text-[14px] hover:bg-[#1f1f22]"
-                          aria-pressed={ride.rideId === openId}
-                          onClick={() => {
-                            setOpenId(ride.rideId);
-                            setKeptSuggestionId(null);
-                            setRouteOverride(null);
-                            setArrivedLocal(false);
-                            setRouteUpdated(false);
-                            setError(null);
-                          }}
-                        >
-                          <span className="min-w-0 truncate font-medium">{friendlyRideLabel(ride)}</span>
-                          <span className="shrink-0 text-[12px] text-[var(--driver-text-3)]">{scenicDeltaLabel(ride)}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
               {!board ? <p className="text-[14px] text-[var(--driver-text-2)]">Loading…</p> : null}
 
               {showQueue && open ? (
@@ -236,6 +208,36 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
                   <button type="button" className="driver-cta mt-5" disabled={pending} onClick={() => void acceptRide()} data-testid="accept-ride">
                     Accept
                   </button>
+                </div>
+              ) : null}
+
+              {showQueue && waiting.length > 1 ? (
+                <div className="mt-4">
+                  <p className="mb-2 text-[13px] font-medium text-[var(--driver-text-3)]">Other requests</p>
+                  <ul className="space-y-1">
+                    {waiting
+                      .filter((ride) => ride.rideId !== openId)
+                      .slice(0, 4)
+                      .map((ride) => (
+                        <li key={ride.rideId}>
+                          <button
+                            type="button"
+                            className="flex w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left text-[14px] hover:bg-[#1f1f22]"
+                            onClick={() => {
+                              setOpenId(ride.rideId);
+                              setKeptSuggestionId(null);
+                              setRouteOverride(null);
+                              setArrivedLocal(false);
+                              setRouteUpdated(false);
+                              setError(null);
+                            }}
+                          >
+                            <span className="min-w-0 truncate font-medium">{friendlyRideLabel(ride)}</span>
+                            <span className="shrink-0 text-[12px] text-[var(--driver-text-3)]">{scenicDeltaLabel(ride)}</span>
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
                 </div>
               ) : null}
 

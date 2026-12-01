@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 export default async function DriverPage({
   searchParams,
 }: {
-  searchParams: Promise<{ embed?: string }>;
+  searchParams: Promise<{ embed?: string; id?: string }>;
 }) {
   const query = await searchParams;
-  return <DriverConsole embed={query.embed === "1"} />;
+  return <DriverConsole embed={query.embed === "1"} rideId={query.id ?? null} />;
 }

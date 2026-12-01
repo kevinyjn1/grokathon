@@ -265,9 +265,8 @@ export function instructionFromSuggestion(text: string, routeName?: string | nul
 
 export function riderNoteFromSuggestion(text: string) {
   const lower = text.toLowerCase();
-  if (lower.includes("nature") || lower.includes("arb") || lower.includes("tree") || lower.includes("river")) {
-    return "Rider asked for the Arb.";
-  }
+  if (lower.includes("nature") || lower.includes("river")) return "Rider wants more nature.";
+  if (lower.includes("arb") || lower.includes("tree")) return "Rider asked for the Arb.";
   if (lower.includes("light")) return "Rider asked for the lights.";
   if (lower.includes("quiet")) return "Rider asked for quiet.";
   return "Rider changed the plan.";

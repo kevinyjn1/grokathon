@@ -635,6 +635,7 @@ export async function bookRide(input: {
   option: RouteOption;
   riderId?: string | null;
   callbackBaseUrl?: string;
+  driverName?: string | null;
 }) {
   const pickup = getCampusPlace(input.pickupId);
   const destination = getCampusPlace(input.destinationId);
@@ -651,7 +652,7 @@ export async function bookRide(input: {
     routeId: input.option.routeId || (rideType === "direct" ? "fuller-direct" : "huron-river-drive"),
     soundtrackId: rideType === "direct" ? null : "soft-landing",
     soundtrackName: rideType === "direct" ? null : "Soft Landing",
-    driverName: "Alex",
+    driverName: input.driverName?.trim() || "Alex",
     brief: rideType === "direct" ? "Quiet ride. Direct route." : `${routeName}. Quiet ride.`,
     pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
   };
@@ -797,7 +798,7 @@ export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet")
     id,
     "grok",
     mood === "nature"
-      ? "Huron River Drive. River on your left, bluffs on your right."
+      ? "The river on your left for 4 minutes."
       : mood === "lights"
         ? "South Main lights, then the river road."
         : "Quieter streets. River road ahead.",

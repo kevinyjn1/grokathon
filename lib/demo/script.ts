@@ -59,8 +59,9 @@ export async function buildScriptedBookingOption() {
     { lat: pickup.lat, lng: pickup.lng },
     { lat: destination.lat, lng: destination.lng },
   );
+  // Default scripted pick is the modest scenic option (Arb & River), not the long river.
   const scenic =
-    options.find((option) => option.routeId === "huron-river-drive") ??
+    options.find((option) => option.routeId === "arb-and-river") ??
     options.find((option) => option.kind === "scenic") ??
     options[0];
   if (!scenic) throw new Error("No route option");

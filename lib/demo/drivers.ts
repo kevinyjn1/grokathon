@@ -110,8 +110,12 @@ export function setDriverDuty(driverId: string, duty: DriverDuty) {
 }
 
 /** Prefer free human drivers (Alex first); Robotaxi only when every human is Off or Busy. */
-export function pickFreeDriver() {
+export function pickFreeDriver(preferRobotaxi = false) {
   const drivers = listDemoDrivers();
+  if (preferRobotaxi) {
+    const freeTaxi = drivers.find((driver) => driver.duty === "free" && driver.robotaxi);
+    if (freeTaxi) return freeTaxi;
+  }
   const freeHumans = drivers.filter((driver) => driver.duty === "free" && !driver.robotaxi);
   const alex = freeHumans.find((driver) => driver.id === "alex");
   if (alex) return alex;
@@ -119,6 +123,24 @@ export function pickFreeDriver() {
   const freeTaxi = drivers.find((driver) => driver.duty === "free" && driver.robotaxi);
   if (freeTaxi) return freeTaxi;
   return null;
+}
+
+/** After the first scripted ride, free humans stay busy so the next run takes Y-14. */
+export function prepareRosterForRobotaxiRun() {
+  const data = readFile();
+  const drivers = data.drivers.map((driver) => {
+    if (driver.robotaxi) return { ...driver, duty: "free" as const };
+    if (driver.id === "priya") return { ...driver, duty: "off" as const };
+    return { ...driver, duty: "busy" as const };
+  });
+  writeFile({
+    ...data,
+    drivers,
+    assignedDriverId: null,
+    runStartedAt: null,
+    runRideId: null,
+  });
+  return pickFreeDriver(true);
 }
 
 export function markDriverBusy(driverId: string) {

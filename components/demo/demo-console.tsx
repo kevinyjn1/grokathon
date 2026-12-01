@@ -43,6 +43,7 @@ const EMPTY: DemoState = {
     { key: "assigned", label: "Assigned", state: "todo" },
     { key: "on_way", label: "Driver on the way", state: "todo" },
     { key: "riding", label: "Riding", state: "todo" },
+    { key: "arriving", label: "Arriving", state: "todo" },
     { key: "done", label: "Done", state: "todo" },
   ],
   drivers: [
@@ -85,6 +86,8 @@ export function DemoConsole() {
   const [busy, setBusy] = useState<"run" | "reset" | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
   const pollSeq = useRef(0);
+  const autoStep = useRef(0);
+  const chainedRobotaxi = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -116,20 +119,82 @@ export function DemoConsole() {
         const res = await fetch(`/api/rides/${rideId}`, { cache: "no-store" });
         if (!res.ok || !alive) return;
         const json = (await res.json()) as {
-          ride?: { status?: string; accepted?: boolean };
+          ride?: {
+            status?: string;
+            accepted?: boolean;
+            scenic?: { routeId?: string | null };
+            suggestions?: { id: string; status: string }[];
+          };
         };
         const ride = json.ride;
-        if (!ride || ride.status === "done") return;
-        let action: string | null = null;
-        if (ride.status === "assigned" && !ride.accepted) action = "accept";
-        else if (ride.status === "assigned" && ride.accepted) action = "start";
-        else if (ride.status === "en_route") action = "complete";
-        if (!action) return;
-        await fetch(`/api/rides/${rideId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action }),
-        });
+        if (!ride) return;
+
+        if (ride.status === "done") {
+          if (!chainedRobotaxi.current) {
+            chainedRobotaxi.current = true;
+            autoStep.current = 0;
+            const next = await fetch("/api/demo/run", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ preferRobotaxi: true }),
+            });
+            if (next.ok) {
+              const body = (await next.json()) as { state?: DemoState };
+              if (body.state && alive) setState(body.state);
+            }
+          }
+          return;
+        }
+
+        const step = autoStep.current;
+        const onRiver = ride.scenic?.routeId === "huron-river-drive";
+        const openSuggestion = ride.suggestions?.find((item) => item.status === "open");
+
+        // +3s More nature → +3s Accept → +3s Take it → status walk (~3s/step).
+        if (step === 0 && !onRiver) {
+          await fetch(`/api/rides/${rideId}/mood`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ mood: "nature" }),
+          });
+          autoStep.current = 1;
+          return;
+        }
+        if (step <= 1 && ride.status === "assigned" && !ride.accepted) {
+          await fetch(`/api/rides/${rideId}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "accept" }),
+          });
+          autoStep.current = 2;
+          return;
+        }
+        if (step <= 2 && openSuggestion) {
+          await fetch(`/api/rides/${rideId}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "accept-change", suggestionId: openSuggestion.id }),
+          });
+          autoStep.current = 3;
+          return;
+        }
+        if (ride.status === "assigned" && ride.accepted) {
+          await fetch(`/api/rides/${rideId}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "start" }),
+          });
+          autoStep.current = Math.max(autoStep.current, 4);
+          return;
+        }
+        if (ride.status === "en_route") {
+          await fetch(`/api/rides/${rideId}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "complete" }),
+          });
+          autoStep.current = Math.max(autoStep.current, 5);
+        }
       } catch {
         // Next tick retries.
       }
@@ -144,9 +209,15 @@ export function DemoConsole() {
   async function runScripted() {
     setBusy("run");
     pollSeq.current += 1;
+    autoStep.current = 0;
+    chainedRobotaxi.current = false;
     const seq = pollSeq.current;
     try {
-      const res = await fetch("/api/demo/run", { method: "POST" });
+      const res = await fetch("/api/demo/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
       if (!res.ok) return;
       const json = (await res.json()) as { state?: DemoState };
       if (json.state && seq === pollSeq.current) setState(json.state);
@@ -158,6 +229,8 @@ export function DemoConsole() {
   async function resetDemo() {
     setBusy("reset");
     pollSeq.current += 1;
+    autoStep.current = 0;
+    chainedRobotaxi.current = false;
     const seq = pollSeq.current;
     try {
       const res = await fetch("/api/demo/reset", { method: "POST" });
@@ -190,7 +263,7 @@ export function DemoConsole() {
   const riderSrc = useMemo(() => (state.rideId ? `/ride?id=${state.rideId}` : "/ride?new=1"), [state.rideId]);
   // Pass ride id when present; /driver may ignore it until the other agent adds support.
   const driverSrc = useMemo(() => (state.rideId ? `/driver?id=${state.rideId}` : "/driver"), [state.rideId]);
-  const riding = state.ridePhase === "riding";
+  const riding = state.ridePhase === "riding" || state.ridePhase === "arriving";
   const showMap = Boolean(state.reasoning && state.reasoning.polyline.length >= 2);
 
   return (

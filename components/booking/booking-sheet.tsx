@@ -58,7 +58,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
         }
         const next = body.options ?? [];
         setOptions(next);
-        setSelectedId(next.find((item) => item.kind === "scenic")?.id ?? next[0]?.id ?? null);
+        const arb = next.find((item) => item.routeId === "arb-and-river");
+        const scenic = next.find((item) => item.kind === "scenic");
+        setSelectedId(arb?.id ?? scenic?.id ?? next[0]?.id ?? null);
       } catch {
         if (!stop) setError("Could not load routes.");
       } finally {
@@ -131,7 +133,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
         />
       </div>
 
-      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[60dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-1">
+      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[68dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-1">
         <div className="sheet-handle" aria-hidden />
         {!embed ? (
           <div className="mb-2">
@@ -213,12 +215,12 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                         )}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo} alt="" className="h-16 w-16 shrink-0 rounded-[10px] object-cover" />
+                        <img src={photo} alt="" className="h-12 w-12 shrink-0 rounded-[10px] object-cover" />
                         <span className="min-w-0">
-                          <span className="block text-[16px] font-semibold">
+                          <span className="block text-[15px] font-semibold">
                             {option.kind === "fastest" ? `Fastest · ${option.durationMinutes} min` : option.subtitle}
                           </span>
-                          {selectedOption ? <span className="mt-1 block text-[13px] text-muted">{option.reason}</span> : null}
+                          {selectedOption ? <span className="mt-0.5 block text-[12px] text-muted">{option.reason}</span> : null}
                         </span>
                       </button>
                     </li>

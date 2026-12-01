@@ -6,11 +6,15 @@ import type { ActivityItem, Ride } from "@/lib/types";
 type Board = { rides: Ride[]; activity: ActivityItem[] };
 export type DriverAction = "accept" | "start" | "arrived" | "shorten" | "complete" | "accept-change";
 
-export function useDriverBoard() {
+export function useDriverBoard(preferredRideId?: string | null) {
   const [board, setBoard] = useState<Board | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(preferredRideId ?? null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (preferredRideId) setOpenId(preferredRideId);
+  }, [preferredRideId]);
 
   useEffect(() => {
     let stop = false;
@@ -30,6 +34,9 @@ export function useDriverBoard() {
           return { rides, activity: body.activity };
         });
         setOpenId((current) => {
+          if (preferredRideId && body.rides.some((ride) => ride.rideId === preferredRideId && ride.status !== "done")) {
+            return preferredRideId;
+          }
           if (current && body.rides.some((ride) => ride.rideId === current && ride.status !== "done")) {
             return current;
           }
@@ -53,7 +60,7 @@ export function useDriverBoard() {
       stop = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [preferredRideId]);
 
   const open = board?.rides.find((ride) => ride.rideId === openId) ?? null;
 

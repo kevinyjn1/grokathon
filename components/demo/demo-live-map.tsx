@@ -24,6 +24,21 @@ export function DemoLiveMap({
   useEffect(() => {
     const element = node.current;
     if (!element) return;
+
+    // Strict Mode remounts quickly; clear any leftover Leaflet id first.
+    const existingId = (element as HTMLDivElement & { _leaflet_id?: number })._leaflet_id;
+    if (existingId != null) {
+      const prior = mapRef.current;
+      mapRef.current = null;
+      try {
+        prior?.remove();
+      } catch {
+        // ignore
+      }
+      delete (element as HTMLDivElement & { _leaflet_id?: number })._leaflet_id;
+      element.innerHTML = "";
+    }
+
     const map = L.map(element, {
       zoomControl: false,
       attributionControl: false,
@@ -46,9 +61,9 @@ export function DemoLiveMap({
       cancelAnimationFrame(frame);
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
-      layersRef.current = [];
       carRef.current = null;
-      mapRef.current = null;
+      layersRef.current = [];
+      if (mapRef.current === map) mapRef.current = null;
       try {
         map.remove();
       } catch {
@@ -79,32 +94,49 @@ export function DemoLiveMap({
     const latLngs = points.map(([lat, lng]) => L.latLng(lat, lng));
     if (latLngs.length < 2) return;
 
-    const glow = L.polyline(latLngs, {
-      color: "#F5B544",
-      weight: 10,
-      opacity: 0.2,
-      lineCap: "round",
-      lineJoin: "round",
-    }).addTo(map);
-    const path = L.polyline(latLngs, {
-      color: "#F5B544",
-      weight: 3.5,
-      opacity: 1,
-      lineCap: "round",
-      lineJoin: "round",
-    }).addTo(map);
-    const car = L.circleMarker(latLngs[0], {
-      radius: 5,
-      color: "#000000",
-      weight: 2,
-      fillColor: "#F5B544",
-      fillOpacity: 1,
-    }).addTo(map);
+    let glow: L.Polyline;
+    let path: L.Polyline;
+    let car: L.CircleMarker;
+    try {
+      glow = L.polyline(latLngs, {
+        color: "#F5B544",
+        weight: 10,
+        opacity: 0.2,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(map);
+      path = L.polyline(latLngs, {
+        color: "#F5B544",
+        weight: 3.5,
+        opacity: 1,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(map);
+      car = L.circleMarker(latLngs[0], {
+        radius: 5,
+        color: "#000000",
+        weight: 2,
+        fillColor: "#F5B544",
+        fillOpacity: 1,
+      }).addTo(map);
+    } catch {
+      return;
+    }
     layersRef.current = [glow, path, car];
     carRef.current = car;
-    map.fitBounds(path.getBounds(), { padding: [18, 18], maxZoom: 13 });
+    try {
+      map.fitBounds(path.getBounds(), { padding: [18, 18], maxZoom: 13 });
+    } catch {
+      // ignore
+    }
     requestAnimationFrame(() => {
-      if (mapRef.current === map) map.invalidateSize();
+      if (mapRef.current === map) {
+        try {
+          map.invalidateSize();
+        } catch {
+          // ignore
+        }
+      }
     });
 
     const reduce =
@@ -112,10 +144,12 @@ export function DemoLiveMap({
     if (!moving || reduce) return;
 
     const started = performance.now();
-    const duration = 18000;
+    const duration = 35000;
+    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
     const tick = (now: number) => {
       if (mapRef.current !== map || !carRef.current) return;
-      const t = ((now - started) % duration) / duration;
+      const raw = Math.min(1, Math.max(0, (now - started) / duration));
+      const t = easeInOut(raw);
       const index = Math.min(latLngs.length - 1, Math.floor(t * (latLngs.length - 1)));
       const next = Math.min(latLngs.length - 1, index + 1);
       const local = t * (latLngs.length - 1) - index;
@@ -123,12 +157,13 @@ export function DemoLiveMap({
       const b = latLngs[next];
       if (a && b) {
         try {
+          if (!(carRef.current as L.CircleMarker & { _map?: L.Map | null })._map) return;
           carRef.current.setLatLng([a.lat + (b.lat - a.lat) * local, a.lng + (b.lng - a.lng) * local]);
         } catch {
           return;
         }
       }
-      rafRef.current = requestAnimationFrame(tick);
+      if (raw < 1) rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
 

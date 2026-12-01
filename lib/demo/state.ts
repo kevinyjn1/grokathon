@@ -119,7 +119,13 @@ function buildWorkflow(input: {
 function phaseFromRide(ride: Ride | null): RideStatusKey | null {
   if (!ride) return null;
   if (ride.status === "done") return "done";
-  if (ride.status === "en_route") return "riding";
+  if (ride.status === "en_route") {
+    const started = Date.parse(ride.updatedAt);
+    const age = Number.isFinite(started) ? Date.now() - started : 0;
+    // Short dwell on Riding, then Arriving, so Auto-play can walk ~3s per pill.
+    if (age >= 2500) return "arriving";
+    return "riding";
+  }
   if (ride.accepted) return "on_way";
   if (ride.status === "assigned" || ride.plan) return "assigned";
   return "requested";
@@ -131,6 +137,7 @@ function buildRideStatus(ride: Ride | null, running: boolean): DemoRideStatus[] 
     { key: "assigned", label: "Assigned" },
     { key: "on_way", label: "Driver on the way" },
     { key: "riding", label: "Riding" },
+    { key: "arriving", label: "Arriving" },
     { key: "done", label: "Done" },
   ];
 
@@ -163,7 +170,7 @@ function buildReasoning(ride: Ride | null, running: boolean): DemoReasoning | nu
     (ride.scenic?.scenicMinutes != null && ride.scenic?.deltaMinutes != null
       ? Math.max(1, ride.scenic.scenicMinutes - ride.scenic.deltaMinutes)
       : 11);
-  const riverExtra = ride.scenic?.deltaMinutes ?? river?.extraMinutes ?? 17;
+  const riverExtra = river?.extraMinutes ?? 17;
   const arbExtra = arb?.extraMinutes ?? 4;
   const polyline = (chosen?.coordinates ?? river?.coordinates ?? ride.scenic?.polyline ?? []) as [number, number][];
 
@@ -172,26 +179,35 @@ function buildReasoning(ride: Ride | null, running: boolean): DemoReasoning | nu
       ? "arb-and-river"
       : chosenId === "fuller-direct" || chosenId === "fastest"
         ? "fastest"
-        : "huron-river-drive";
+        : chosenId === "huron-river-drive"
+          ? "huron-river-drive"
+          : "arb-and-river";
+
+  const why =
+    selectedId === "huron-river-drive"
+      ? "The river on your left for 4 minutes."
+      : selectedId === "fastest"
+        ? "Straight there when you need speed."
+        : "A little greener, only 4 minutes more.";
 
   return {
     options: [
       { id: "fastest", label: "Fastest", detail: `${fastestMin} min`, selected: selectedId === "fastest" },
-      {
-        id: "huron-river-drive",
-        label: river?.name ?? "The River Road",
-        detail: `+${riverExtra} min`,
-        selected: selectedId === "huron-river-drive",
-      },
       {
         id: "arb-and-river",
         label: arb?.name ?? "Arb & River",
         detail: `+${arbExtra} min`,
         selected: selectedId === "arb-and-river",
       },
+      {
+        id: "huron-river-drive",
+        label: river?.name ?? "The River Road",
+        detail: `+${riverExtra} min`,
+        selected: selectedId === "huron-river-drive",
+      },
     ],
-    why: "You said unwind. River on your left for 4 min. Quiet road.",
-    routeId: chosenId ?? "huron-river-drive",
+    why,
+    routeId: chosenId ?? "arb-and-river",
     polyline,
   };
 }

@@ -25,7 +25,7 @@ export type DemoWorkflow = {
   steps: DemoWorkflowStep[];
 };
 
-export type RideStatusKey = "requested" | "assigned" | "on_way" | "riding" | "done";
+export type RideStatusKey = "requested" | "assigned" | "on_way" | "riding" | "arriving" | "done";
 
 export type DemoRideStatus = {
   key: RideStatusKey;

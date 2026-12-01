@@ -55,7 +55,11 @@ export function rideStatusHeadline(ride: Ride) {
   if (ride.status === "done") return "You've arrived";
   if (ride.status === "en_route") {
     if (ride.plan?.pickupArrived && !rideIsMoving(ride)) return `${driver} is here`;
-    if (eta != null && eta <= 5) return `Arriving · ${dest} · ${eta} min`;
+    const age = rideAgeMs(ride);
+    // Near the end of the 35s car trip, or when ETA is short.
+    if (age >= 28000 || (eta != null && eta <= 5)) {
+      return `Arriving · ${dest} · ${eta ?? 1} min`;
+    }
     return `Riding · ${routeName}`;
   }
   if (ride.accepted || ride.status === "assigned") {
@@ -304,17 +308,16 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
             </ButtonLink>
           ) : (
             <div className="flex gap-3">
-              <Button
+              <button
+                type="button"
                 data-testid="play-drive"
-                variant="secondary"
-                size="lg"
-                className="w-full"
+                className="inline-flex h-11 w-full items-center justify-center rounded-full bg-[#1f1f22] px-5 text-[15px] font-semibold text-white"
                 onClick={() => {
                   if (routeId) openDrivePreview(routeId);
                 }}
               >
                 Play the drive
-              </Button>
+              </button>
               {ride.status === "en_route" || ride.accepted ? (
                 <Link
                   href={`/postcard/${ride.rideId}`}

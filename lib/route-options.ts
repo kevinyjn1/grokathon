@@ -48,8 +48,8 @@ function photoFor(route: CuratedRoute) {
 }
 
 function reasonFor(route: CuratedRoute) {
-  if (route.routeId === "huron-river-drive") return "Grok: River on your left for 4 minutes.";
-  if (route.routeId === "arb-and-river") return "Grok: Arb trees on Geddes, then Fuller.";
+  if (route.routeId === "huron-river-drive") return "Grok: The river on your left for 4 minutes.";
+  if (route.routeId === "arb-and-river") return "Grok: A little greener, only 4 minutes more.";
   if (route.routeId === "main-street-lights") return "Grok: Holiday lights on South Main.";
   if (route.routeId === "washtenaw-hill-burns-park") return "Grok: Hill Street houses and the Rock.";
   if (route.routeId === "geddes-dixboro") return "Grok: Country stretch on Dixboro.";
@@ -117,7 +117,16 @@ function scenicOptions(origin: LatLng, destination: LatLng, fastestMinutes: numb
     : loadCuratedRoutes()
         .filter((route) => !route.direct)
         .slice(0, 2);
-  return ranked.slice(0, 2).map((route) => {
+  // Modest scenic first (Arb & River) so Grok's default pick is +4 min, not the long river.
+  const preferred = [...ranked].sort((a, b) => {
+    const rank = (route: CuratedRoute) => {
+      if (route.routeId === "arb-and-river") return 0;
+      if (route.routeId === "huron-river-drive") return 1;
+      return 2;
+    };
+    return rank(a) - rank(b);
+  });
+  return preferred.slice(0, 2).map((route) => {
     const duration = route.durationMinutes ?? (fastestMinutes ?? 12) + route.extraMinutes;
     const photo = photoFor(route);
     const extra = fastestMinutes != null ? Math.max(route.extraMinutes, duration - fastestMinutes) : route.extraMinutes;
@@ -125,7 +134,7 @@ function scenicOptions(origin: LatLng, destination: LatLng, fastestMinutes: numb
       id: route.routeId,
       kind: "scenic" as const,
       title: "Scenic",
-      subtitle: `${route.name} · +${extra} min`,
+      subtitle: `${route.name} (+${extra} min)`,
       durationMinutes: duration,
       distanceMeters: null,
       extraMinutes: extra,
