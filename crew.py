@@ -40,7 +40,8 @@ class Crew(Desk):
     def do_GET(self):
         path = self.url_path()
         if path == "/api/health":
-            self.send_json(200, {"ok": True, "role": "crew"})
+            port = env("CUSTOMER_PORT") or "8642"
+            self.send_json(200, {"ok": True, "role": "crew", "customer": f"http://127.0.0.1:{port}"})
             return
         if path == "/api/jobs":
             self.send_json(200, {"jobs": [present(ride) for ride in list_rides()], "drivers": list_drivers()})

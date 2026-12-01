@@ -975,6 +975,8 @@ def desk_fields(customer, crew):
     assert status == 200 and health.get("crew") == crew, health
     status, _body = call("GET", f"{customer}/kit")
     assert status == 200, status
+    status, crew_health = call("GET", f"{crew}/api/health")
+    assert status == 200 and crew_health.get("customer") == customer, crew_health
     print("pass desk fields")
 
 
