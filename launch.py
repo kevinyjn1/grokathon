@@ -105,7 +105,7 @@ def stop(started):
 
 def wait_resolve(url):
     host = urllib.parse.urlparse(url).hostname
-    deadline = time.time() + 30
+    deadline = time.time() + 90
     last = None
     while time.time() < deadline:
         try:
