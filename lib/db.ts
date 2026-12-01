@@ -9,6 +9,7 @@ const globalForDb = globalThis as unknown as { longWayDb?: DatabaseSync };
 
 function databaseFile() {
   if (process.env.LONG_WAY_DB_PATH) return process.env.LONG_WAY_DB_PATH;
+  if (process.env.DATABASE_PATH) return process.env.DATABASE_PATH;
   // Keep the dev database outside the project. Turbopack watches the repo, and
   // a write to SQLite was restarting the dev server on every request.
   if (process.env.NODE_ENV === "production") return path.join(process.cwd(), "data", "rides.db");
