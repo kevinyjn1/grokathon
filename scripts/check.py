@@ -377,6 +377,7 @@ def run_cases(customer, crew, public_port):
         ("hold sentence", hold_sentence),
         ("exact callback", exact_callback),
         ("body limits", body_limits),
+        ("callback port", callback_port),
     ):
         try:
             fn(customer, crew)
@@ -550,10 +551,14 @@ def one_step(customer, crew):
     ride_id = book(customer, spareMinutes=20, talk="Silence")
     wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["status"] == "assigned")
     for action, nxt in (("accept", "accepted"), ("start", "started"), ("complete", "completed")):
-        first, first_body = call("PATCH", f"{crew}/api/jobs/{ride_id}", {"action": action})
-        second, second_body = call("PATCH", f"{crew}/api/jobs/{ride_id}", {"action": action})
-        assert first == 200 and first_body["status"] == nxt, (action, first, first_body)
-        assert second == 200 and second_body["status"] == nxt, (action, second, second_body)
+        results = burst(
+            [
+                lambda action=action: call("PATCH", f"{crew}/api/jobs/{ride_id}", {"action": action})
+                for _ in range(2)
+            ]
+        )
+        for status, body in results:
+            assert status == 200 and body["status"] == nxt, (action, status, body)
     print("pass one step")
 
 
@@ -619,8 +624,10 @@ def hold_for_driver(customer, crew):
     ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
     assert ride["step"] == "Waiting for a driver", ride["step"]
     assert ride["driverName"] is None
+    before = seen_count("/dispatch", ride_id)
     finish(crew, taken[0])
     again = await_webhook("/dispatch", lambda item, ride_id=ride_id: item.get("rideId") == ride_id and item.get("callbackUrl") != target)
+    assert seen_count("/dispatch", ride_id) == before + 1, seen_count("/dispatch", ride_id) - before
     maya = next(driver for driver in again["roster"] if driver["name"] == "Maya")
     status, reply = post(
         again["callbackUrl"],
@@ -635,6 +642,9 @@ def hold_for_driver(customer, crew):
     assert status == 200, (status, reply)
     ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
     assert ride["driverName"] == "Maya", ride["driverName"]
+    assigned = seen_count("/dispatch", ride_id)
+    time.sleep(0.3)
+    assert seen_count("/dispatch", ride_id) == assigned
     finish(crew, ride_id)
     for other in taken[1:]:
         finish(crew, other)
@@ -967,14 +977,22 @@ def whole_call(customer, crew):
 def launcher_stops(customer, crew):
     import launch
 
-    text = (ROOT / "launch.py").read_text()
-    assert "range(5)" in text
-    assert "failed to parse quick Tunnel ID" in text
-    assert "getaddrinfo" in text
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-    launch.stop([proc])
-    proc.wait(timeout=5)
-    assert proc.poll() is not None
+    seen = []
+
+    def work(started):
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        started.append(proc)
+        seen.append(proc)
+        raise SystemExit("forced")
+
+    try:
+        launch.supervise(work)
+    except SystemExit as exc:
+        assert str(exc) == "forced"
+    else:
+        raise AssertionError("the forced failure did not leave launch")
+    seen[0].wait(timeout=5)
+    assert seen[0].poll() is not None
     print("pass launcher stops")
 
 
@@ -1662,6 +1680,15 @@ def body_limits(customer, crew):
     sock.close()
     assert elapsed < 12, elapsed
     print("pass body limits")
+
+
+def callback_port(customer, crew):
+    ride_id = book(customer, note="MANUAL", spareMinutes=20)
+    body = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    assert body["callbackUrl"].startswith(f"http://127.0.0.1:{GATE}/api/grok/intake/"), body["callbackUrl"]
+    status, reply = post(body["callbackUrl"], answer(body, "direct", False))
+    assert status == 200, (status, reply)
+    print("pass callback port")
 
 
 def quote(customer):

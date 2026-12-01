@@ -241,6 +241,17 @@ def replace_tunnel():
     print(f"Public {url}")
 
 
+def supervise(work):
+    """Run work(started). On any failure, stop every process work appended."""
+    started = []
+    try:
+        work(started)
+    except BaseException:
+        stop(started)
+        raise
+    return started
+
+
 def main():
     if "--tunnel" in sys.argv:
         replace_tunnel()
@@ -259,8 +270,9 @@ def main():
     customer_log = open(LOGS / "customer.log", "w")
     crew_log = open(LOGS / "crew.log", "w")
     env = app_env()
-    started = []
-    try:
+    found = {}
+
+    def work(started):
         customer = subprocess.Popen(
             [sys.executable, "-u", "customer.py"],
             cwd=ROOT,
@@ -296,13 +308,13 @@ def main():
         write_public(url)
         wait_resolve(url)
         probe(url)
-    except BaseException:
-        stop(started)
-        raise
+        found["url"] = url
+
+    supervise(work)
     print("Customer http://127.0.0.1:8642")
     print("Crew http://127.0.0.1:8643")
     print("Stage http://127.0.0.1:8642/stage")
-    print(f"Public {url}")
+    print(f"Public {found['url']}")
 
 
 if __name__ == "__main__":
