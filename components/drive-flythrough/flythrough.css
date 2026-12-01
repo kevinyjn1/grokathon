@@ -115,7 +115,7 @@
   position: absolute;
   top: 8px;
   right: 8px;
-  z-index: 7;
+  z-index: 12;
   display: inline-flex;
   align-items: center;
   justify-content: center;

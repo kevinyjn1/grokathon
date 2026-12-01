@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 
 const BASE = process.env.SHOOT_BASE || "http://127.0.0.1:4740";
-const OUT = "/Users/kevinna/grokathon/sim/round-4/path";
+const OUT = process.env.SHOOT_OUT || "/Users/kevinna/grokathon/sim/round-5/path";
 const LOG = path.join(OUT, "console.log");
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -79,7 +79,7 @@ async function phonePath(browser) {
   await settle(page, 400);
   await shot(page, "after-more-nature");
 
-  // Play the drive
+  // Play the drive (headless path shot; headed verify is separate)
   await page.getByTestId("play-drive").click();
   await page.waitForSelector('[data-testid="drive-player"]', { timeout: 10000 });
   await settle(page, 3000);
@@ -120,12 +120,19 @@ async function phonePath(browser) {
 
   await driver.bringToFront();
   await driver.waitForSelector('[data-testid="take-it"]', { timeout: 15000 });
+  const brief = await driver.locator("section").innerText().catch(() => "");
+  logLine(`[driver] brief after nature: ${brief.replace(/\s+/g, " ").slice(0, 240)}`);
   await shot(driver, "take-it");
   await driver.getByTestId("take-it").click();
   await settle(driver, 600);
 
-  // Start ride for car motion (35s ease-in-out, then hold)
+  // Arrived → Start ride for car motion (35s ease-in-out, then hold)
   const startedAt = Date.now();
+  await fetch(`${BASE}/api/rides/${rideId}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "arrived" }),
+  }).catch(() => null);
   await fetch(`${BASE}/api/rides/${rideId}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
@@ -136,6 +143,11 @@ async function phonePath(browser) {
   const wait12 = Math.max(0, 12000 - (Date.now() - startedAt));
   await settle(page, wait12);
   await shot(page, "riding-12s");
+  const wait29 = Math.max(0, 29000 - (Date.now() - startedAt));
+  await settle(page, wait29);
+  const status = await page.getByTestId("ride-status").textContent().catch(() => "");
+  logLine(`[phone] arriving status: ${status?.trim()}`);
+  await shot(page, "arriving-eta");
   const wait40 = Math.max(0, 40000 - (Date.now() - startedAt));
   await settle(page, wait40);
   await shot(page, "riding-40s");
@@ -173,11 +185,36 @@ async function demoPath(browser) {
     }
   });
 
+  // Seed a leftover Kerrytown ride, then Reset must clear it.
+  await fetch(`${BASE}/api/book`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      pickupId: "kerrytown",
+      destinationId: "stadium",
+      option: {
+        id: "fastest",
+        kind: "fastest",
+        title: "Fastest",
+        reason: "Straight there.",
+        durationMinutes: 8,
+        extraMinutes: 0,
+        routeId: "fuller-direct",
+        polyline: [
+          [42.28, -83.74],
+          [42.27, -83.74],
+        ],
+        tags: ["direct"],
+        waypoints: [],
+      },
+    }),
+  }).catch(() => null);
+
   await page.goto(`${BASE}/demo?shoot=1`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForSelector('[data-testid="demo-run"]', { timeout: 30000 });
   await settle(page, 800);
   await page.locator('[data-testid="demo-reset"]').click({ force: true });
-  await settle(page, 900);
+  await settle(page, 1200);
   await shot(page, "demo-idle");
 
   const auto = page.locator('[data-testid="demo-autoplay"] input');
@@ -202,7 +239,10 @@ async function demoPath(browser) {
     },
     { timeout: 12000 },
   );
-  await settle(page, 500);
+  await settle(page, 800);
+  const driverFrame = page.frameLocator('iframe[title="Driver phone"]');
+  const driverText = await driverFrame.locator("body").innerText().catch(() => "");
+  logLine(`[demo] driver after river: ${driverText.replace(/\s+/g, " ").slice(0, 280)}`);
   await shot(page, "demo-river");
 
   // Wait through Accept / Take it / Riding → Done
@@ -231,8 +271,50 @@ async function demoPath(browser) {
   await context.close();
 }
 
+async function headedPlayDrive(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  await page.goto(`${BASE}/ride?new=1&shoot=1`, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await settle(page, 600);
+  await page.getByTestId("to-input").click();
+  await page.getByTestId("to-input").fill("North");
+  await settle(page, 400);
+  await page.locator('[data-testid="place-option"][data-place-id="pierpont"]').click();
+  await page.waitForSelector('[data-testid="route-option"]', { timeout: 20000 });
+  await settle(page, 1200);
+  await page.locator('[data-testid="mood-chip"][data-mood="nature"]').click();
+  await settle(page, 800);
+  // Give preload a moment before Play.
+  await settle(page, 2500);
+  await page.getByTestId("play-drive").click();
+  await page.waitForSelector('[data-testid="drive-player"]', { timeout: 10000 });
+  await settle(page, 10000);
+  await shot(page, "play-drive-headed");
+  const closes = await page.locator('[data-testid="flythrough-close"], [data-testid="drive-player-close"]').count();
+  const loading = await page.locator(".flythrough__loading-label").count();
+  logLine(`[headed] closeButtons=${closes} loadingLabelsVisible=${loading}`);
+  await context.close();
+}
+
 async function main() {
-  logLine(`shoot-path base=${BASE}`);
+  const headedOnly = process.argv.includes("--headed-play");
+  const skipHeaded = process.argv.includes("--skip-headed");
+  logLine(`shoot-path base=${BASE} out=${OUT}`);
+
+  if (headedOnly) {
+    const browser = await chromium.launch({ headless: false });
+    try {
+      await headedPlayDrive(browser);
+    } finally {
+      await browser.close();
+    }
+    logLine("done");
+    return;
+  }
+
   const browser = await chromium.launch({ headless: true });
   try {
     await phonePath(browser);
@@ -240,6 +322,18 @@ async function main() {
   } finally {
     await browser.close();
   }
+
+  if (!skipHeaded) {
+    const headed = await chromium.launch({ headless: false });
+    try {
+      await headedPlayDrive(headed);
+    } catch (error) {
+      logLine(`[headed] failed: ${error?.message || error}`);
+    } finally {
+      await headed.close();
+    }
+  }
+
   logLine("done");
 }
 

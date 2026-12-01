@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { PhoneFrame } from "@/components/demo/phone-frame";
 import type { DemoState, DriverDuty } from "@/lib/demo/types";
@@ -124,6 +125,7 @@ export function DemoConsole() {
             accepted?: boolean;
             scenic?: { routeId?: string | null };
             suggestions?: { id: string; status: string }[];
+            plan?: { pickupArrived?: boolean; tripStarted?: boolean } | null;
           };
         };
         const ride = json.ride;
@@ -178,22 +180,31 @@ export function DemoConsole() {
           autoStep.current = 3;
           return;
         }
-        if (ride.status === "assigned" && ride.accepted) {
+        if (ride.accepted && !ride.plan?.pickupArrived) {
+          await fetch(`/api/rides/${rideId}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "arrived" }),
+          });
+          autoStep.current = Math.max(autoStep.current, 4);
+          return;
+        }
+        if (ride.accepted && ride.plan?.pickupArrived && !ride.plan?.tripStarted) {
           await fetch(`/api/rides/${rideId}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ action: "start" }),
           });
-          autoStep.current = Math.max(autoStep.current, 4);
+          autoStep.current = Math.max(autoStep.current, 5);
           return;
         }
-        if (ride.status === "en_route") {
+        if (ride.status === "en_route" && ride.plan?.tripStarted) {
           await fetch(`/api/rides/${rideId}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ action: "complete" }),
           });
-          autoStep.current = Math.max(autoStep.current, 5);
+          autoStep.current = Math.max(autoStep.current, 6);
         }
       } catch {
         // Next tick retries.
@@ -269,9 +280,9 @@ export function DemoConsole() {
   return (
     <div className="demo-root">
       <header className="demo-header">
-        <a className="demo-wordmark" href="/">
+        <Link className="demo-wordmark" href="/">
           The Long Way
-        </a>
+        </Link>
         <div className="demo-actions">
           <label className="demo-autoplay" data-testid="demo-autoplay">
             <input

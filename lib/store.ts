@@ -780,6 +780,17 @@ export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet")
   };
   saveScenic(id, scenic);
 
+  // Keep every visible string on the new road (driver brief must not stay on Arb & River).
+  if (ride.plan) {
+    const plan: RidePlan = {
+      ...ride.plan,
+      brief: `${curated.name}. Quiet ride.`,
+    };
+    db()
+      .prepare("UPDATE rides SET plan = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(plan), new Date().toISOString(), id);
+  }
+
   const suggestionText =
     mood === "nature"
       ? `Rider wants more nature · +${delta} min`
@@ -875,9 +886,15 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     });
   } else if (action === "start") {
     if (!ride.accepted) throw new HttpError(409, "Accept the ride first");
-    if (ride.status !== "assigned") throw new HttpError(409, "This ride can't be started");
-    setStatus(id, "en_route");
-    logActivity({ kind: "driver", title: `${ride.plan?.driverName ?? "Driver"} started ${id}`, rideId: id });
+    if (!ride.plan) throw new HttpError(409, "This ride has no plan yet");
+    if (!ride.plan.pickupArrived) throw new HttpError(409, "Mark arrived before starting the ride");
+    if (ride.plan.tripStarted) throw new HttpError(409, "Ride already started");
+    const startedAt = new Date().toISOString();
+    const plan: RidePlan = { ...ride.plan, tripStarted: true, tripStartedAt: startedAt };
+    db()
+      .prepare("UPDATE rides SET plan = ?, status = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(plan), "en_route", startedAt, id);
+    logActivity({ kind: "driver", title: `${ride.plan.driverName ?? "Driver"} started ${id}`, rideId: id });
   } else if (action === "arrived") {
     if (!ride.accepted) throw new HttpError(409, "Accept the ride first");
     if (ride.status !== "assigned" && ride.status !== "en_route") {
@@ -918,8 +935,8 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     const open = ride.suggestions.find((item) => item.status === "open" && (!suggestionId || item.id === suggestionId));
     if (!open || !ride.plan) throw new HttpError(409, "No change to accept");
     const nextRoute = ride.scenic?.routeId && getRoute(ride.scenic.routeId)?.road ? ride.scenic.routeId : ride.plan.routeId;
-    const stops = ride.scenic?.stops.map((stop) => stop.name).join(", ");
-    const brief = stops ? `${ride.plan.brief} Now: ${stops}.`.replace(/\s+/g, " ").trim().slice(0, 400) : ride.plan.brief;
+    const routeName = getRoute(nextRoute)?.name || ride.scenic?.title || "Scenic road";
+    const brief = `${routeName}. Quiet ride.`;
     const suggestions = ride.suggestions.map((item) => (item.id === open.id ? { ...item, status: "accepted" as const } : item));
     const plan = { ...ride.plan, routeId: nextRoute, brief };
     db()
@@ -929,6 +946,7 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     addMessage(id, "grok", "Your driver has the new way.");
   } else if (action === "complete") {
     if (ride.status !== "en_route") throw new HttpError(409, "Start the ride before completing it");
+    if (!ride.plan?.tripStarted) throw new HttpError(409, "Start the ride before completing it");
     const story = postcardLine(ride);
     db()
       .prepare("UPDATE rides SET status = 'done', story = ?, updated_at = ? WHERE id = ?")

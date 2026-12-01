@@ -6,7 +6,7 @@ import { RideMap } from "@/components/ride-map";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
-import { openDrivePreview } from "@/lib/drive-preview";
+import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
 import { pickByMood, type RouteOption } from "@/lib/route-option-types";
 import { cn } from "@/lib/utils";
 
@@ -29,10 +29,17 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
 
   const placeList = useMemo(() => {
     const query = active === "from" ? fromQuery : toQuery;
-    return filterCampusPlaces(query, 10);
-  }, [active, fromQuery, toQuery]);
+    const places = filterCampusPlaces(query, 12);
+    // Destination list never includes the current From / "Current location".
+    if (active === "to") return places.filter((place) => place.id !== from.id).slice(0, 10);
+    return places.slice(0, 10);
+  }, [active, from, fromQuery, toQuery]);
 
   const selected = options.find((item) => item.id === selectedId) ?? options[0] ?? null;
+
+  useEffect(() => {
+    if (selected?.routeId) warmDrivePreview(selected.routeId);
+  }, [selected?.routeId]);
 
   useEffect(() => {
     if (!from || !to) return;
@@ -121,16 +128,18 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
 
   return (
     <div className="night-stage flex h-dvh flex-col bg-black text-ink">
-      <div className="relative min-h-0 flex-1">
-        <RideMap
-          routeId={selected?.routeId}
-          polyline={selected?.polyline ?? null}
-          alts={alts}
-          stops={[]}
-          className="h-full w-full rounded-none"
-          testId="ride-map"
-          fitPadBottom={24}
-        />
+      <div className="relative min-h-0 flex-1 basis-0">
+        <div className="absolute inset-0">
+          <RideMap
+            routeId={selected?.routeId}
+            polyline={selected?.polyline ?? null}
+            alts={alts}
+            stops={[]}
+            className="h-full w-full rounded-none"
+            testId="ride-map"
+            fitPadBottom={140}
+          />
+        </div>
       </div>
 
       <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[68dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-1">

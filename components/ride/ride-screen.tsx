@@ -6,7 +6,8 @@ import { RideMap } from "@/components/ride-map";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { getRoute } from "@/lib/catalog";
-import { openDrivePreview } from "@/lib/drive-preview";
+import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
+import { isArrivingPhase, tripElapsedMs, tripEtaMinutes } from "@/lib/ride-eta";
 import { friendlyRideLabel } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -20,50 +21,31 @@ function shortDest(ride: Ride) {
   return name.replace(/\s*\(.*?\)\s*/g, "").trim();
 }
 
-function rideAgeMs(ride: Ride) {
-  const stamp = Date.parse(ride.updatedAt);
-  if (!Number.isFinite(stamp)) return 0;
-  return Math.max(0, Date.now() - stamp);
-}
-
-function etaMinutes(ride: Ride) {
-  if (ride.status === "done") return null;
-  if (ride.status === "en_route") {
-    const totalMin = ride.scenic?.scenicMinutes ?? ride.scenic?.deltaMinutes ?? 20;
-    const remaining = Math.round(totalMin - rideAgeMs(ride) / 60000);
-    return Math.min(30, Math.max(1, remaining));
-  }
-  if (ride.accepted) return 3;
-  return 3;
-}
-
-/** True once the car should glide — after "Alex is here". */
+/** True once the car should glide — after the driver taps Start ride. */
 export function rideIsMoving(ride: Ride) {
   if (ride.status !== "en_route") return false;
-  if (!ride.plan?.pickupArrived) return rideAgeMs(ride) > 4000;
-  return rideAgeMs(ride) >= 4000;
+  return Boolean(ride.plan?.tripStarted);
 }
 
 /** Status headlines — short, no odd sentences. */
-export function rideStatusHeadline(ride: Ride) {
+export function rideStatusHeadline(ride: Ride, now = Date.now()) {
   const driver = ride.plan?.driverName ?? "Alex";
   const dest = shortDest(ride);
   const routeName =
     getRoute(ride.scenic?.routeId || ride.plan?.routeId)?.name ?? ride.scenic?.title ?? "Scenic road";
-  const eta = etaMinutes(ride);
+  const eta = tripEtaMinutes(ride, now);
 
   if (ride.status === "done") return "You've arrived";
+  if (!ride.accepted) return "Finding your driver";
   if (ride.status === "en_route") {
-    if (ride.plan?.pickupArrived && !rideIsMoving(ride)) return `${driver} is here`;
-    const age = rideAgeMs(ride);
-    // Near the end of the 35s car trip, or when ETA is short.
-    if (age >= 28000 || (eta != null && eta <= 5)) {
-      return `Arriving · ${dest} · ${eta ?? 1} min`;
+    if (ride.plan?.pickupArrived && !ride.plan?.tripStarted) return `${driver} is here`;
+    if (rideIsMoving(ride)) {
+      const elapsed = tripElapsedMs(ride, now);
+      if (isArrivingPhase(elapsed)) {
+        return `Arriving · ${dest} · ${eta ?? 1} min`;
+      }
+      return `Riding · ${routeName}`;
     }
-    return `Riding · ${routeName}`;
-  }
-  if (ride.accepted || ride.status === "assigned") {
-    return `${driver} is on the way · ${eta ?? 3} min`;
   }
   return `${driver} is on the way · ${eta ?? 3} min`;
 }
@@ -127,7 +109,10 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   const stops = useMemo(() => (ride?.scenic?.stops ?? []).slice(0, 3), [ride?.scenic?.stops]);
   const polyline = ride?.scenic?.polyline ?? route?.coordinates ?? null;
   const moving = ride ? rideIsMoving(ride) : false;
-  void now;
+
+  useEffect(() => {
+    if (routeId) warmDrivePreview(routeId);
+  }, [routeId]);
 
   async function sendChat(text: string) {
     const body = text.trim();
@@ -176,16 +161,18 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
 
   return (
     <div className="night-stage flex h-dvh flex-col bg-black text-ink">
-      <div className="relative min-h-0 flex-1">
-        <RideMap
-          routeId={routeId}
-          polyline={polyline}
-          stops={stops}
-          className="h-full w-full rounded-none"
-          testId="ride-map"
-          fitPadBottom={24}
-          moving={moving}
-        />
+      <div className="relative min-h-0 flex-1 basis-0">
+        <div className="absolute inset-0">
+          <RideMap
+            routeId={routeId}
+            polyline={polyline}
+            stops={stops}
+            className="h-full w-full rounded-none"
+            testId="ride-map"
+            fitPadBottom={120}
+            moving={moving}
+          />
+        </div>
       </div>
 
       <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[60dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-1">
@@ -211,7 +198,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
           <div>
             <p data-testid="ride-status" className="text-[16px] font-semibold">
-              {rideStatusHeadline(ride)}
+              {rideStatusHeadline(ride, now)}
             </p>
             <p className="mt-1 text-[13px] text-muted">{route?.name ?? ride.scenic?.title ?? "Scenic road"}</p>
           </div>
@@ -254,30 +241,32 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
             ) : null}
           </div>
 
-          <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <button
-              type="button"
-              data-testid="ride-mood-nature"
-              className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium"
-              onClick={() => void requestMood("nature")}
-            >
-              More nature
-            </button>
-            <button
-              type="button"
-              className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium"
-              onClick={() => void requestMood("lights")}
-            >
-              More lights
-            </button>
-            <button
-              type="button"
-              className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium"
-              onClick={() => void requestMood("quiet")}
-            >
-              Quiet ride
-            </button>
-          </div>
+          {!ride.plan?.pickupArrived && ride.status !== "done" ? (
+            <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                data-testid="ride-mood-nature"
+                className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium"
+                onClick={() => void requestMood("nature")}
+              >
+                More nature
+              </button>
+              <button
+                type="button"
+                className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium"
+                onClick={() => void requestMood("lights")}
+              >
+                More lights
+              </button>
+              <button
+                type="button"
+                className="shrink-0 rounded-full border border-line bg-raised px-4 py-2 text-[13px] font-medium"
+                onClick={() => void requestMood("quiet")}
+              >
+                Quiet ride
+              </button>
+            </div>
+          ) : null}
 
           {askOpen ? (
             <form

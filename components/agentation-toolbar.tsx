@@ -8,7 +8,7 @@ const AgentationLazy = dynamic(
   { ssr: false },
 );
 
-/** Dev-only visual feedback toolbar. Exactly one, top-level window only. */
+/** Dev-only visual feedback toolbar. Only with ?agentation=1 or ?debug=1. */
 export function AgentationToolbar() {
   if (process.env.NODE_ENV !== "development") return null;
   return <AgentationMount />;
@@ -22,6 +22,12 @@ function AgentationMount() {
 
     const sync = () => {
       const params = new URLSearchParams(window.location.search);
+      const forced = params.get("agentation") === "1" || params.get("debug") === "1";
+      // Never cover Confirm / Accept in shoot, embed, demo phones, or default mobile.
+      if (!forced) {
+        setShow(false);
+        return;
+      }
       if (params.has("shoot") || params.get("embed") === "1") {
         setShow(false);
         return;
@@ -31,24 +37,19 @@ function AgentationMount() {
         setShow(false);
         return;
       }
-      const forced = params.get("agentation") === "1";
-      const narrow = window.matchMedia("(max-width: 599px)").matches;
-      setShow(forced || !narrow);
+      setShow(true);
     };
 
     sync();
-    const media = window.matchMedia("(max-width: 599px)");
-    media.addEventListener("change", sync);
     window.addEventListener("popstate", sync);
     return () => {
-      media.removeEventListener("change", sync);
       window.removeEventListener("popstate", sync);
     };
   }, []);
 
   if (!show) return null;
   return (
-    <div className="agentation-dock" data-testid="agentation-host">
+    <div className="agentation-dock" data-testid="agentation-host" data-force="1">
       <AgentationLazy endpoint="http://localhost:4747" />
     </div>
   );

@@ -18,6 +18,10 @@ export type RidePlan = {
   pickupTime: string;
   /** Driver tapped Arrived at pickup. Shared with the rider sheet. */
   pickupArrived?: boolean;
+  /** Driver tapped Start ride after arriving. Passenger trip is underway. */
+  tripStarted?: boolean;
+  /** ISO time when Start ride was tapped. Drives the 35s car ETA. */
+  tripStartedAt?: string;
 };
 
 export type ScenicPhoto = {

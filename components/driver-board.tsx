@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import type { ActivityItem, Ride } from "@/lib/types";
 
 type Board = { rides: Ride[]; activity: ActivityItem[] };
-type Action = "accept" | "start" | "shorten" | "complete";
+type Action = "accept" | "arrived" | "start" | "shorten" | "complete";
 
 function placeName(destination: string | null) {
   if (destination === "Duderstadt") return "North Campus";
@@ -95,9 +95,10 @@ export function DriverBoard() {
 
   const direct = route?.direct === true;
   const canAccept = Boolean(open && open.status === "assigned" && !open.accepted);
-  const canStart = Boolean(open && open.accepted && open.status === "assigned");
+  const canArrive = Boolean(open && open.accepted && !open.plan?.pickupArrived && open.status !== "done");
+  const canStart = Boolean(open && open.accepted && open.plan?.pickupArrived && !open.plan?.tripStarted);
   const canShorten = Boolean(open && route && !direct && (open.status === "assigned" || open.status === "en_route"));
-  const canComplete = Boolean(open && open.status === "en_route");
+  const canComplete = Boolean(open && open.status === "en_route" && open.plan?.tripStarted);
 
   return (
     <div className="night-stage min-h-dvh">
@@ -242,12 +243,15 @@ export function DriverBoard() {
                     {route && !route.road ? <LegThumbnails routeId={route.routeId} /> : null}
                   </div>
                 ) : null}
-                <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
                   <Button className="w-full" size="lg" variant={canAccept ? "primary" : "secondary"} disabled={!canAccept || pending} onClick={() => run("accept")}>
                     {open.accepted || open.status === "en_route" || open.status === "done" ? "Accepted" : "Accept"}
                   </Button>
+                  <Button className="w-full" size="lg" variant={canArrive ? "primary" : "secondary"} disabled={!canArrive || pending} onClick={() => run("arrived")}>
+                    Arrived
+                  </Button>
                   <Button className="w-full" size="lg" variant={canStart ? "primary" : "secondary"} disabled={!canStart || pending} onClick={() => run("start")}>
-                    {open.status === "en_route" || open.status === "done" ? "On the way" : "Start"}
+                    {open.plan?.tripStarted || open.status === "done" ? "Riding" : "Start"}
                   </Button>
                   <Button className="w-full" size="lg" variant="secondary" disabled={!canShorten || pending} onClick={() => run("shorten")}>
                     {direct ? "Direct" : "Shorten"}
