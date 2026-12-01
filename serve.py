@@ -35,10 +35,14 @@ ALLOWED = {
     "images/marker-icon-2x.png",
     "images/marker-shadow.png",
 }
-TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch)/)[^/\s\"?]+")
+TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch)/)[^\"\s]*")
 
 
 class Desk(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
     def log_message(self, fmt, *args):
         line = TOKEN.sub(r"\1[token]", fmt % args)
         print(f"{self.address_string()} {line}", flush=True)
@@ -63,7 +67,9 @@ class Desk(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            length = 0
+            return None, (400, {"error": "Content-Length must be a number."})
+        if length < 0:
+            return None, (400, {"error": "Content-Length must be zero or more."})
         if length > 100_000:
             return None, (413, {"error": "Body is too large"})
         raw = self.rfile.read(length) if length else b""

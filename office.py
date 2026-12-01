@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,7 +30,8 @@ BANNED = {
     "geometry",
 }
 UNSAFE = ("i don't feel safe", "i dont feel safe", "i do not feel safe")
-APOSTROPHE = re.compile("['\u2018\u2019\u02bc`\u00b4]")
+APOSTROPHE = re.compile("['\u2018\u2019\u201b\u02bc`\u00b4\u2032]")
+INVISIBLE = re.compile(r"[\u200b-\u200d\u2060\ufeff\u00ad]")
 PICKUP = "Ross"
 
 
@@ -91,7 +93,11 @@ def public_catalog():
 
 
 def normalize_words(text):
-    text = APOSTROPHE.sub("'", text or "")
+    text = unicodedata.normalize("NFKC", text or "")
+    # NFKC splits the spacing acute (´) into a space plus a combining mark.
+    text = text.replace(" \u0301", "'")
+    text = INVISIBLE.sub("", text)
+    text = APOSTROPHE.sub("'", text)
     text = text.lower()
     return re.sub(r"\s+", " ", text).strip()
 

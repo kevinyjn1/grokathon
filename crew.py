@@ -2,6 +2,7 @@
 """Crew app. Port 8643. The board, the drivers, and both Grok callbacks."""
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -34,6 +35,7 @@ from pricing import fare
 from serve import Desk
 
 OFFICE = "The office is sorting out your ride."
+CALLBACK_PATH = re.compile(r"^/api/grok/(intake|dispatch)/([A-Za-z0-9_-]{20,40})$")
 
 HOST = "127.0.0.1"
 TRANSITIONS = {
@@ -181,13 +183,13 @@ def apply_intake(token, body):
         if early:
             conn.rollback()
             return early
-        if problems:
-            conn.rollback()
-            return reject(row["ride_id"], " ".join(problems), kind="intake")
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
         if ride["status"] != "booking":
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
+        if problems:
+            conn.rollback()
+            return reject(row["ride_id"], " ".join(problems), kind="intake")
         choice = body["routeChoice"]
         if choice == "scenic" and ride["unsafe_phrase"]:
             conn.rollback()
@@ -243,13 +245,13 @@ def apply_dispatch(token, body):
         if early:
             conn.rollback()
             return early
-        if problems:
-            conn.rollback()
-            return reject(row["ride_id"], " ".join(problems))
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
         if ride["status"] not in {"boarded", "dispatching"}:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
+        if problems:
+            conn.rollback()
+            return reject(row["ride_id"], " ".join(problems))
         if body.get("answer") == "hold":
             reason = body.get("reason") if isinstance(body.get("reason"), str) else ""
             if not reason.strip():
@@ -422,11 +424,14 @@ class Gate(Desk):
 
     def answer(self, method):
         path = self.url_path()
-        if path.startswith("/api/grok/intake/"):
-            kind = "intake"
-        elif path.startswith("/api/grok/dispatch/"):
-            kind = "dispatch"
-        else:
+        if path == "/api/grok/intake/probe":
+            if method == "GET":
+                self.send_json(405, {"error": "POST the answer to this callback."})
+                return
+            self.send_json(403, {"error": "This callback token is unknown."})
+            return
+        match = CALLBACK_PATH.match(path)
+        if not match:
             self.send_json(404, {"error": "Not found"})
             return
         if method != "POST":
@@ -436,7 +441,7 @@ class Gate(Desk):
         if problem:
             self.send_json(*problem)
             return
-        token = path.rsplit("/", 1)[-1]
+        kind, token = match.group(1), match.group(2)
         if kind == "intake":
             self.send_json(*apply_intake(token, body))
             return

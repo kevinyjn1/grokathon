@@ -3,6 +3,7 @@
 import threading
 import time
 from ledger import (
+    begin_attempt,
     begin_run,
     get_ride,
     issue_token,
@@ -25,9 +26,6 @@ def spawn(fn, ride_id):
             fn(ride_id)
         except Exception as exc:
             print(f"grok call failed for {ride_id}: {exc}", flush=True)
-            ride = get_ride(ride_id)
-            if ride and (ride["intake_run_id"] or ride["dispatch_run_id"]):
-                return
             update_ride(ride_id, error=FAILED, crew_error=FAILED, rider_message=FAILED)
 
     threading.Thread(target=guard, daemon=True).start()
@@ -35,6 +33,8 @@ def spawn(fn, ride_id):
 
 def fire_intake_for(ride_id, stops):
     if tunnel_blocks():
+        return
+    if not begin_attempt(ride_id, "intake"):
         return
     url = env("GROK_INTAKE_WEBHOOK_URL")
     token = env("GROK_INTAKE_BEARER")
@@ -47,7 +47,6 @@ def fire_intake_for(ride_id, stops):
     if not target:
         update_ride(ride_id, error="PUBLIC_BASE_URL is not set, so Grok has nowhere to call back.")
         return
-    update_ride(ride_id, intake_started_at=time.time(), error=None)
     payload = {
         "rideId": ride["id"],
         "callbackUrl": target,
@@ -71,6 +70,8 @@ def fire_intake_for(ride_id, stops):
 def fire_dispatch(ride_id):
     if tunnel_blocks():
         queue_dispatch(ride_id)
+        return
+    if not begin_attempt(ride_id, "dispatch"):
         return
     url = env("GROK_DISPATCH_WEBHOOK_URL")
     token = env("GROK_DISPATCH_BEARER")
@@ -112,7 +113,6 @@ def fire_dispatch(ride_id):
         "driverBrief": ride["driver_brief"] or "",
         "roster": roster,
     }
-    update_ride(ride_id, status="dispatching", dispatch_started_at=time.time(), error=None)
     _send("dispatch", url, token, payload, ride_id)
 
 

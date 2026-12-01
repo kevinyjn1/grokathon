@@ -220,6 +220,29 @@ def list_rides():
     return [row_ride(row) for row in rows]
 
 
+def begin_attempt(ride_id, kind):
+    """Stamp a new attempt only from a status it may start from. Clear the previous messages."""
+    now = time.time()
+    if kind == "intake":
+        statement = """
+            UPDATE rides
+            SET intake_started_at = ?, error = NULL, crew_error = NULL,
+                rider_message = NULL, intake_run_id = NULL
+            WHERE id = ? AND status = 'booking'
+        """
+        values = (now, ride_id)
+    else:
+        statement = """
+            UPDATE rides
+            SET status = 'dispatching', dispatch_started_at = ?, error = NULL,
+                crew_error = NULL, rider_message = NULL, dispatch_run_id = NULL
+            WHERE id = ? AND status IN ('boarded', 'dispatching', 'holding')
+        """
+        values = (now, ride_id)
+    with connect() as conn:
+        return conn.execute(statement, values).rowcount == 1
+
+
 def update_ride(ride_id, **fields):
     if not fields:
         return get_ride(ride_id)
@@ -604,18 +627,15 @@ def present(ride, now=None, crew=False):
         run_id = ride["intake_run_id"]
     else:
         run_id = ride["dispatch_run_id"]
-    false_start = ride["error"] == "The call to Grok failed before a run started." and bool(run_id)
     office_down = tunnel_blocks(now)
     rider = ride.get("rider_message")
-    if false_start:
-        rider = None
     if not rider and office_down and waiting:
         rider = "Grok cannot reach us"
     elif not rider and late:
         rider = "Grok has not answered."
     elif not rider and slow:
         rider = "Grok is taking longer than usual."
-    elif not rider and ride["error"] and not false_start:
+    elif not rider and ride["error"]:
         rider = ride["error"]
     failed = ride.get("error") == "The call to Grok failed before a run started." and not run_id
     refused = ride.get("rider_message") == "The office is sorting out your ride."
@@ -683,7 +703,7 @@ def present(ride, now=None, crew=False):
         "riderLine": ride["rider_line"],
         "driverName": ride["driver_name"],
         "pickupTime": clock(ride["pickup_at"]),
-        "dispatchReason": ride["dispatch_reason"],
+        "dispatchReason": None if status == "holding" and not crew else ride["dispatch_reason"],
         "directMinutes": ride["direct_minutes"],
         "scenicMinutes": ride["scenic_minutes"],
         "scenicExtraMinutes": ride["scenic_extra"],
@@ -693,6 +713,6 @@ def present(ride, now=None, crew=False):
         "intakeRunId": ride["intake_run_id"],
         "dispatchRunId": ride["dispatch_run_id"],
         "error": rider,
-        "crewError": None if false_start else ride.get("crew_error"),
+        "crewError": ride.get("crew_error"),
         "events": events,
     }

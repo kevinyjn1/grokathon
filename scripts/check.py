@@ -28,6 +28,7 @@ SEEN = []
 RESULTS = []
 LOCK = threading.Lock()
 BANNED_HIT = []
+STUB = ""
 
 
 def free_port():
@@ -299,8 +300,9 @@ def main():
     try:
         wait_for(f"{customer}/api/health", lambda body: body.get("role") == "customer")
         wait_for(f"{crew}/api/health", lambda body: body.get("role") == "crew")
-        global GATE
+        global GATE, STUB
         GATE = public_port
+        STUB = f"http://127.0.0.1:{stub_port}"
         wait_up(f"http://127.0.0.1:{public_port}/api/grok/intake/probe")
         run_cases(customer, crew, public_port)
         if BANNED_HIT:
@@ -368,6 +370,13 @@ def run_cases(customer, crew, public_port):
         ("office offline", office_offline),
         ("run record", run_record),
         ("launch env", launch_env),
+        ("fresh attempt", fresh_attempt),
+        ("raised call", raised_call),
+        ("keep assignment", keep_assignment),
+        ("late refusal", late_refusal),
+        ("hold sentence", hold_sentence),
+        ("exact callback", exact_callback),
+        ("body limits", body_limits),
     ):
         try:
             fn(customer, crew)
@@ -415,6 +424,12 @@ def unsafe_spellings(customer, crew):
         ("note", "I don\u02bct feel safe"),
         ("note", "I don`t feel safe"),
         ("note", "I don\u00b4t feel safe"),
+        ("note", "I don't\u200b feel safe"),
+        ("note", "I don't\u00ad feel safe"),
+        ("note", "\uff29 don't feel safe"),
+        ("note", "I don\u201bt feel safe"),
+        ("note", "I don\uff07t feel safe"),
+        ("note", "I don\u2032t feel safe"),
         ("note", ("x" * 490) + "I don't feel safe"),
         ("mood", ("m" * 70) + " I don't feel safe"),
     ]
@@ -553,7 +568,7 @@ def public_gate(crew, public_port):
     status, _ = call("GET", f"{public}/api/health")
     assert status == 404, status
     status, body = call("POST", f"{public}/api/grok/intake/nope", {"rideId": "x"})
-    assert status == 403, (status, body)
+    assert status == 404, (status, body)
     status, body = call("GET", f"{crew}/api/jobs", host="grok.test.")
     assert status == 200, (status, body)
     print("pass public gate")
@@ -689,18 +704,21 @@ def wait_marks(customer, crew):
     view = present(fake_row(boarded), now)
     assert view["canRetry"] is False, view
     assert view["crewCanRetry"] is True, view
+    failed = "The call to Grok failed before a run started."
     late_run = fake_row(
         {
             "status": "booking",
             "created_at": now - 100,
             "intake_started_at": now - 100,
             "intake_run_id": "ran",
-            "error": "The call to Grok failed before a run started.",
+            "error": failed,
+            "rider_message": failed,
+            "crew_error": failed,
         }
     )
     view = present(late_run, now)
-    assert "failed before a run started" not in (view["error"] or "")
-    assert "has not answered" in (view["error"] or "")
+    assert "failed before a run started" in (view["error"] or ""), view["error"]
+    assert view["crewError"] == failed
     print("pass wait marks")
 
 
@@ -865,7 +883,7 @@ def public_host(crew):
     status, _ = call("GET", f"{public}/api/health")
     assert status == 404, status
     status, body = call("POST", f"{public}/api/grok/intake/nope", {"rideId": "x"})
-    assert status == 403, (status, body)
+    assert status == 404, (status, body)
     status, body = call("GET", f"{crew}/api/health")
     assert status == 200 and body["role"] == "crew"
     print("pass public host allows only the callback routes")
@@ -1442,6 +1460,208 @@ def launch_env(customer, crew):
     folder.cleanup()
     assert not errors, errors[:1]
     print("pass launch env")
+
+
+def fresh_attempt(customer, crew):
+    from ledger import connect
+
+    failed = "The call to Grok failed before a run started."
+    ride_id = book(customer, note="SILENT", spareMinutes=20)
+    wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["canRetry"] is True, seconds=4)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE rides SET error = ?, crew_error = ?, rider_message = ? WHERE id = ?",
+            (failed, failed, failed, ride_id),
+        )
+    before = seen_count("/intake", ride_id)
+    status, _body = call("POST", f"{customer}/api/rides/{ride_id}/retry", {})
+    assert status == 200, status
+    deadline = time.time() + 2
+    while time.time() < deadline and seen_count("/intake", ride_id) == before:
+        time.sleep(0.05)
+    ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+    assert failed not in (ride["error"] or ""), ride["error"]
+    assert not ride["crewError"], ride["crewError"]
+    print("pass fresh attempt")
+
+
+def raised_call(customer, crew):
+    from calls import spawn
+    from ledger import create_ride, get_ride, update_ride
+
+    failed = "The call to Grok failed before a run started."
+    ride = create_ride(
+        {
+            "mood": "Calm",
+            "destination_id": "union",
+            "destination": "Union",
+            "talk": "Silence",
+            "note": "",
+            "unsafe": False,
+            "spare_minutes": 0,
+            "direct_minutes": 2,
+            "scenic_minutes": 8,
+            "scenic_extra": 6,
+            "direct_price": 7,
+            "scenic_price": 11,
+        }
+    )
+    update_ride(ride["id"], intake_run_id="earlier-run")
+
+    def boom(ride_id):
+        raise ConnectionResetError("reset")
+
+    spawn(boom, ride["id"])
+    deadline = time.time() + 2
+    stored = get_ride(ride["id"])
+    while time.time() < deadline:
+        stored = get_ride(ride["id"])
+        if stored["crew_error"] == failed and stored["rider_message"] == failed:
+            break
+        time.sleep(0.05)
+    assert stored["error"] == failed, stored["error"]
+    assert stored["crew_error"] == failed
+    assert stored["rider_message"] == failed
+    print("pass raised call")
+
+
+def keep_assignment(customer, crew):
+    from calls import fire_dispatch
+    from ledger import get_ride
+
+    saved = {key: os.environ.get(key) for key in ("GROK_DISPATCH_WEBHOOK_URL", "GROK_DISPATCH_BEARER", "PUBLIC_BASE_URL")}
+    os.environ["GROK_DISPATCH_WEBHOOK_URL"] = STUB + "/dispatch"
+    os.environ["GROK_DISPATCH_BEARER"] = "test-bearer"
+    os.environ["PUBLIC_BASE_URL"] = f"http://127.0.0.1:{GATE}"
+    try:
+        for _ in range(5):
+            ride_id, target = dispatch_callback(customer)
+            status, body = post(
+                target,
+                {
+                    "rideId": ride_id,
+                    "answer": "assign",
+                    "driverName": "Maya",
+                    "pickupInMinutes": 4,
+                    "reason": "Assigned before the retry.",
+                },
+            )
+            assert status == 200, (status, body)
+            fire_dispatch(ride_id)
+            stored = get_ride(ride_id)
+            assert stored["status"] == "assigned", stored["status"]
+            assert stored["driver_name"] == "Maya", stored["driver_name"]
+            finish(crew, ride_id)
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    print("pass keep assignment")
+
+
+def late_refusal(customer, crew):
+    from ledger import connect
+
+    ride_id, target = dispatch_callback(customer)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE rides SET status = 'assigned', driver_name = 'Maya', assigned_at = ? WHERE id = ?",
+            (time.time(), ride_id),
+        )
+    status, _body = post(
+        target,
+        {"rideId": ride_id, "driverName": "Maya", "pickupInMinutes": 4, "reason": "Late and incomplete."},
+    )
+    assert status == 409, status
+    ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+    assert ride["status"] == "assigned", ride["status"]
+    assert not ride["crewError"], ride["crewError"]
+    with connect() as conn:
+        conn.execute("UPDATE rides SET status = 'completed', completed_at = ? WHERE id = ?", (time.time(), ride_id))
+    print("pass late refusal")
+
+
+def hold_sentence(customer, crew):
+    for name in ("Maya", "Jonah", "Priya"):
+        call("POST", f"{crew}/api/drivers/{name}", {"shift": "off"})
+    try:
+        ride_id, target = dispatch_callback(customer)
+        status, body = post(target, {"rideId": ride_id, "answer": "hold", "reason": "Nobody is free."})
+        assert status == 200, (status, body)
+        rider = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+        crew_view = call("GET", f"{crew}/api/jobs/{ride_id}")[1]
+        assert rider["riderLine"]
+        assert rider["dispatchReason"] is None, rider["dispatchReason"]
+        assert crew_view["dispatchReason"] == "Nobody is free.", crew_view["dispatchReason"]
+    finally:
+        for name in ("Maya", "Jonah", "Priya"):
+            call("POST", f"{crew}/api/drivers/{name}", {"shift": "free"})
+    print("pass hold sentence")
+
+
+def exact_callback(customer, crew):
+    token = "a" * 24
+    public = f"http://127.0.0.1:{GATE}"
+    status, _body = call("POST", f"{public}/api/grok/intake//{token}", {"rideId": "x"})
+    assert status == 404, status
+    status, _body = call("POST", f"{public}/api/grok/dispatch/{token}/extra", {"rideId": "x"})
+    assert status == 404, status
+    text = (ROOT / "logs" / "check-crew.log").read_text(errors="replace")
+    assert token not in text, "token printed"
+    status, _body = call("POST", f"{public}/api/grok/intake/{'b' * 24}", {"rideId": "x"})
+    assert status == 403, status
+    status, _body = call("GET", f"{public}/api/grok/intake/probe")
+    assert status == 405, status
+    print("pass exact callback")
+
+
+def body_limits(customer, crew):
+    token = "c" * 24
+    sock = socket.create_connection(("127.0.0.1", GATE))
+    sock.settimeout(2)
+    request = (
+        f"POST /api/grok/intake/{token} HTTP/1.1\r\n"
+        "Host: 127.0.0.1\r\n"
+        "Content-Length: -1\r\n"
+        "Content-Type: application/json\r\n"
+        "\r\n"
+    ).encode() + b'{"rideId":"ride_x"}'
+    started = time.monotonic()
+    sock.sendall(request)
+    data = b""
+    try:
+        while b"\r\n\r\n" not in data:
+            chunk = sock.recv(1024)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        sock.close()
+    assert b" 400 " in data, data[:180]
+    assert time.monotonic() - started < 2
+
+    sock = socket.create_connection(("127.0.0.1", GATE))
+    sock.settimeout(15)
+    sock.sendall(
+        (
+            f"POST /api/grok/intake/{token} HTTP/1.1\r\n"
+            "Host: 127.0.0.1\r\n"
+            "Content-Length: 1000\r\n"
+            "\r\n"
+        ).encode()
+        + b"x"
+    )
+    started = time.monotonic()
+    try:
+        sock.recv(200)
+    except socket.timeout:
+        pass
+    elapsed = time.monotonic() - started
+    sock.close()
+    assert elapsed < 12, elapsed
+    print("pass body limits")
 
 
 def quote(customer):
