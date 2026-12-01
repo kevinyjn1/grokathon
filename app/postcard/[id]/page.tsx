@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlbumArt } from "@/components/album-art";
 import { ScenicMap } from "@/components/scenic-map";
 import { SiteHeader } from "@/components/site-header";
-import { StopCard } from "@/components/stop-card";
-import { TextLink } from "@/components/ui/button";
+import { Button, TextLink } from "@/components/ui/button";
 import { getRoute } from "@/lib/catalog";
 import { getPublicRide } from "@/lib/store";
 
@@ -14,51 +12,63 @@ export default async function PostcardPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const ride = getPublicRide(id);
   if (!ride) notFound();
-  const route = getRoute(ride.plan?.routeId);
-  const heading = route?.name || ride.scenic?.title || "The long way";
-  const stops = ride.scenic?.stops.slice(0, 3) ?? [];
+  const route = getRoute(ride.scenic?.routeId || ride.plan?.routeId);
+  const heading = `${route?.name || ride.scenic?.title || "The long way"} · tonight`;
+  const line = ride.story || "One scenic road across Ann Arbor.";
+  const stops = ride.scenic?.stops.slice(0, 1) ?? [];
   const ready = ride.status === "done";
+  const photo = stops[0]?.photo;
 
   return (
-    <div className="min-h-dvh">
+    <div className="night-stage min-h-dvh">
       <SiteHeader>
         <TextLink href={`/ride?id=${ride.rideId}`}>Ride</TextLink>
       </SiteHeader>
       <main className="mx-auto w-full max-w-3xl px-4 pb-16 md:px-8">
-        <p className="text-sm font-semibold text-maize">Postcard</p>
-        <h1 className="mt-4 font-display text-display italic">{heading}</h1>
-        <p className="mt-4 max-w-xl text-title">
-          {ready ? ride.story || "A ride across Ann Arbor." : "This postcard is written when the ride ends."}
-        </p>
-        <div className="mt-8">
-          <ScenicMap
-            routeId={route?.routeId}
-            polyline={ride.scenic?.polyline}
-            stops={stops}
-            className="h-80"
-          />
-        </div>
-        {stops.length > 0 ? (
-          <ul className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3">
-            {stops.map((stop) => (
-              <StopCard key={stop.id} stop={stop} />
-            ))}
-          </ul>
-        ) : null}
-        <div className="mt-8 flex items-center gap-4">
-          <AlbumArt soundtrackId={ride.plan?.soundtrackId ?? null} name={ride.plan?.soundtrackName ?? null} />
-          <div>
-            <p className="text-sm text-muted">Soundtrack</p>
-            <p className="mt-2 text-title font-semibold">{ride.plan?.soundtrackName ?? "No soundtrack"}</p>
+        <div className="overflow-hidden rounded-card border border-line bg-surface">
+          {photo?.kind === "streetview" && photo.url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photo.url} alt="" className="h-56 w-full object-cover md:h-72" />
+          ) : (
+            <div
+              className="h-56 w-full md:h-72"
+              style={{
+                background:
+                  photo?.kind === "gradient"
+                    ? `linear-gradient(160deg, ${photo.from}, ${photo.to})`
+                    : "linear-gradient(160deg, #171A20, #C9A24A)",
+              }}
+            />
+          )}
+          <div className="space-y-4 p-4 md:p-6">
+            <h1 className="text-display font-medium">{heading}</h1>
+            <div className="h-px w-16 bg-gold" aria-hidden />
+            <p className="max-w-xl text-[17px] leading-[1.4]">
+              {ready ? line : "This postcard is written when the ride ends."}
+            </p>
           </div>
         </div>
-        {!ready ? (
+        <div className="mt-6">
+          <ScenicMap
+            routeId={route?.routeId}
+            polyline={ride.scenic?.polyline ?? route?.coordinates ?? null}
+            stops={ride.scenic?.stops ?? []}
+            className="h-64"
+          />
+        </div>
+        {ready ? (
+          <form className="mt-6">
+            <Button className="w-full" size="lg">
+              Save postcard
+            </Button>
+          </form>
+        ) : (
           <p className="mt-8">
-            <Link href={`/ride?id=${ride.rideId}`} className="text-sm font-semibold">
+            <Link href={`/ride?id=${ride.rideId}`} className="text-sm font-medium">
               Back to the ride
             </Link>
           </p>
-        ) : null}
+        )}
       </main>
     </div>
   );

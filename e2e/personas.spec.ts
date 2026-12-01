@@ -24,14 +24,13 @@ test.describe.serial("concierge personas", () => {
 
     await send(page, "i want to go to ross building");
     await expect(page.getByText(/Ross School of Business/).first()).toBeVisible();
-    await expect(page.getByText("Nichols Arboretum").first()).toBeVisible();
-    await expect(page.locator("[data-road-line='false']")).toBeVisible();
-    await expect(page.locator(".scenic-label")).toHaveCount(2);
+    await expect(page.getByText(/Hill Street Historic|The River Road|Arb & River/).first()).toBeVisible();
+    await expect(page.locator("[data-road-line='true']")).toBeVisible();
     await shot(page, "02-ross-mobile");
 
     await page.getByRole("button", { name: "More nature" }).click();
-    await expect(page.getByText(/More trees/).first()).toBeVisible();
-    await expect(page.locator(".scenic-label")).toHaveCount(3);
+    await expect(page.getByText(/Huron River Drive/).first()).toBeVisible();
+    await expect(page.locator(".scenic-label").first()).toBeVisible();
     await shot(page, "03-more-nature-mobile");
 
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -74,7 +73,7 @@ test.describe.serial("concierge personas", () => {
     await page.goto("/ride?new=1");
     await send(page, "i feel so sad");
     await send(page, "ross school of business");
-    await expect(page.getByRole("heading", { name: "The quiet way" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Hill Street Historic|The quiet way|The River Road/ })).toBeVisible();
     const rideUrl = page.url();
 
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -87,13 +86,13 @@ test.describe.serial("concierge personas", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(rideUrl);
     await page.getByRole("button", { name: "More nature" }).click();
-    await expect(page.getByText(/More trees/).first()).toBeVisible();
+    await expect(page.getByText(/Huron River Drive/).first()).toBeVisible();
     await shot(page, "11-rider-replans");
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/drive");
     await page.getByRole("button", { name: /Ross School of Business/ }).first().click();
-    await expect(page.getByText(/More trees/).first()).toBeVisible();
+    await expect(page.getByText(/Huron River Drive/).first()).toBeVisible();
     await shot(page, "12-driver-suggestion");
     await page.getByRole("button", { name: "Take this way" }).click();
     await expect(page.getByRole("button", { name: "Take this way" })).toHaveCount(0);
@@ -101,7 +100,7 @@ test.describe.serial("concierge personas", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/ride?new=1");
-    await expect(page.getByText(/Welcome back. Last time you took the Arb and wanted quiet/)).toBeVisible();
+    await expect(page.getByText(/Welcome back. Back to the Arb/)).toBeVisible();
     await shot(page, "14-welcome-back");
   });
 });

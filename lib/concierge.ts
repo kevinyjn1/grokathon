@@ -57,18 +57,22 @@ type Prefs = {
 const PROMPTS = [
   { label: "More nature", text: "more nature" },
   { label: "More lights", text: "more lights" },
-  { label: "Longer", text: "longer" },
-  { label: "Skip downtown", text: "skip downtown" },
-  { label: "Make it 5 min", text: "make it 5 min" },
+  { label: "Quieter", text: "somewhere quiet" },
+  { label: "Straight there", text: "straight there" },
+];
+
+const MID_RIDE_PROMPTS = [
+  { label: "More nature", text: "more nature" },
+  { label: "More lights", text: "more lights" },
+  { label: "Quieter", text: "somewhere quiet" },
   { label: "Straight there", text: "straight there" },
 ];
 
 const ASK_PROMPTS = [
-  { label: "Somewhere quiet", text: "somewhere quiet" },
+  { label: "By the river", text: "somewhere quiet" },
   { label: "Ross", text: "Ross School of Business" },
   { label: "North Campus", text: "North Campus" },
-  { label: "Kerrytown", text: "Kerrytown" },
-  { label: "The Big House", text: "the big house" },
+  { label: "Holiday lights", text: "more lights" },
 ];
 
 function riderLines(messages: RideMessage[]) {
@@ -125,7 +129,14 @@ function basePrefs(mood: string | null, scenic: ScenicPlan | null): Prefs {
 
 function applyIteration(prefs: Prefs, kind: ReturnType<typeof iterationKind>): Prefs {
   if (kind === "nature") {
-    return { ...prefs, tags: ["nature", "quiet", "river"], longer: true, direct: false, target: null, change: "More trees." };
+    return {
+      ...prefs,
+      tags: ["nature", "quiet", "river"],
+      longer: true,
+      direct: false,
+      target: null,
+      change: "Huron River Drive. River on your left, bluffs on your right.",
+    };
   }
   if (kind === "lights") {
     return { ...prefs, tags: ["lights", "city"], avoid: prefs.avoid.filter((tag) => tag !== "lights" && tag !== "city"), quiet: false, direct: false, change: "More lights." };
@@ -484,20 +495,39 @@ async function buildScenic(input: {
   drive?: (input: { origin: PlaceHit; destination: PlaceHit; via: PlaceHit[] }) => Promise<DriveResult | null>;
   tools: ToolNote[];
 }) {
+  const wantsLights = input.prefs.tags.includes("lights") || input.prefs.tags.includes("city");
+  const preferRouteId =
+    input.prefs.change?.includes("Huron River Drive")
+      ? "huron-river-drive"
+      : input.tonight.midnightMadness && wantsLights
+        ? "huron-river-drive"
+        : null;
+  const tags =
+    input.tonight.midnightMadness && wantsLights
+      ? Array.from(new Set([...input.prefs.tags.filter((tag) => tag !== "lights" && tag !== "city"), "nature", "river", "quiet"]))
+      : input.prefs.tags;
+  const avoid =
+    input.tonight.midnightMadness && wantsLights
+      ? Array.from(new Set([...input.prefs.avoid, "lights", "city"]))
+      : input.prefs.avoid;
   const curated = chooseCurated(input.routes, {
     destination: input.destination.catalog ?? input.destination.name,
-    tags: input.prefs.tags,
-    avoid: input.prefs.avoid,
+    tags,
+    avoid,
     direct: input.prefs.direct,
     targetExtra: input.prefs.target === 5 ? 5 : input.prefs.longer ? 15 : 8,
+    preferRouteId,
   });
-  let places = curated ? stopsFromRoute(curated, input.prefs) : pickStops(input.prefs, [input.destination.id]);
+  let places = curated ? stopsFromRoute(curated, { ...input.prefs, tags, avoid }) : pickStops({ ...input.prefs, tags, avoid }, [input.destination.id]);
   if (curated?.polyline) {
     const along = places.filter((place) => nearLine(place, curated.polyline));
     if (along.length > 0) places = along;
   }
   input.tools.push({ name: "resolve_place", detail: input.destination.name });
   input.tools.push({ name: "choose_route", detail: curated ? curated.name : "No curated road yet" });
+  if (input.tonight.midnightMadness && curated?.routeId === "huron-river-drive") {
+    input.tools.push({ name: "tonight", detail: "Midnight Madness — Main St closed" });
+  }
 
   let polyline = curated ? drawableRoadLine(curated.polyline) : null;
   let geometry: ScenicPlan["geometry"] = polyline ? "curated" : null;
@@ -514,8 +544,10 @@ async function buildScenic(input: {
   }
   const directRoute = input.routes.find((route) => route.direct && route.destination === (curated?.destination || input.destination.catalog || ""));
   if (scenicMinutes != null && directRoute?.durationMinutes != null) directMinutes = directRoute.durationMinutes;
-  const delta = scenicMinutes != null && directMinutes != null ? Math.max(0, scenicMinutes - directMinutes) : null;
+  if (scenicMinutes != null && directMinutes == null) directMinutes = Math.max(0, scenicMinutes - (curated?.extraMinutes ?? 0));
+  const delta = scenicMinutes != null && directMinutes != null ? Math.max(0, scenicMinutes - directMinutes) : curated?.extraMinutes ?? null;
   const title = input.prefs.direct ? "Direct" : curated?.name || (input.prefs.quiet ? "The quiet way" : "The long way");
+  const prompts = input.prefs.direct ? [{ label: "More nature", text: "more nature" }] : MID_RIDE_PROMPTS;
   const scenic = blankScenic({
     title,
     destinationName: input.destination.name,
@@ -527,9 +559,9 @@ async function buildScenic(input: {
     directMinutes,
     scenicMinutes,
     deltaMinutes: delta,
-    prompts: input.prefs.direct ? [{ label: "Add a stop", text: "more nature" }] : PROMPTS,
-    tags: input.prefs.tags,
-    avoid: input.prefs.avoid,
+    prompts,
+    tags,
+    avoid,
     targetMinutes: input.prefs.target,
     quiet: input.prefs.quiet,
   });
@@ -553,7 +585,10 @@ async function planDecision(input: {
 }): Promise<Decision> {
   const built = await buildScenic(input);
   const previousPlaces = SCENIC_PLACES.filter((place) => input.previousStops.includes(place.id));
-  const line = changeLine(input.prefs, built.places, previousPlaces);
+  let line = changeLine(input.prefs, built.places, previousPlaces, built.scenic.title);
+  if (input.tonight.closureNote && built.curated?.routeId === "huron-river-drive" && /lights|main/i.test(input.prefs.change ?? "")) {
+    line = input.tonight.closureNote;
+  }
   built.scenic.changeLine = input.first ? null : line;
   const reply = planReply({
     mood: input.mood,
@@ -567,6 +602,7 @@ async function planDecision(input: {
     first: input.first,
     seasonal: input.tonight.seasonal,
     weather: input.tonight.weather,
+    closureNote: input.tonight.closureNote,
   });
   const talk = talkFor(input.prefs, input.mood);
   const extra = extraFor(input.prefs);
@@ -628,36 +664,40 @@ function planReply(input: {
   first: boolean;
   seasonal: string | null;
   weather: string | null;
+  closureNote: string | null;
 }) {
   if (!input.first && input.change) {
+    if (input.change.includes("Huron River Drive")) return input.change;
     const weather = input.weather ? ` ${input.weather}.` : "";
     return `${input.change}${weather}`.trim();
   }
   const ack = acknowledge(input.mood);
   const names = input.places.map((place) => place.short);
-  const via = names.length === 0 ? "straight there" : `past ${names.join(" and ")}`;
-  const quiet = input.quiet ? " I'll keep the car quiet unless you start." : "";
-  const time = input.delta != null ? `, about ${input.delta} min longer` : "";
+  const via = names.length === 0 ? "Go direct" : names.length === 1 ? `Past ${names[0]}` : `Past ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const quiet = input.quiet ? " Quiet in the car unless you start." : "";
+  const time = input.delta != null ? ` ${input.delta} min more than direct.` : "";
   const road =
     input.geometry === "curated"
-      ? ` That's ${input.titled}${time}.`
+      ? ` ${input.titled}.${time}`
       : input.geometry === "routes-api"
-        ? " That's the driving road."
+        ? " On the driving road."
         : input.places.length === 0
-          ? " I don't have a road trace for that yet."
-          : " The pins are up. I'll draw it when I have a real road.";
-  const season = input.seasonal && input.places.some((place) => place.tags.includes("lights")) ? ` ${input.seasonal}` : "";
+          ? " No road trace yet."
+          : " Pins are up. Waiting on a real road.";
+  const season = input.closureNote ? ` ${input.closureNote}` : input.seasonal && input.places.some((place) => place.tags.includes("lights")) ? ` ${input.seasonal}` : "";
   const weather = input.weather ? ` ${input.weather}.` : "";
-  return `${ack ? `${ack} ` : ""}${input.destination}, ${via}.${quiet}${road}${season}${weather}`.replace(/\s+/g, " ").trim();
+  return `${ack ? `${ack} ` : ""}${input.destination}. ${via}.${quiet}${road}${season}${weather}`.replace(/\s+/g, " ").trim();
 }
 
-function changeLine(prefs: Prefs, stops: ScenicPlace[], previous: ScenicPlace[]) {
+function changeLine(prefs: Prefs, stops: ScenicPlace[], previous: ScenicPlace[], titled: string) {
   if (prefs.direct) return "Straight there. No extra stops.";
   if (!prefs.change) return null;
+  if (prefs.change.includes("Huron River Drive")) return prefs.change;
+  if (titled === "Main Street Lights" && prefs.change.startsWith("More lights")) {
+    return `${prefs.change} Holiday lights on Main.`;
+  }
   const added = stops.filter((stop) => !previous.some((item) => item.id === stop.id)).map((stop) => stop.short);
-  const removed = previous.filter((stop) => !stops.some((item) => item.id === stop.id)).map((stop) => stop.short);
   const bits = [prefs.change];
-  if (added.length > 0) bits.push(`${added.join(" and ")} ${added.length > 1 ? "are" : "is"} in.`);
-  if (removed.length > 0) bits.push(`${removed.join(" and ")} ${removed.length > 1 ? "are" : "is"} out.`);
+  if (added.length > 0) bits.push(`${added.join(" and ")} ${added.length > 1 ? "are" : "is"} on the way.`);
   return bits.join(" ");
 }

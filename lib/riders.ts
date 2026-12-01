@@ -36,8 +36,9 @@ export function greetingFor(profile: RiderProfile | null) {
   const place = placePhrase(last.stops[0] || last.destination);
   if (!place) return null;
   const quiet = last.tags.includes("quiet") || last.talk === "silence";
-  if (quiet) return `Welcome back. Last time you took ${place} and wanted quiet. Same again, or something new?`;
-  return `Welcome back. Last time you took ${place}. Same again, or something new?`;
+  if (/arb/i.test(place)) return "Welcome back. Back to the Arb, or somewhere new?";
+  if (quiet) return `Welcome back. Last time you took ${place} and wanted quiet. Same again, or somewhere new?`;
+  return `Welcome back. Last time you took ${place}. Same again, or somewhere new?`;
 }
 
 export function cleanRiderId(value: string | null | undefined) {

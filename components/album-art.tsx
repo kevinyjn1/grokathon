@@ -19,7 +19,7 @@ export function AlbumArt({ soundtrackId, name }: { soundtrackId: string | null; 
 export function DriverAvatar({ name }: { name: string }) {
   return (
     <span
-      className="grid size-12 shrink-0 place-items-center rounded-full border border-line bg-raised font-display text-title text-maize"
+      className="grid size-12 shrink-0 place-items-center rounded-full border border-line bg-raised text-title font-medium text-maize"
       aria-hidden
     >
       {name.slice(0, 1)}

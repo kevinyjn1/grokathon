@@ -66,7 +66,7 @@ export function OpsTimeline() {
       </SiteHeader>
       <main id="content" className="mx-auto w-full max-w-3xl px-4 pb-16 md:px-8">
         <p className="text-sm font-semibold text-maize">Grok activity</p>
-        <h1 className="mt-4 font-display text-headline md:text-display">The office log</h1>
+        <h1 className="mt-4 text-headline font-medium md:text-display">The office log</h1>
         <p className="mt-4 max-w-xl text-muted">Every webhook out, and the callback that followed. Newest first.</p>
 
         {!snapshot && !error ? (
@@ -84,7 +84,7 @@ export function OpsTimeline() {
 
         {snapshot?.waiting.map((ride) => (
           <article key={ride.rideId} className="mt-8 rounded-card border border-line bg-surface p-4 md:p-8">
-            <h2 className="font-display text-headline">Waiting on Grok dispatch</h2>
+            <h2 className="text-headline font-medium">Waiting on dispatch</h2>
             <p className="mt-4">
               {ride.rideId}
               {ride.destination ? ` · ${ride.destination === "Duderstadt" ? "North Campus" : ride.destination}` : ""}

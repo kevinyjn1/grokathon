@@ -65,7 +65,7 @@ export function DriverBoard() {
   }, []);
 
   const open = board?.rides.find((ride) => ride.rideId === openId) ?? null;
-  const route = getRoute(open?.plan?.routeId);
+  const route = getRoute(open?.scenic?.routeId || open?.plan?.routeId);
   const scenicTitle = open?.scenic?.title;
   const waiting = Boolean(open && open.status === "filed" && !open.plan);
   const urgent = Boolean(open && open.urgent && open.status !== "done");
@@ -102,7 +102,7 @@ export function DriverBoard() {
   const canComplete = Boolean(open && open.status === "en_route");
 
   return (
-    <div className="min-h-dvh">
+    <div className="night-stage min-h-dvh">
       <a
         href="#content"
         className="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:h-12 focus:w-auto focus:items-center focus:overflow-visible focus:bg-gold focus:px-4 focus:text-gold-ink"
@@ -114,7 +114,7 @@ export function DriverBoard() {
         <TextLink href="/ride">Rider</TextLink>
         <TextLink href="/ops">Grok</TextLink>
       </SiteHeader>
-      <main id="content" className="px-4 pb-8 md:px-8">
+      <main id="content" className="night-stage px-4 pb-8 md:px-8">
         {!board ? (
           <div aria-busy="true">
             <p className="sr-only">Loading the board.</p>
@@ -189,13 +189,13 @@ export function DriverBoard() {
                 </div>
                 {waiting ? (
                   <>
-                    <h1 className="mt-8 font-display text-brief text-pretty">Waiting on Grok dispatch</h1>
+                    <h1 className="mt-8 text-brief font-medium text-pretty">Waiting on dispatch</h1>
                     <p className="mt-4 text-muted">
                       Filed{open.destination ? ` for ${placeName(open.destination)}` : ""}. <Elapsed since={open.updatedAt} />
                     </p>
                   </>
                 ) : (
-                  <h1 className="mt-8 max-w-3xl font-display text-brief text-pretty">{open.plan?.brief ?? "No brief yet."}</h1>
+                  <h1 className="mt-8 max-w-3xl text-brief font-medium text-pretty">{open.plan?.brief ?? "No brief yet."}</h1>
                 )}
                 <div className="mt-8 flex flex-wrap items-baseline justify-between gap-4">
                   <h2 className="text-title font-semibold">{route?.name ?? scenicTitle ?? "No route"}</h2>
@@ -231,14 +231,15 @@ export function DriverBoard() {
                     {open.plan.pickupTime ? <span className="text-muted"> · Pickup {open.plan.pickupTime}</span> : null}
                   </p>
                 ) : null}
-                {open.plan ? (
+                {open.plan || open.scenic ? (
                   <div className="mt-8">
                     <ScenicMap
-                      routeId={open.plan.routeId}
-                      polyline={open.scenic?.polyline}
+                      routeId={open.scenic?.routeId || open.plan?.routeId}
+                      polyline={open.scenic?.polyline ?? route?.coordinates ?? null}
                       stops={open.scenic?.stops ?? []}
+                      className="h-64"
                     />
-                    <LegThumbnails routeId={open.plan.routeId} />
+                    {route && !route.road ? <LegThumbnails routeId={route.routeId} /> : null}
                   </div>
                 ) : null}
                 <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">

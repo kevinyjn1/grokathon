@@ -169,7 +169,7 @@ test("more nature changes the stops and says what changed", async () => {
     routes: [],
     lookup: async () => null,
   });
-  assert.match(revised.reply ?? "", /more trees/i);
+  assert.match(revised.reply ?? "", /huron river drive/i);
   assert.equal(revised.suggestionText != null, true);
   assert.equal(revised.scenic?.polyline, null);
   const names = revised.scenic?.stops.map((stop) => stop.id) ?? [];
@@ -245,7 +245,7 @@ test("a returning rider is greeted from the last quiet stop", () => {
       },
     ],
   });
-  assert.equal(greeting, "Welcome back. Last time you took the Arb and wanted quiet. Same again, or something new?");
+  assert.equal(greeting, "Welcome back. Back to the Arb, or somewhere new?");
 });
 
 test("the model hook stays off unless explicitly enabled", () => {
