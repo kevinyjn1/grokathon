@@ -5,13 +5,15 @@ export const tiles = {
 
 export const palette = {
   dark: {
-    canvas: "#0E0F12",
-    route: "#C9A24A",
-    ink: "#171A20",
+    canvas: "#0b0b0c",
+    route: "#F5B544",
+    mute: "#6e6e73",
+    ink: "#000000",
   },
   light: {
     canvas: "#F3F0E8",
-    route: "#B8912E",
+    route: "#F5B544",
+    mute: "#6e6e73",
     ink: "#171A20",
   },
 } as const;

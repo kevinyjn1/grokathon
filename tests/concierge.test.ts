@@ -8,7 +8,7 @@ import { drawableRoadLine, ROAD_LINE_RULES } from "@/lib/road-line";
 import { conciergeModelEnabled, grokModel } from "@/lib/grok";
 import type { RideMessage, ScenicPlan } from "@/lib/types";
 
-const tonight = { seasonal: null, weather: null };
+const tonight = { seasonal: null, weather: null, midnightMadness: false, closureNote: null };
 
 function ride(lines: string[], grok: string[] = []) {
   const messages: RideMessage[] = [];

@@ -196,13 +196,13 @@ function seed(db: DatabaseSync) {
   for (const [author, body, at] of northMessages) insertMessage.run("r_100", author, body, at);
 
   const events: [string, string, string, string][] = [
-    ["webhook", "Intake webhook logged (GROK_WEBHOOK_URL_INTAKE unset)", "r_200", ago(30 * minute)],
+    ["webhook", "Intake webhook not configured", "r_200", ago(30 * minute)],
     ["agent", "Filed r_200 · Michigan Union · direct · urgent", "r_200", ago(29 * minute)],
-    ["webhook", "Dispatch webhook logged (GROK_WEBHOOK_URL_DISPATCH unset)", "r_200", ago(29 * minute)],
+    ["webhook", "Dispatch webhook not configured", "r_200", ago(29 * minute)],
     ["agent", "Plan for r_200 · Jordan · union-direct · no soundtrack", "r_200", ago(28 * minute)],
-    ["webhook", "Intake webhook logged (GROK_WEBHOOK_URL_INTAKE unset)", "r_100", ago(8 * minute)],
+    ["webhook", "Intake webhook not configured", "r_100", ago(8 * minute)],
     ["agent", "Filed r_100 · Duderstadt · 8 min · silence", "r_100", ago(4 * minute)],
-    ["webhook", "Dispatch webhook logged (GROK_WEBHOOK_URL_DISPATCH unset)", "r_100", ago(4 * minute)],
+    ["webhook", "Dispatch webhook not configured", "r_100", ago(4 * minute)],
     ["agent", "Plan for r_100 · Maya · arboretum · Soft Landing", "r_100", ago(4 * minute)],
   ];
   for (const [kind, title, rideId, at] of events) insertActivity.run(kind, title, null, rideId, at);

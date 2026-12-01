@@ -6,11 +6,12 @@ type Size = "md" | "lg";
 
 export function buttonClass(variant: Variant, size: Size, className?: string) {
   return cn(
-    "inline-flex cursor-pointer items-center justify-center rounded-control font-semibold transition-colors duration-[160ms] disabled:cursor-not-allowed disabled:border disabled:border-line disabled:bg-raised disabled:text-muted disabled:opacity-100 disabled:shadow-none disabled:hover:bg-raised",
-    size === "lg" ? "min-h-14 px-6 text-base" : "min-h-12 px-4 text-base",
+    "inline-flex cursor-pointer items-center justify-center font-semibold transition-[transform,opacity,background-color] duration-150 ease-out enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50",
+    size === "lg" ? "h-[52px] min-h-[52px] px-6 text-base" : "h-12 min-h-12 px-5 text-base",
+    "rounded-full",
     variant === "primary"
-      ? "border border-maize bg-gold text-gold-ink shadow-glow hover:bg-gold-hover"
-      : "border border-line bg-raised text-ink hover:bg-raised-hover",
+      ? "bg-white text-black hover:bg-white/92"
+      : "bg-raised text-ink hover:bg-raised-hover",
     className,
   );
 }
@@ -32,23 +33,33 @@ export function ButtonLink({
   size = "md",
   className,
   children,
+  ...rest
 }: {
   href: string;
   variant?: Variant;
   size?: Size;
   className?: string;
   children: React.ReactNode;
-}) {
+} & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   return (
-    <Link href={href} className={buttonClass(variant, size, className)}>
+    <Link href={href} className={buttonClass(variant, size, className)} {...rest}>
       {children}
     </Link>
   );
 }
 
-export function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
+export function TextLink({
+  href,
+  children,
+  className,
+  ...rest
+}: {
+  href: string;
+  children: React.ReactNode;
+  className?: string;
+} & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   return (
-    <Link href={href} className="inline-flex min-h-12 items-center text-sm font-semibold text-ink">
+    <Link href={href} className={cn("inline-flex min-h-12 items-center text-[13px] font-medium text-muted", className)} {...rest}>
       {children}
     </Link>
   );

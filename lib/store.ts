@@ -1,6 +1,7 @@
 import { catalogForAgent, drivers, getRoute, soundtracks } from "@/lib/catalog";
 import { loadCuratedRoutes } from "@/lib/curated-routes";
 import { decideTurn, type CustomFile } from "@/lib/concierge";
+import { getCampusPlace } from "@/lib/campus-places";
 import { getDb } from "@/lib/db";
 import { buildPlan, chooseRoute, planFrom, shortenedBrief } from "@/lib/dispatch";
 import { HttpError } from "@/lib/errors";
@@ -9,8 +10,10 @@ import { polishReply } from "@/lib/grok";
 import { fallbackAfterSeconds, shouldFallback } from "@/lib/auth";
 import { enrichStops } from "@/lib/photos";
 import { resolveAlias, searchPlaces } from "@/lib/places";
+import { pickupLabel } from "@/lib/format";
 import { getRider, rememberRide, saveRider } from "@/lib/rider-store";
 import { driveBetween } from "@/lib/roads";
+import type { RouteOption } from "@/lib/route-options";
 import { postcardLine } from "@/lib/story";
 import { loadTonight } from "@/lib/tonight";
 import {
@@ -20,7 +23,7 @@ import {
   postSignedJson,
   webhookSummary,
 } from "@/lib/webhook";
-import type { ActivityItem, Filing, Ride, RideMessage, RidePlan, RideStatus, RideSuggestion, ScenicPlan, StoredRide } from "@/lib/types";
+import type { ActivityItem, Filing, Ride, RideMessage, RidePlan, RideStatus, RideSuggestion, ScenicPlan, ScenicStop, StoredRide } from "@/lib/types";
 
 const catchUpInflight = new Set<string>();
 
@@ -226,8 +229,8 @@ async function deliver(
   if (!url) {
     logActivity({
       kind: "webhook",
-      title: `${label} webhook logged (${envName} unset)`,
-      detail: { event: body.event, status: null, signed: false, durationMs: null, callbackBaseUrl: base, summary },
+      title: `${label} webhook not configured`,
+      detail: { event: body.event, status: null, signed: false, durationMs: null, callbackBaseUrl: base, summary, configured: false },
       rideId,
     });
     return;
@@ -577,6 +580,224 @@ export async function catchUp(id: string) {
 export async function catchUpBoard() {
   const waiting = listBoard().filter((ride) => ride.status === "filed" && !ride.plan);
   for (const ride of waiting) await catchUp(ride.rideId);
+}
+
+function stopsFromOption(option: RouteOption): ScenicStop[] {
+  const curated = option.routeId ? loadCuratedRoutes().find((route) => route.routeId === option.routeId) : null;
+  const points = (curated?.waypoints ?? []).slice(0, 3);
+  if (points.length === 0) {
+    const mid = option.polyline[Math.floor(option.polyline.length / 2)] ?? option.polyline[0];
+    return [
+      {
+        id: "stop-1",
+        name: option.title,
+        short: option.title,
+        lat: mid?.[0] ?? option.photoLat,
+        lng: mid?.[1] ?? option.photoLng,
+        tags: option.tags,
+        blurb: option.reason,
+        photo: {
+          kind: "streetview",
+          url: `/api/streetview?lat=${option.photoLat}&lng=${option.photoLng}&heading=${option.photoHeading}`,
+          from: "#161618",
+          to: "#1f1f22",
+        },
+      },
+    ];
+  }
+  return points.map((point, index) => ({
+    id: `stop-${index + 1}`,
+    name: point.name,
+    short: point.name,
+    lat: point.lat,
+    lng: point.lng,
+    tags: point.tags ?? option.tags,
+    blurb: point.blurb ?? option.reason,
+    photo: {
+      kind: "streetview" as const,
+      url: `/api/streetview?lat=${point.lat}&lng=${point.lng}&heading=40`,
+      from: "#161618",
+      to: "#1f1f22",
+    },
+  }));
+}
+
+/** Book a ride from From/To + selected route option (A-to-B booking flow). */
+export async function bookRide(input: {
+  pickupId: string;
+  destinationId: string;
+  option: RouteOption;
+  riderId?: string | null;
+  callbackBaseUrl?: string;
+}) {
+  const pickup = getCampusPlace(input.pickupId);
+  const destination = getCampusPlace(input.destinationId);
+  if (!pickup || !destination) throw new HttpError(400, "Unknown place");
+  if (!input.option?.polyline || input.option.polyline.length < 2) throw new HttpError(400, "Route geometry missing");
+
+  const id = newRideId();
+  const now = new Date().toISOString();
+  const rawExtra = Math.max(0, Math.round(input.option.extraMinutes));
+  const extra: 0 | 8 | 15 = rawExtra <= 0 ? 0 : rawExtra <= 10 ? 8 : 15;
+  const rideType = input.option.kind === "fastest" ? "direct" : "scenic";
+  const routeName = input.option.routeId ? getRoute(input.option.routeId)?.name ?? input.option.title : input.option.title;
+  const plan: RidePlan = {
+    routeId: input.option.routeId || (rideType === "direct" ? "fuller-direct" : "huron-river-drive"),
+    soundtrackId: rideType === "direct" ? null : "soft-landing",
+    soundtrackName: rideType === "direct" ? null : "Soft Landing",
+    driverName: "Alex",
+    brief: rideType === "direct" ? "Quiet ride. Direct route." : `${routeName}. Quiet ride.`,
+    pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
+  };
+  const scenic: ScenicPlan = {
+    title: routeName,
+    destinationName: destination.name,
+    pickupName: pickup.name,
+    stops: stopsFromOption(input.option),
+    routeId: input.option.routeId,
+    polyline: input.option.polyline,
+    geometry: input.option.routeId ? "curated" : "routes-api",
+    directMinutes: Math.max(1, input.option.durationMinutes - input.option.extraMinutes),
+    scenicMinutes: input.option.durationMinutes,
+    deltaMinutes: input.option.extraMinutes,
+    changeLine: null,
+    prompts: [
+      { label: "More nature", text: "more nature" },
+      { label: "More lights", text: "more lights" },
+      { label: "Quiet ride", text: "somewhere quiet" },
+    ],
+    tags: input.option.tags,
+    avoid: [],
+    targetMinutes: input.option.durationMinutes,
+    quiet: true,
+  };
+
+  db()
+    .prepare(
+      `INSERT INTO rides (
+        id, status, pickup, destination, mood, talk, extra_minutes, ride_type, urgent, fare, accepted,
+        plan, scenic, rider_id, created_at, updated_at
+      ) VALUES (?, 'assigned', ?, ?, ?, 'silence', ?, ?, 0, ?, 0, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      pickup.name,
+      destination.name,
+      rideType === "direct" ? "direct" : "post-exam low",
+      extra,
+      rideType,
+      chooseFare(extra, false),
+      JSON.stringify(plan),
+      JSON.stringify(scenic),
+      input.riderId ?? null,
+      now,
+      now,
+    );
+
+  addMessage(id, "grok", input.option.reason.replace(/^Grok:\s*/i, "Grok: "));
+  logActivity({
+    kind: "agent",
+    title: `Booked ${friendlyBookLabel(pickup.name, destination.name)}`,
+    detail: { pickup: pickup.name, destination: destination.name, option: input.option.id },
+    rideId: id,
+  });
+
+  const filed = requireRide(id);
+  const base = callbackBase(input.callbackBaseUrl);
+  await deliver(
+    "GROK_WEBHOOK_URL_DISPATCH",
+    process.env.GROK_WEBHOOK_URL_DISPATCH,
+    {
+      event: "dispatch.filed",
+      ride: toPublic(filed),
+      catalog: catalogPayload(),
+      soundtracks,
+      drivers: drivers.map((driver) => driver.name),
+      callbackBaseUrl: base,
+      instructions: dispatchInstructions(base, id),
+    },
+    id,
+  );
+  return toPublic(requireRide(id));
+}
+
+function friendlyBookLabel(pickup: string, destination: string) {
+  return `${pickup} → ${destination}`;
+}
+
+/** Mid-ride mood request: updates scenic to River Road and opens a driver suggestion. */
+export function requestRideMood(id: string, mood: "nature" | "lights" | "quiet") {
+  const ride = requireRide(id);
+  if (ride.status !== "assigned" && ride.status !== "en_route") {
+    throw new HttpError(409, "Ride is not active");
+  }
+  const curated =
+    mood === "lights"
+      ? loadCuratedRoutes().find((route) => route.routeId === "main-street-lights")
+      : loadCuratedRoutes().find((route) => route.routeId === "huron-river-drive") ?? loadCuratedRoutes().find((route) => route.routeId === "arb-and-river");
+  if (!curated) throw new HttpError(500, "Scenic catalog missing");
+
+  const delta = curated.extraMinutes;
+  const stops: ScenicStop[] = curated.waypoints.slice(0, 3).map((point, index) => ({
+    id: `mood-${index + 1}`,
+    name: point.name,
+    short: point.name,
+    lat: point.lat,
+    lng: point.lng,
+    tags: point.tags ?? curated.tags,
+    blurb: curated.pitch,
+    photo: {
+      kind: "streetview",
+      url: `/api/streetview?lat=${point.lat}&lng=${point.lng}&heading=40`,
+      from: "#161618",
+      to: "#1f1f22",
+    },
+  }));
+  const scenic: ScenicPlan = {
+    title: curated.name,
+    destinationName: ride.scenic?.destinationName ?? ride.destination,
+    pickupName: ride.scenic?.pickupName ?? ride.pickup,
+    stops,
+    routeId: curated.routeId,
+    polyline: curated.polyline,
+    geometry: "curated",
+    directMinutes: ride.scenic?.directMinutes ?? null,
+    scenicMinutes: curated.durationMinutes,
+    deltaMinutes: delta,
+    changeLine: mood === "nature" ? "Rider wants more nature" : mood === "lights" ? "Rider wants more lights" : "Rider wants a quiet ride",
+    prompts: ride.scenic?.prompts ?? [],
+    tags: curated.tags,
+    avoid: [],
+    targetMinutes: curated.durationMinutes,
+    quiet: mood === "quiet",
+  };
+  saveScenic(id, scenic);
+
+  const suggestionText =
+    mood === "nature"
+      ? `Rider wants more nature · +${delta} min`
+      : mood === "lights"
+        ? `Rider wants more lights · +${delta} min`
+        : `Rider wants a quiet ride · +${delta} min`;
+  const added: RideSuggestion = {
+    id: `s_${Date.now().toString(36)}`,
+    text: suggestionText,
+    status: "open",
+    createdAt: new Date().toISOString(),
+  };
+  const suggestions = [...ride.suggestions.filter((item) => item.status === "open"), added].slice(-3);
+  saveSuggestions(id, suggestions);
+  addMessage(
+    id,
+    "grok",
+    mood === "nature"
+      ? "Huron River Drive. River on your left, bluffs on your right."
+      : mood === "lights"
+        ? "South Main lights, then the river road."
+        : "Quieter streets. River road ahead.",
+  );
+  logActivity({ kind: "agent", title: suggestionText, detail: { mood, routeId: curated.routeId }, rideId: id });
+  return toPublic(requireRide(id));
 }
 
 export async function postRiderMessage(

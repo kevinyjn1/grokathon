@@ -502,10 +502,11 @@ async function buildScenic(input: {
       : input.tonight.midnightMadness && wantsLights
         ? "huron-river-drive"
         : null;
-  const tags =
+  const tags = (
     input.tonight.midnightMadness && wantsLights
       ? Array.from(new Set([...input.prefs.tags.filter((tag) => tag !== "lights" && tag !== "city"), "nature", "river", "quiet"]))
-      : input.prefs.tags;
+      : input.prefs.tags
+  ) as ScenicTag[];
   const avoid =
     input.tonight.midnightMadness && wantsLights
       ? Array.from(new Set([...input.prefs.avoid, "lights", "city"]))

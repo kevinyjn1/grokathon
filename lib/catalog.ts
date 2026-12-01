@@ -14,7 +14,9 @@ type ApprovedRoute = {
   coordinates: [number, number][];
 };
 
-export const approvedRoutes: Array<RouteRecord & { road: true }> = ((approved as { routes: ApprovedRoute[] }).routes ?? []).map((route) => ({
+export const approvedRoutes: Array<RouteRecord & { road: true }> = (
+  (approved as unknown as { routes: ApprovedRoute[] }).routes ?? []
+).map((route) => ({
   routeId: route.id,
   name: route.name,
   destination: route.destination,

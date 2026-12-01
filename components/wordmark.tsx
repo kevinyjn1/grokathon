@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 
-export function Wordmark() {
+export function Wordmark({ className }: { className?: string }) {
   return (
-    <Link href="/" className="inline-flex min-h-12 items-center gap-2 text-title font-medium whitespace-nowrap text-ink">
-      <span className="size-2 shrink-0 rounded-full bg-maize" aria-hidden />
+    <Link href="/" className={cn("inline-flex min-h-10 items-center text-[15px] font-semibold tracking-[-0.02em] text-ink", className)}>
       The Long Way
     </Link>
   );

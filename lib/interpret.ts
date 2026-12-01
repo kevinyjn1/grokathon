@@ -160,5 +160,6 @@ export function confirmation(input: {
     return `${input.driverName} is on the way, direct, no soundtrack. Pickup at ${input.pickup}, ${input.pickupTime}. ${input.fare}.`;
   }
   const sound = input.soundtrackName ? `${input.soundtrackName} is on.` : "No soundtrack.";
-  return `${input.driverName} has the ${input.routeName} route. ${sound} Pickup at ${input.pickup}, ${input.pickupTime}. ${input.fare}.`;
+  const routeName = input.routeName.replace(/^the\s+/i, "");
+  return `${input.driverName} has the ${routeName} route. ${sound} Pickup at ${input.pickup}, ${input.pickupTime}.`;
 }
