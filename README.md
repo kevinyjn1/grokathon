@@ -39,7 +39,7 @@ The app runs with no env file. Copy `.env.example` to override.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `4721` | Dev and production port |
-| `AGENT_API_KEY` | `long-way-demo-key` | `X-Agent-Key` or `Authorization: Bearer` on Grok callbacks |
+| `AGENT_API_KEY` | required (no default) | `X-Agent-Key` or `Authorization: Bearer` on Grok callbacks |
 | `GROK_WEBHOOK_URL_INTAKE` | unset | Workflow 1. Each rider message |
 | `GROK_WEBHOOK_URL_DISPATCH` | unset | Workflow 2. The filed job, plus the route catalog |
 | `GROK_DEMO_AGENT` | unset | `true` always runs the fallback. `false` never does. Unset runs it only when that webhook URL is empty |
@@ -162,7 +162,7 @@ Coordinates are real Ann Arbor places, in leg order, drawn as one line. The map 
 ## Deploy
 
 ```bash
-docker build -t the-long-way . && docker run --rm -p 4721:4721 -e AGENT_API_KEY=long-way-demo-key the-long-way
+docker build -t the-long-way . && docker run --rm -p 4721:4721 -e AGENT_API_KEY="$AGENT_API_KEY" the-long-way
 ```
 
-The image is Node 22. SQLite lives in the container unless you mount a volume at `/app/data`. The server listens on `PORT` (4721 if unset).
+Pass your own `AGENT_API_KEY` at run time; the image does not bake one in. The image is Node 22. SQLite lives in the container unless you mount a volume at `/app/data`. The server listens on `PORT` (4721 if unset).
