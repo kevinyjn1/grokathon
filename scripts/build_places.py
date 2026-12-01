@@ -2,7 +2,7 @@
 """Build places.json from named Ann Arbor spots. Photon for names, OSRM for the via test.
 
 Does not use Overpass. One request per second, inside routing.py.
-Drops a place only when both test trips double back more than 150 m.
+Drops a place when either test trip doubles back more than 150 m.
 """
 
 import json
