@@ -50,7 +50,7 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
   const [robotaxi, setRobotaxi] = useState(false);
   const [keptSuggestionId, setKeptSuggestionId] = useState<string | null>(null);
   const [routeOverride, setRouteOverride] = useState<string | null>(null);
-  const [arrived, setArrived] = useState(false);
+  const [arrivedLocal, setArrivedLocal] = useState(false);
   const [routeUpdated, setRouteUpdated] = useState(false);
 
   const queue = useMemo(
@@ -67,25 +67,27 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
     if (open.status === "assigned" && !open.accepted) {
       const accepted = await run("accept");
       if (!accepted) return;
-      await run("start", undefined, accepted.rideId);
-      setArrived(false);
+      setArrivedLocal(false);
       setRouteUpdated(false);
     }
   }
 
   async function markArrived() {
-    setArrived(true);
+    const next = await run("arrived");
+    if (next) setArrivedLocal(true);
   }
 
   async function finishRide() {
     await run("complete");
-    setArrived(false);
+    setArrivedLocal(false);
     setRouteUpdated(false);
   }
 
+  const arrived = Boolean(open?.plan?.pickupArrived || arrivedLocal);
   const showQueue = Boolean(open && open.status === "assigned" && !open.accepted);
   const showInRide = Boolean(open && (open.status === "en_route" || (open.accepted && open.status === "assigned")));
   const showDone = Boolean(open && open.status === "done");
+  const waiting = queue.filter((ride) => ride.status === "assigned" && !ride.accepted);
 
   return (
     <div className="driver-shell relative min-h-dvh" data-testid="driver-console">
@@ -155,26 +157,31 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
                 </p>
               ) : null}
 
-              {queue.length > 1 ? (
-                <div className="mb-3 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {queue.map((ride) => (
-                    <button
-                      key={ride.rideId}
-                      type="button"
-                      className="driver-pill"
-                      aria-pressed={ride.rideId === openId}
-                      onClick={() => {
-                        setOpenId(ride.rideId);
-                        setKeptSuggestionId(null);
-                        setRouteOverride(null);
-                        setArrived(false);
-                        setRouteUpdated(false);
-                        setError(null);
-                      }}
-                    >
-                      <span className="truncate">{friendlyRideLabel(ride)}</span>
-                    </button>
-                  ))}
+              {waiting.length > 1 ? (
+                <div className="mb-4">
+                  <p className="mb-2 text-[13px] font-medium text-[var(--driver-text-3)]">Requests</p>
+                  <ul className="space-y-1">
+                    {waiting.map((ride) => (
+                      <li key={ride.rideId}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left text-[14px] hover:bg-[#1f1f22]"
+                          aria-pressed={ride.rideId === openId}
+                          onClick={() => {
+                            setOpenId(ride.rideId);
+                            setKeptSuggestionId(null);
+                            setRouteOverride(null);
+                            setArrivedLocal(false);
+                            setRouteUpdated(false);
+                            setError(null);
+                          }}
+                        >
+                          <span className="min-w-0 truncate font-medium">{friendlyRideLabel(ride)}</span>
+                          <span className="shrink-0 text-[12px] text-[var(--driver-text-3)]">{scenicDeltaLabel(ride)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : null}
 
@@ -219,7 +226,7 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
                   {playId ? (
                     <button
                       type="button"
-                      className="driver-text-btn mt-4"
+                      className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-[#1f1f22] px-5 text-[15px] font-semibold text-white"
                       data-testid="play-drive"
                       onClick={() => openDrivePreview(playId)}
                     >
@@ -305,7 +312,7 @@ export function DriverConsole({ embed = false }: { embed?: boolean }) {
                       const next = queue.find((ride) => ride.rideId !== openId && ride.status !== "done");
                       setKeptSuggestionId(null);
                       setRouteOverride(null);
-                      setArrived(false);
+                      setArrivedLocal(false);
                       setRouteUpdated(false);
                       setOpenId(next?.rideId ?? queue.find((ride) => ride.status !== "done")?.rideId ?? null);
                     }}

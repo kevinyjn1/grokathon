@@ -877,6 +877,21 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
     if (ride.status !== "assigned") throw new HttpError(409, "This ride can't be started");
     setStatus(id, "en_route");
     logActivity({ kind: "driver", title: `${ride.plan?.driverName ?? "Driver"} started ${id}`, rideId: id });
+  } else if (action === "arrived") {
+    if (!ride.accepted) throw new HttpError(409, "Accept the ride first");
+    if (ride.status !== "assigned" && ride.status !== "en_route") {
+      throw new HttpError(409, "This ride can't mark arrived");
+    }
+    if (!ride.plan) throw new HttpError(409, "This ride has no plan yet");
+    const plan: RidePlan = { ...ride.plan, pickupArrived: true };
+    db()
+      .prepare("UPDATE rides SET plan = ?, status = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(plan), "en_route", new Date().toISOString(), id);
+    logActivity({
+      kind: "driver",
+      title: `${ride.plan.driverName ?? "Driver"} arrived for ${id}`,
+      rideId: id,
+    });
   } else if (action === "shorten") {
     if (ride.status !== "assigned" && ride.status !== "en_route") throw new HttpError(409, "This ride can't be shortened");
     if (!ride.plan || !ride.destination) throw new HttpError(409, "This ride has no route yet");

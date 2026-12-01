@@ -51,3 +51,4 @@ next-env.d.ts
 # Street View disk cache (hero assets under public/hero are kept)
 /public/sv/
 /.cache-sv/
+.tmp-hero/

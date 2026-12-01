@@ -16,6 +16,8 @@ export type RidePlan = {
   driverName: string | null;
   brief: string;
   pickupTime: string;
+  /** Driver tapped Arrived at pickup. Shared with the rider sheet. */
+  pickupArrived?: boolean;
 };
 
 export type ScenicPhoto = {

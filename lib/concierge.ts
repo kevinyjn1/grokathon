@@ -653,6 +653,14 @@ async function planDecision(input: {
   });
 }
 
+function friendlyPlace(name: string) {
+  if (/duderstadt|pierpont|north campus/i.test(name)) return "North Campus";
+  if (/michigan union|\bunion\b/i.test(name)) return "the Union";
+  if (/ross/i.test(name)) return "Ross";
+  if (/stadium|big house/i.test(name)) return "Stadium";
+  return name.replace(/\s*\(.*?\)\s*/g, "").trim();
+}
+
 function planReply(input: {
   mood: string | null;
   destination: string;
@@ -672,22 +680,20 @@ function planReply(input: {
     const weather = input.weather ? ` ${input.weather}.` : "";
     return `${input.change}${weather}`.trim();
   }
-  const ack = acknowledge(input.mood);
-  const names = input.places.map((place) => place.short);
-  const via = names.length === 0 ? "Go direct" : names.length === 1 ? `Past ${names[0]}` : `Past ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  const quiet = input.quiet ? " Quiet in the car unless you start." : "";
-  const time = input.delta != null ? ` ${input.delta} min more than direct.` : "";
+  const dest = friendlyPlace(input.destination);
+  const titled = friendlyPlace(input.titled);
+  const quiet = input.quiet ? " Quiet unless you start." : "";
+  const time = input.delta != null ? ` About ${input.delta} min more than direct.` : "";
   const road =
     input.geometry === "curated"
-      ? ` ${input.titled}.${time}`
+      ? `${titled}.${time}`
       : input.geometry === "routes-api"
-        ? " On the driving road."
-        : input.places.length === 0
-          ? " No road trace yet."
-          : " Pins are up. Waiting on a real road.";
-  const season = input.closureNote ? ` ${input.closureNote}` : input.seasonal && input.places.some((place) => place.tags.includes("lights")) ? ` ${input.seasonal}` : "";
+        ? "On the driving road."
+        : "Scenic pins are ready.";
+  const season = input.closureNote ? ` ${input.closureNote}` : "";
   const weather = input.weather ? ` ${input.weather}.` : "";
-  return `${ack ? `${ack} ` : ""}${input.destination}. ${via}.${quiet}${road}${season}${weather}`.replace(/\s+/g, " ").trim();
+  const line = `${dest}. ${road}${quiet}${season}${weather}`.replace(/\s+/g, " ").trim();
+  return line.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 2).join(" ");
 }
 
 function changeLine(prefs: Prefs, stops: ScenicPlace[], previous: ScenicPlace[], titled: string) {

@@ -19,6 +19,7 @@ export function RideMap({
   className = "h-64",
   testId,
   fitPadBottom = 40,
+  moving = true,
 }: {
   routeId?: string | null;
   polyline?: [number, number][] | null;
@@ -27,6 +28,7 @@ export function RideMap({
   className?: string;
   testId?: string;
   fitPadBottom?: number;
+  moving?: boolean;
 }) {
   const route = routeId ? getRoute(routeId) : null;
   const line = lineForMap(route, polyline);
@@ -46,6 +48,7 @@ export function RideMap({
         line={line}
         alts={alts}
         fitPadBottom={fitPadBottom}
+        moving={moving}
         stops={stops.map((stop, index) => ({
           id: stop.id,
           name: stop.name,

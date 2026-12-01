@@ -251,12 +251,13 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                 <button
                   type="button"
                   data-testid="play-drive"
-                  className="text-[13px] font-semibold text-muted"
+                  className="inline-flex h-11 w-full items-center justify-center rounded-full bg-[#1f1f22] px-5 text-[15px] font-semibold text-white"
                   onClick={() => openDrivePreview(selected.routeId!)}
                 >
                   Play the drive
                 </button>
               ) : null}
+              <div className="h-2" aria-hidden />
             </div>
           ) : null}
 
@@ -268,7 +269,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
         </div>
 
         {from && to && !active ? (
-          <div className="mt-3 shrink-0 bg-[#0b0b0c] pt-1">
+          <div className="mt-3 shrink-0 border-t border-[#1f1f22] bg-[#0b0b0c] pt-3">
             <Button size="lg" className="w-full" disabled={!selected || confirming} onClick={() => void confirm()} data-testid="confirm-ride">
               Confirm ride
             </Button>

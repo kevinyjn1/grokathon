@@ -116,12 +116,14 @@ export default function RideMapInner({
   stops,
   alts = [],
   fitPadBottom = 40,
+  moving = true,
 }: {
   line: [number, number][] | null;
   stops: Pin[];
   alts?: AltLine[];
   /** Extra bottom padding so the route stays above a bottom sheet overlay. */
   fitPadBottom?: number;
+  moving?: boolean;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const ink = palette.dark;
@@ -274,10 +276,15 @@ export default function RideMapInner({
   // Car motion is independent of overlay redraws; progress comes from a fixed start time.
   useEffect(() => {
     cancelAnimationFrame(motionRef.current);
-    if (!lineKey) return;
+    if (!lineKey || !moving) {
+      const latLngs = latLngsRef.current;
+      if (carRef.current && latLngs[0]) carRef.current.setLatLng(latLngs[0]);
+      return;
+    }
     const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) return;
-    if (!motionStarts.has(lineKey)) motionStarts.set(lineKey, performance.now());
+    // Arm motion when Riding begins so the dot does not jump mid-route.
+    motionStarts.set(lineKey, performance.now());
     const started = motionStarts.get(lineKey)!;
 
     const tick = (now: number) => {
@@ -294,7 +301,7 @@ export default function RideMapInner({
     };
     motionRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(motionRef.current);
-  }, [lineKey]);
+  }, [lineKey, moving]);
 
   return <div ref={node} className="absolute inset-0 bg-[#0b0b0c]" />;
 }

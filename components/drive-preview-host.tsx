@@ -35,18 +35,20 @@ export function DrivePreviewHost() {
 
   return (
     <div data-testid="drive-player" data-drive-route={routeId} data-drive-name={route?.name ?? ""}>
-      <p className="pointer-events-none fixed top-5 left-5 z-[120] rounded-full bg-black/70 px-3 py-1 text-[12px] font-medium tracking-[0.08em] text-muted uppercase">
-        Preview · {route?.name ?? "Scenic road"}
-      </p>
-      {/* Single close control — do not also put drive-player-close inside RoutePreview. */}
-      <button
-        type="button"
-        data-testid="drive-player-close"
-        className="fixed top-5 right-5 z-[120] h-12 rounded-full bg-raised px-5 text-[15px] font-semibold text-ink shadow-lg"
-        onClick={() => closeDrivePreview()}
-      >
-        Close
-      </button>
+      <div className="pointer-events-none fixed top-0 right-0 left-0 z-[120] flex items-start justify-between gap-3 px-5 pt-5">
+        <div className="min-w-0 rounded-[14px] bg-black/70 px-4 py-3">
+          <p className="text-[12px] font-medium tracking-[0.08em] text-muted uppercase">Preview</p>
+          <p className="mt-1 truncate text-[16px] font-semibold text-ink">{route?.name ?? "Scenic road"}</p>
+        </div>
+        <button
+          type="button"
+          data-testid="drive-player-close"
+          className="pointer-events-auto h-12 shrink-0 rounded-full bg-raised px-5 text-[15px] font-semibold text-ink shadow-lg"
+          onClick={() => closeDrivePreview()}
+        >
+          Close
+        </button>
+      </div>
       {/* Flythrough plugs in here: render <DriveFlythrough routeId=... /> from components/drive-flythrough when present. */}
       <RouteGlide routeId={routeId} force2d onClose={() => closeDrivePreview()} />
     </div>

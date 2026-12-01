@@ -17,15 +17,19 @@ export default function Home() {
       </a>
       <section className="relative min-h-dvh overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={HERO} alt="Huron River Drive along the river" className="absolute inset-0 h-full w-full object-cover" />
+        <img
+          src={HERO}
+          alt="Huron River Drive along the river"
+          className="hero-grade absolute inset-0 h-full w-full object-cover"
+        />
         <div className="hero-scrim absolute inset-0" />
         <div className="relative z-10 flex min-h-dvh flex-col">
           <header className="px-5 pt-5 md:px-8">
             <Wordmark />
           </header>
           <div id="content" className="mt-auto px-5 pb-10 md:px-8 md:pb-14">
-            <h1 className="max-w-xl text-[34px] leading-[38px] font-semibold tracking-[-0.02em]">Take the long way.</h1>
-            <p className="mt-3 max-w-md text-[16px] leading-[22px] text-[#a1a1a6]">Grok picks the scenic road. You just ride.</p>
+            <h1 className="max-w-xl text-[34px] leading-[38px] font-semibold tracking-[-0.02em] text-white">Take the long way.</h1>
+            <p className="mt-3 max-w-md text-[16px] leading-[22px] text-[#e8e8ed]">Grok picks the scenic road. You just ride.</p>
             <div className="mt-8 flex flex-col items-start gap-4">
               <ButtonLink href="/ride?new=1" size="lg" className="min-w-[220px]" data-testid="cta-plan">
                 Plan a ride

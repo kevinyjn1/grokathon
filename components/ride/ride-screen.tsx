@@ -20,15 +20,28 @@ function shortDest(ride: Ride) {
   return name.replace(/\s*\(.*?\)\s*/g, "").trim();
 }
 
+function rideAgeMs(ride: Ride) {
+  const stamp = Date.parse(ride.updatedAt);
+  if (!Number.isFinite(stamp)) return 0;
+  return Math.max(0, Date.now() - stamp);
+}
+
 function etaMinutes(ride: Ride) {
   if (ride.status === "done") return null;
   if (ride.status === "en_route") {
-    return ride.scenic?.scenicMinutes
-      ? Math.min(12, Math.max(3, Math.round((ride.scenic.scenicMinutes || 20) * 0.2)))
-      : 4;
+    const totalMin = ride.scenic?.scenicMinutes ?? ride.scenic?.deltaMinutes ?? 20;
+    const remaining = Math.round(totalMin - rideAgeMs(ride) / 60000);
+    return Math.min(30, Math.max(1, remaining));
   }
   if (ride.accepted) return 3;
   return 3;
+}
+
+/** True once the car should glide — after "Alex is here". */
+export function rideIsMoving(ride: Ride) {
+  if (ride.status !== "en_route") return false;
+  if (!ride.plan?.pickupArrived) return rideAgeMs(ride) > 4000;
+  return rideAgeMs(ride) >= 4000;
 }
 
 /** Status headlines — short, no odd sentences. */
@@ -41,6 +54,7 @@ export function rideStatusHeadline(ride: Ride) {
 
   if (ride.status === "done") return "You've arrived";
   if (ride.status === "en_route") {
+    if (ride.plan?.pickupArrived && !rideIsMoving(ride)) return `${driver} is here`;
     if (eta != null && eta <= 5) return `Arriving · ${dest} · ${eta} min`;
     return `Riding · ${routeName}`;
   }
@@ -51,7 +65,11 @@ export function rideStatusHeadline(ride: Ride) {
 }
 
 function trimGrok(text: string) {
-  const cleaned = text.replace(/\s+/g, " ").trim();
+  const cleaned = text
+    .replace(/Duderstadt Center\.?/gi, "North Campus")
+    .replace(/\bDuderstadt\b/gi, "North Campus")
+    .replace(/\s+/g, " ")
+    .trim();
   const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
   return sentences.slice(0, 2).join(" ");
 }
@@ -62,6 +80,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   const [askOpen, setAskOpen] = useState(false);
   const [chat, setChat] = useState("");
   const [sending, setSending] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -94,10 +113,17 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [askOpen, ride?.messages.length]);
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const routeId = ride?.scenic?.routeId || ride?.plan?.routeId || null;
   const route = routeId ? getRoute(routeId) : null;
   const stops = useMemo(() => (ride?.scenic?.stops ?? []).slice(0, 3), [ride?.scenic?.stops]);
   const polyline = ride?.scenic?.polyline ?? route?.coordinates ?? null;
+  const moving = ride ? rideIsMoving(ride) : false;
+  void now;
 
   async function sendChat(text: string) {
     const body = text.trim();
@@ -154,6 +180,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
           className="h-full w-full rounded-none"
           testId="ride-map"
           fitPadBottom={24}
+          moving={moving}
         />
       </div>
 

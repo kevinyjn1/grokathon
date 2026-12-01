@@ -144,8 +144,10 @@
 
 .agentation-dock {
   position: fixed;
-  top: 12px;
+  top: 56px;
   left: 12px;
+  right: auto;
+  bottom: auto;
   z-index: 70;
   transform: scale(0.92);
   transform-origin: top left;
@@ -158,8 +160,20 @@
   max-width: 56px;
 }
 
+@media (max-width: 599px) {
+  .agentation-dock:not([data-force="1"]) {
+    display: none !important;
+  }
+}
+
 .hero-scrim {
-  background: linear-gradient(180deg, transparent 42%, rgba(0, 0, 0, 0.55) 68%, #000 92%);
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 18%, transparent 36%),
+    linear-gradient(180deg, transparent 42%, rgba(0, 0, 0, 0.45) 64%, rgba(0, 0, 0, 0.82) 84%, #000 100%);
+}
+
+.hero-grade {
+  filter: contrast(1.08) brightness(0.82) saturate(1.05);
 }
 
 .sheet {

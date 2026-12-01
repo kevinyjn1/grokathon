@@ -18,10 +18,10 @@ import { collectPanoramas, flyoverAvailable, googleMapsKey, headingLibrary, type
 import { getGlideRoute, listGlideRoutes, sightDistances, type GlideRoute } from "@/lib/polyline";
 import { buildGlide, headingDegrees, traceRoute, type GlidePose } from "@/lib/route-path";
 
-const KEY_NOTE = "Add a Google Maps key for street view.";
-const LOADING = "Loading the flyover.";
-const FLYOVER_FAILED = "Photorealistic 3D did not load. Gliding along the gold line.";
-const STREET_INSTEAD = "Photorealistic 3D did not load. Showing street level.";
+const KEY_NOTE = "";
+const LOADING = "";
+const FLYOVER_FAILED = "";
+const STREET_INSTEAD = "";
 
 type Engine = "pending" | "flyover" | "street" | "fallback";
 type Availability = "pending" | "yes" | "no";
@@ -374,7 +374,7 @@ function RoutePlayer({
       data-preview-route={route.routeId}
       data-preview-view={ui.pose.view}
     >
-      {chrome ? (
+      {chrome && !onClose ? (
         <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-8">
           <div>
             <p className="text-sm font-semibold text-muted">Route preview</p>
@@ -402,13 +402,15 @@ function RoutePlayer({
                 </Button>
               </>
             ) : null}
-            {onClose ? (
-              <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} className="sr-only" tabIndex={-1}>
-                Close
-              </Button>
-            ) : null}
           </div>
         </header>
+      ) : null}
+      {chrome && onClose ? (
+        <div className="h-[88px] shrink-0" aria-hidden>
+          <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} className="sr-only" tabIndex={-1}>
+            Close
+          </Button>
+        </div>
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {showMap ? <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow /> : null}
