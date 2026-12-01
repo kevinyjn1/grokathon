@@ -14,6 +14,7 @@ import json
 import os
 import secrets
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -228,9 +229,10 @@ def start_intake(ride_id):
         }
     if not base.startswith("https://"):
         print("PUBLIC_BASE_URL is not https. Grok Bot in the cloud cannot reach it.")
-    print(f"intake webhook for {ride_id}")
-    status, _raw = post_json(url, token, payload)
-    print(f"intake webhook {status}")
+    print(f"intake webhook for {ride_id} at {time.time():.3f}")
+    started = time.monotonic()
+    status, raw = post_json(url, token, payload)
+    print(f"intake webhook {status} in {time.monotonic() - started:.1f}s body {raw}")
     if status != 200:
         set_error(ride_id, "Grok did not start the intake run.")
 
@@ -332,6 +334,7 @@ def create_ride(body):
 def apply_intake(body):
     ride_id = body.get("rideId")
     action = str(body.get("action", "")).strip().lower()
+    print(f"intake callback {ride_id} action {action} at {time.time():.3f}")
     if action not in {"file_ride", "urgent"}:
         return 400, {"error": "action must be file_ride or urgent"}
     launch = False
