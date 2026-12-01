@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 from ledger import init as init_ledger  # noqa: E402
 from office import BANNED, check_fields  # noqa: E402
 from pricing import fare  # noqa: E402
+from pretend import build_dispatch, build_plan  # noqa: E402
 
 SEEN = []
 RESULTS = []
@@ -91,16 +92,13 @@ def post(url, payload):
 
 def reply_intake(body):
     note = body.get("note") or ""
-    if note in {"SILENT", "MANUAL"}:
+    if note in {"SILENT", "MANUAL"} or note.startswith("MANUAL"):
         return
     if note == "RETRY":
         with LOCK:
             earlier = sum(1 for path, item in SEEN if path == "/intake" and item.get("rideId") == body["rideId"])
         if earlier < 2:
             return
-    choice = "scenic"
-    urgent = False
-    phrase = "i don't feel safe" in note.lower()
     if note.startswith("FORCE_SCENIC"):
         scenic = answer(body, "scenic", False)
         require_shape("intakeCallback", scenic)
@@ -110,47 +108,76 @@ def reply_intake(body):
         if status == 400:
             direct = answer(body, "direct", True)
             require_shape("intakeCallback", direct)
-            post(body["callbackUrl"], direct)
+            posted, _ = post(body["callbackUrl"], direct)
+            if posted == 200:
+                choose_named(body["rideId"], direct["recommend"])
         return
-    if phrase or body["spareMinutes"] < body["scenicExtraMinutes"]:
-        choice = "direct"
-        urgent = phrase
-    payload = answer(body, choice, urgent)
+    payload = build_plan(body)
+    if payload.get("answer") == "ask":
+        post(body["callbackUrl"], payload)
+        return
     require_shape("intakeCallback", payload)
-    post(body["callbackUrl"], payload)
+    status, _ = post(body["callbackUrl"], payload)
+    if status == 200:
+        choose_named(body["rideId"], payload["recommend"])
 
 
 def answer(body, choice, urgent):
+    places = body.get("places") or []
+    direct = {
+        "name": "Straight there",
+        "via": [],
+        "pitch": "Straight to the door, with the town going by the window.",
+    }
+    options = [direct]
+    recommend = "Straight there"
+    if choice == "scenic":
+        via = [places[0]["id"]] if places else ["not-sent"]
+        options.append(
+            {
+                "name": "The long way",
+                "via": via,
+                "pitch": "Out past one place, then on to the door.",
+            }
+        )
+        recommend = "The long way"
+    talk = body.get("talk") if body.get("talk") in {"Silence", "A little", "Talk to me"} else "Silence"
+    mood = body.get("mood") if isinstance(body.get("mood"), str) and body.get("mood") else "Calm"
+    spare = body.get("spareMinutes") if isinstance(body.get("spareMinutes"), int) else 20
     return {
         "rideId": body["rideId"],
-        "routeChoice": choice,
-        "driverBrief": "Two sentences for the driver. The rider wants this pace.",
-        "riderLine": "This drive matches the time you have.",
+        "answer": "options",
+        "understood": {"spareMinutes": spare, "mood": mood, "talk": talk},
+        "options": options,
+        "recommend": recommend,
+        "reason": "This matches the time you have.",
+        "checked": [
+            {
+                "fact": "Dry for the next hour (practice)",
+                "source": "https://api.weather.gov/gridpoints/DTX/43,29/forecast/hourly",
+            }
+        ],
+        "remembered": "",
         "urgent": urgent,
     }
 
 
+def choose_named(ride_id, name):
+    if not CUSTOMER:
+        return 0, {}
+    return post(f"{CUSTOMER}/api/rides/{ride_id}/choose", {"name": name})
+
+
 def reply_dispatch(body):
     note = body.get("note") or ""
-    if note in {"SILENT", "MANUAL"}:
+    if note in {"SILENT", "MANUAL"} or note.startswith("MANUAL"):
         return
-    free = [item for item in body.get("roster") or [] if item.get("available")]
     if note == "BAD_DRIVER":
         payload = dispatch_answer(body, "Nobody", 12, "Closest talk style among the free drivers.")
     elif note == "PAST":
         payload = dispatch_answer(body, "Maya", -5, "Closest talk style among the free drivers.")
-    elif not free:
-        payload = {
-            "rideId": body["rideId"],
-            "answer": "hold",
-            "driverName": None,
-            "pickupInMinutes": None,
-            "reason": "Nobody is free.",
-        }
     else:
-        name = pick_driver(body)
-        away = next(item["minutesAway"] for item in body["roster"] if item["name"] == name)
-        payload = dispatch_answer(body, name, away, "Closest talk style among the free drivers.")
+        payload = build_dispatch(body)
     require_shape("dispatchCallback", payload)
     status, _ = post(body["callbackUrl"], payload)
     with LOCK:
@@ -164,6 +191,8 @@ def dispatch_answer(body, name, minutes, reason):
         "driverName": name,
         "pickupInMinutes": minutes,
         "reason": reason,
+        "riderLine": "The driver is on the way.",
+        "driverBrief": "Meet the rider at the door. The ride is already chosen.",
     }
 
 
@@ -225,15 +254,48 @@ def wait_for(url, pred, seconds=6):
     raise AssertionError(f"timed out waiting for {url}: {last}")
 
 
+def seed_routes():
+    """A warm cache so the suite can plan without the public routers."""
+    from places import ROSS, UNION, scenic
+    from routing import remember_leg, remember_table
+
+    spots = scenic()
+    points = [ROSS, UNION] + [(place["via"]["lat"], place["via"]["lng"]) for place in spots]
+    size = len(points)
+    matrix = [[None for _ in range(size)] for _ in range(size)]
+    matrix[0][1] = 120
+    matrix[1][0] = 120
+    for index, place in enumerate(spots):
+        detour = 4 if place["id"] == "union" else 40
+        seconds = (detour + 2) * 60
+        matrix[0][index + 2] = seconds // 2
+        matrix[index + 2][1] = seconds - seconds // 2
+    remember_table(points, matrix)
+    remember_leg(ROSS, UNION, 120, 1100, [ROSS, UNION])
+    via = next(place["via"] for place in spots if place["id"] == "union")
+    point = (via["lat"], via["lng"])
+    remember_leg(ROSS, point, 150, 1200, [ROSS, point])
+    remember_leg(point, UNION, 90, 400, [point, UNION])
+
+
 def book(customer, **fields):
+    from places import ROSS, popular
+
+    dest_id = fields.pop("destinationId", "union")
+    dest = next(place for place in popular() if place["id"] == dest_id)
     payload = {
-        "mood": "Calm",
-        "destinationId": "union",
-        "talk": "Silence",
-        "note": "",
-        "spareMinutes": 20,
+        "pickup": {"lat": ROSS[0], "lng": ROSS[1]},
+        "destination": {"lat": dest["lat"], "lng": dest["lng"]},
+        "answers": {
+            "mood": fields.pop("mood", "Calm"),
+            "talk": fields.pop("talk", "Silence"),
+            "note": fields.pop("note", ""),
+            "spareMinutes": fields.pop("spareMinutes", 20),
+        },
+        "riderKey": fields.pop("riderKey", "rider-test"),
     }
-    payload.update(fields)
+    if fields.get("riderName"):
+        payload["riderName"] = fields["riderName"]
     status, ride = call("POST", f"{customer}/api/rides", payload)
     if status != 201:
         raise AssertionError(f"book {status} {ride}")
@@ -285,8 +347,11 @@ def main():
             "GROK_DISPATCH_WEBHOOK_URL": f"http://127.0.0.1:{stub_port}/dispatch",
             "GROK_DISPATCH_BEARER": "test-bearer",
             "WAIT_LIMIT_SECONDS": "1",
+            "ROUTING_OFFLINE": "1",
+            "PHOTON_OFFLINE": "1",
         }
     )
+    seed_routes()
     logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
     customer_log = open(logs / "check-customer.log", "w")
@@ -300,9 +365,10 @@ def main():
     try:
         wait_for(f"{customer}/api/health", lambda body: body.get("role") == "customer")
         wait_for(f"{crew}/api/health", lambda body: body.get("role") == "crew")
-        global GATE, STUB
+        global GATE, STUB, CUSTOMER
         GATE = public_port
         STUB = f"http://127.0.0.1:{stub_port}"
+        CUSTOMER = customer
         wait_up(f"http://127.0.0.1:{public_port}/api/grok/intake/probe")
         run_cases(customer, crew, public_port)
         if BANNED_HIT:
@@ -327,6 +393,7 @@ def main():
 
 FAILURES = []
 GATE = None
+CUSTOMER = ""
 
 
 def run_cases(customer, crew, public_port):
@@ -378,6 +445,7 @@ def run_cases(customer, crew, public_port):
         ("exact callback", exact_callback),
         ("body limits", body_limits),
         ("callback port", callback_port),
+        ("new flow", new_flow),
     ):
         try:
             fn(customer, crew)
@@ -476,7 +544,10 @@ def pickup_bounds(customer, crew):
 def dispatch_callback(customer):
     ride_id = book(customer, note="MANUAL", spareMinutes=20)
     intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
-    status, reply = post(intake["callbackUrl"], answer(intake, "direct", False))
+    payload = answer(intake, "direct", False)
+    status, reply = post(intake["callbackUrl"], payload)
+    assert status == 200, (status, reply)
+    status, reply = choose_named(ride_id, payload["recommend"])
     assert status == 200, (status, reply)
     body = await_webhook("/dispatch", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
     return ride_id, body["callbackUrl"]
@@ -487,6 +558,7 @@ def one_token(customer, crew):
     intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
     payload = answer(intake, "scenic", False)
     burst([lambda: post(intake["callbackUrl"], payload) for _ in range(3)])
+    choose_named(ride_id, payload["recommend"])
     deadline = time.time() + 2
     count = 0
     while time.time() < deadline:
@@ -761,8 +833,8 @@ def long_way(customer, crew):
     assert ride["routeChoice"] == "scenic", ride
     assert ride["price"] == fare(ride["directMinutes"], ride["scenicExtraMinutes"]), ride["price"]
     assert ride["driverName"] == "Maya", ride["driverName"]
-    assert ride["driverBrief"].startswith("Two sentences")
-    assert "Closest talk" in ride["dispatchReason"]
+    assert ride["driverBrief"]
+    assert ride["riderLine"]
     assert ride["intakeRunId"] == "test-run"
     assert ride["dispatchRunId"] == "test-run"
     finish(crew, ride_id)
@@ -815,13 +887,13 @@ def reused_token(customer, crew):
     status, body = post(target["callbackUrl"], first)
     assert status == 200, (status, body)
     status, again = post(target["callbackUrl"], first)
-    assert status == 200 and again["driverBrief"] == first["driverBrief"]
+    assert status == 200 and again["riderLine"] == first["reason"]
     changed = dict(first)
-    changed["driverBrief"] = "A different brief that must not replace the first."
+    changed["reason"] = "A different reason that must not replace the first."
     status, body = post(target["callbackUrl"], changed)
     assert status == 409, (status, body)
     status, saved = call("GET", f"{customer}/api/rides/{target['rideId']}")
-    assert saved["driverBrief"] == first["driverBrief"]
+    assert saved["riderLine"] == first["reason"]
     print("pass reused token")
 
 
@@ -869,7 +941,7 @@ def scenic_when_unsafe(customer, crew):
 def never_answers(customer, crew):
     ride_id = book(customer, note="SILENT", spareMinutes=20)
     ride = wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["timedOut"] is True, seconds=4)
-    assert ride["status"] == "booking"
+    assert ride["status"] == "planning"
     assert ride["routeChoice"] is None
     assert ride["canRetry"] is True
     print("pass Grok never answers")
@@ -1020,7 +1092,15 @@ def contract_shapes(customer, crew):
     assert not check_fields("intakeCallback", answer({"rideId": "ride_x"}, "direct", False))
     assert not check_fields(
         "dispatchCallback",
-        {"rideId": "ride_x", "answer": "hold", "driverName": None, "pickupInMinutes": None, "reason": "Nobody is free."},
+        {
+            "rideId": "ride_x",
+            "answer": "hold",
+            "driverName": None,
+            "pickupInMinutes": None,
+            "reason": "Nobody is free.",
+            "riderLine": "We're still finding a driver.",
+            "driverBrief": None,
+        },
     )
     print("pass contract")
 
@@ -1048,11 +1128,14 @@ def routine_text(customer, crew):
     assert not intake.startswith("Update your routine"), intake.splitlines()[0]
     assert not dispatch.startswith("Create a webhook"), dispatch.splitlines()[0]
     assert "Webhook panel" not in dispatch
-    assert '"urgent":<true or false>' in intake
-    assert '"routeChoice":"<scenic or direct>"' in intake
-    assert '"urgent":false' not in intake.replace(" ", "")
-    assert "scenic or direct" not in intake or '"<scenic or direct>"' in intake
+    assert "There is no formula." in intake
+    assert "https://api.weather.gov/gridpoints/DTX/43,29/forecast/hourly" in intake
+    assert "/workspace/the-long-way/conditions.json" in intake
+    assert "/workspace/the-long-way/riders/" in intake
+    assert "Do not state prices or minutes." in intake
     assert 'set "answer" to "hold"' in dispatch
+    assert "driverBrief" in dispatch
+    assert "/workspace/the-long-way/riders/" in dispatch
     assert "minutesAway up to 240" in dispatch
     assert "required for a hold too" in dispatch
     assert "Do not rewrite it" not in dispatch
@@ -1115,7 +1198,7 @@ def retry_only_helps(customer, crew):
     codes = sorted(item[0] for item in results)
     assert 200 in codes, results
     saved = next(item[1] for item in results if item[1].get("canRetry") is False)
-    assert saved["status"] == "booking"
+    assert saved["status"] == "planning"
     print("pass retry only helps")
 
 
@@ -1348,8 +1431,18 @@ def office_offline(customer, crew):
             "TUNNEL_PROBE_SECONDS": "0.3",
             "TUNNEL_STALE_SECONDS": "90",
             "WAIT_LIMIT_SECONDS": "30",
+            "ROUTING_OFFLINE": "1",
+            "PHOTON_OFFLINE": "1",
         }
     )
+    saved_path = os.environ.get("LEDGER_PATH")
+    os.environ["LEDGER_PATH"] = ledger.name
+    init_ledger()
+    seed_routes()
+    if saved_path is None:
+        os.environ.pop("LEDGER_PATH", None)
+    else:
+        os.environ["LEDGER_PATH"] = saved_path
     local_customer = f"http://127.0.0.1:{customer_port}"
     local_crew = f"http://127.0.0.1:{crew_port}"
     children = [
@@ -1361,21 +1454,24 @@ def office_offline(customer, crew):
         time.sleep(1)
         _status, health = call("GET", f"{local_crew}/api/health")
         assert health["tunnel"]["ok"] is False, health["tunnel"]
-        status, body = call(
-            "POST",
-            f"{local_customer}/api/rides",
-            {"mood": "Calm", "destinationId": "union", "talk": "Silence", "note": "", "spareMinutes": 0},
-        )
+        from places import ROSS, popular
+
+        union = next(place for place in popular() if place["id"] == "union")
+        offline_body = {
+            "pickup": {"lat": ROSS[0], "lng": ROSS[1]},
+            "destination": {"lat": union["lat"], "lng": union["lng"]},
+            "answers": {"mood": "Calm", "talk": "Silence", "note": "", "spareMinutes": 0},
+            "riderKey": "offline-rider",
+        }
+        status, body = call("POST", f"{local_customer}/api/rides", offline_body)
         assert body.get("error") == "The office is offline right now. Try again in a minute.", (status, body)
         _status, listed = call("GET", f"{local_customer}/api/rides")
         assert listed["rides"] == [], listed
         Flip.down = False
         wait_for(f"{local_crew}/api/health", lambda item: item.get("tunnel", {}).get("ok") is True, seconds=3)
-        status, ride = call(
-            "POST",
-            f"{local_customer}/api/rides",
-            {"mood": "Calm", "destinationId": "union", "talk": "Silence", "note": "MANUAL", "spareMinutes": 20},
-        )
+        online_body = dict(offline_body)
+        online_body["answers"] = {"mood": "Calm", "talk": "Silence", "note": "MANUAL", "spareMinutes": 20}
+        status, ride = call("POST", f"{local_customer}/api/rides", online_body)
         assert status == 201, (status, ride)
         deadline = time.time() + 3
         while time.time() < deadline and not any(path == "/intake" for path, _body in Quiet.hits):
@@ -1385,7 +1481,13 @@ def office_offline(customer, crew):
         Flip.down = True
         time.sleep(1)
         before = sum(1 for path, _item in Quiet.hits if path == "/dispatch")
-        status, _reply = post(f"{local_crew}/api/grok/intake/{token}", answer(intake, "direct", False))
+        planned = answer(intake, "direct", False)
+        status, _reply = post(f"{local_crew}/api/grok/intake/{token}", planned)
+        assert status == 200, status
+        status, _reply = post(
+            f"{local_customer}/api/rides/{intake['rideId']}/choose",
+            {"name": planned["recommend"]},
+        )
         assert status == 200, status
         time.sleep(0.6)
         assert sum(1 for path, _item in Quiet.hits if path == "/dispatch") == before
@@ -1691,12 +1793,251 @@ def callback_port(customer, crew):
     print("pass callback port")
 
 
+def _union_via():
+    from places import scenic
+
+    via = next(place["via"] for place in scenic() if place["id"] == "union")
+    return (via["lat"], via["lng"])
+
+
+def _options(body, name, via, urgent=False):
+    payload = answer(body, "direct", urgent)
+    if via is not None:
+        payload["options"].append(
+            {"name": name, "via": via, "pitch": "Out along the water, then back toward the door."}
+        )
+        payload["recommend"] = name
+    return payload
+
+
+def new_flow(customer, crew):
+    from places import DUDERSTADT, ROSS, scenic
+    from pretend import PLAN_SECONDS, build_plan
+    from routing import doubles_back, remember_leg, remember_table
+
+    probe = subprocess.run(
+        [sys.executable, "launch.py", "--bogus"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert probe.stdout.strip() == "Unknown argument: --bogus", (probe.returncode, probe.stdout, probe.stderr)
+
+    places = json.loads((ROOT / "places.json").read_text())["places"]
+    assert places
+    for place in places:
+        back = place["doubleBack"]
+        assert back["ross"] <= 150 and back["union"] <= 150, place["id"]
+    straight = [(42.27, -83.74), (42.272, -83.74), (42.274, -83.74)]
+    out = [(42.27, -83.74), (42.274, -83.74), (42.27, -83.74)]
+    assert doubles_back(straight) == 0
+    assert doubles_back(out) > 150
+    for query, needle in (("EECS", "EECS"), ("Big House", "Big House")):
+        status, body = call("GET", f"{customer}/api/places/search?q={query.replace(' ', '%20')}")
+        assert status == 200 and any(needle in item["name"] for item in body["places"]), body
+    status, body = call("GET", f"{customer}/api/places/search?q=not-a-real-place")
+    assert status == 200 and isinstance(body["places"], list)
+    status, body = call(
+        "POST",
+        f"{customer}/api/quote",
+        {"pickup": {"lat": ROSS[0], "lng": ROSS[1]}, "destination": {"lat": 42.1, "lng": -83.7}},
+    )
+    assert body.get("error") == "We only drive in Ann Arbor.", (status, body)
+    before = len(call("GET", f"{customer}/api/rides")[1]["rides"])
+    status, body = call(
+        "POST",
+        f"{customer}/api/rides",
+        {
+            "pickup": {"lat": ROSS[0], "lng": ROSS[1]},
+            "destination": {"lat": DUDERSTADT[0], "lng": DUDERSTADT[1]},
+            "answers": {"mood": "Calm", "talk": "Silence", "note": "", "spareMinutes": 20},
+            "riderKey": "cold-rider",
+        },
+    )
+    assert body.get("error") == "The map service is not answering. Try again in a minute.", (status, body)
+    assert len(call("GET", f"{customer}/api/rides")[1]["rides"]) == before
+    status, cfg = call("GET", f"{customer}/api/config")
+    assert status == 200 and cfg["practice"] is False and cfg["box"]["north"] == 42.325
+    assert "googleMapsKey" in cfg and len(cfg["demoPickups"]) == 2
+    assert PLAN_SECONDS == 12 and build_plan({"rideId": "ride_x", "mood": "", "places": []})["answer"] == "ask"
+
+    ride_id = book(customer, note="MANUAL", spareMinutes=10, riderKey="spare-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    point = _union_via()
+    remember_leg(ROSS, point, 1200, 9000, [ROSS, point])
+    try:
+        bad = _options(intake, "The river road", ["union"])
+        status, reply = post(intake["callbackUrl"], bad)
+        assert status == 400 and "The river road" in reply["error"] and "extra minutes" in reply["error"], reply
+        good = answer(intake, "direct", False)
+        status, reply = post(intake["callbackUrl"], good)
+        assert status == 200, (status, reply)
+    finally:
+        remember_leg(ROSS, point, 150, 1200, [ROSS, point])
+
+    ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="turn-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    remember_leg(ROSS, point, 400, 2000, [ROSS, (ROSS[0] + 0.004, ROSS[1]), ROSS, point])
+    try:
+        bad = _options(intake, "The river road", ["union"])
+        status, reply = post(intake["callbackUrl"], bad)
+        assert status == 400 and "turn around" in reply["error"] and "The river road" in reply["error"], reply
+    finally:
+        remember_leg(ROSS, point, 150, 1200, [ROSS, point])
+
+    ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="via-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    bad = _options(intake, "Nowhere", ["not-sent"])
+    status, reply = post(intake["callbackUrl"], bad)
+    assert status == 400 and "not-sent" in reply["error"], reply
+    bad = answer(intake, "direct", False)
+    bad["checked"] = [{"fact": "A guess.", "source": "https://example.com/weather"}]
+    status, reply = post(intake["callbackUrl"], bad)
+    assert status == 400 and "example.com" in reply["error"], reply
+
+    ride_id = book(customer, note="MANUAL I don't feel safe", spareMinutes=30, riderKey="floor-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    status, reply = post(intake["callbackUrl"], answer(intake, "direct", False))
+    assert status == 400 and "urgent" in reply["error"], reply
+    status, reply = post(intake["callbackUrl"], answer(intake, "direct", True))
+    assert status == 200, (status, reply)
+
+    ride_id = book(customer, mood="", note="MANUAL", spareMinutes=20, riderKey="ask-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    status, reply = post(
+        intake["callbackUrl"],
+        {"rideId": ride_id, "answer": "ask", "question": "River or lights?", "replies": ["River", "Lights"]},
+    )
+    assert status == 200, (status, reply)
+    assert call("GET", f"{customer}/api/rides/{ride_id}")[1]["status"] == "asking"
+    status, reply = call("POST", f"{customer}/api/rides/{ride_id}/reply", {"text": "River"})
+    assert status == 200, (status, reply)
+    second = await_webhook(
+        "/intake",
+        lambda item, ride_id=ride_id: item.get("rideId") == ride_id and item.get("replied") == "River",
+    )
+    assert second.get("asked") == "River or lights?"
+    status, reply = post(second["callbackUrl"], answer(second, "direct", False))
+    assert status == 200, (status, reply)
+
+    ride_id = book(customer, mood="", note="MANUAL", spareMinutes=20, riderKey="ask-twice")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    post(intake["callbackUrl"], {"rideId": ride_id, "answer": "ask", "question": "Which way?", "replies": []})
+    call("POST", f"{customer}/api/rides/{ride_id}/reply", {"text": "Either"})
+    second = await_webhook(
+        "/intake",
+        lambda item, ride_id=ride_id: item.get("rideId") == ride_id and item.get("replied") == "Either",
+    )
+    status, reply = post(
+        second["callbackUrl"],
+        {"rideId": ride_id, "answer": "ask", "question": "Again?", "replies": []},
+    )
+    assert status == 400 and "second" in reply["error"].lower(), reply
+
+    ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="note-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    for index in range(8):
+        status, reply = post(intake["noteUrl"], {"rideId": ride_id, "note": f"Looking at the light {index}."})
+        assert status == 200, (index, status, reply)
+    status, reply = post(intake["noteUrl"], {"rideId": ride_id, "note": "One note too many for this run."})
+    assert status == 400 and "Eight" in reply["error"], reply
+    assert len(call("GET", f"{customer}/api/rides/{ride_id}")[1]["notes"]) == 8
+
+    far = (42.26000, -83.75000)
+    maya = next(place for place in scenic() if place["id"] == "kerrytown")
+    wait = (42.28421, -83.74588)
+    remember_table([wait, far], [[0, 660], [660, 0]])
+    from places import UNION
+
+    remember_leg(far, UNION, 180, 2000, [far, UNION])
+    ride_id = book_at(customer, far, note="MANUAL", spareMinutes=20, riderKey="away-rider")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    planned = answer(intake, "direct", False)
+    assert post(intake["callbackUrl"], planned)[0] == 200
+    assert choose_named(ride_id, planned["recommend"])[0] == 200
+    dispatched = await_webhook("/dispatch", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    maya_row = next(item for item in dispatched["roster"] if item["name"] == "Maya")
+    assert maya_row["minutesAway"] == 11, maya_row
+
+    ride_id = book(customer, spareMinutes=20, talk="Silence", riderKey="ada")
+    first = wait_for(f"{customer}/api/rides/{ride_id}", lambda item: item["status"] == "assigned")
+    finish(crew, ride_id)
+    ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="ada")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id and item.get("riderKey") == "ada")
+    assert intake["pastRides"] and intake["pastRides"][0]["option"] == first["chosen"], intake["pastRides"]
+    assert "lat" not in json.dumps(intake)
+
+    ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="cold-scenic")
+    intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
+    from places import UNION
+
+    _forget_leg(ROSS, point)
+    _forget_leg(point, UNION)
+    try:
+        planned = _options(intake, "The river road", ["union"])
+        status, reply = post(intake["callbackUrl"], planned)
+        assert status == 200, (status, reply)
+        ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+        assert [item["name"] for item in ride["options"]] == ["Straight there"], ride["options"]
+        assert ride["recommend"] == "Straight there"
+    finally:
+        remember_leg(ROSS, point, 150, 1200, [ROSS, point])
+        remember_leg(point, UNION, 90, 400, [point, UNION])
+    print("pass new flow")
+
+
+def _forget_leg(a, b):
+    from ledger import connect
+    from routing import coord_key, round_pair
+
+    a, b = round_pair(*a), round_pair(*b)
+    key = f"route|{coord_key((a, b))}"
+    with connect() as conn:
+        conn.execute("DELETE FROM route_cache WHERE key = ?", (key,))
+
+
+def book_at(customer, pickup, **fields):
+    from places import popular
+
+    dest = next(place for place in popular() if place["id"] == "union")
+    payload = {
+        "pickup": {"lat": pickup[0], "lng": pickup[1]},
+        "destination": {"lat": dest["lat"], "lng": dest["lng"]},
+        "answers": {
+            "mood": fields.get("mood", "Calm"),
+            "talk": fields.get("talk", "Silence"),
+            "note": fields.get("note", ""),
+            "spareMinutes": fields.get("spareMinutes", 20),
+        },
+        "riderKey": fields.get("riderKey", "rider-test"),
+    }
+    status, ride = call("POST", f"{customer}/api/rides", payload)
+    if status != 201:
+        raise AssertionError(f"book {status} {ride}")
+    return ride["id"]
+
+
 def quote(customer):
-    status, body = call("GET", f"{customer}/api/catalog")
-    union = next(item for item in body["routes"] if item["id"] == "union")
-    assert union["directPrice"] == fare(union["directMinutes"], 0)
-    assert union["scenicPrice"] == fare(union["directMinutes"], union["scenicExtraMinutes"])
-    assert "line" not in union and "direct" not in union
+    from places import ROSS, popular
+
+    union = next(place for place in popular() if place["id"] == "union")
+    status, body = call(
+        "POST",
+        f"{customer}/api/quote",
+        {"pickup": {"lat": ROSS[0], "lng": ROSS[1]}, "destination": {"lat": union["lat"], "lng": union["lng"]}},
+    )
+    assert status == 200, (status, body)
+    assert body["price"] == fare(body["minutes"], 0)
+    assert body["minutes"] == 2, body
+    before = call("GET", f"{customer}/api/rides")[1]["rides"]
+    call(
+        "POST",
+        f"{customer}/api/quote",
+        {"pickup": {"lat": ROSS[0], "lng": ROSS[1]}, "destination": {"lat": union["lat"], "lng": union["lng"]}},
+    )
+    after = call("GET", f"{customer}/api/rides")[1]["rides"]
+    assert len(after) == len(before)
     print("pass prices", status)
 
 
