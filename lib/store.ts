@@ -3,8 +3,17 @@ import { getDb } from "@/lib/db";
 import { buildPlan, chooseRoute, planFrom, shortenedBrief } from "@/lib/dispatch";
 import { HttpError } from "@/lib/errors";
 import { chooseFare, confirmation, filingFrom, missingFields, nextQuestion, riderTranscript } from "@/lib/interpret";
-import { shouldFallback } from "@/lib/auth";
+import { fallbackAfterSeconds, shouldFallback } from "@/lib/auth";
+import {
+  callbackBase,
+  dispatchInstructions,
+  intakeInstructions,
+  postSignedJson,
+  webhookSummary,
+} from "@/lib/webhook";
 import type { ActivityItem, Filing, Ride, RideMessage, RidePlan, RideStatus, StoredRide } from "@/lib/types";
+
+const catchUpInflight = new Set<string>();
 
 const STATUSES: RideStatus[] = ["talking", "filed", "assigned", "en_route", "done"];
 
@@ -43,15 +52,34 @@ export function logActivity(input: {
     );
 }
 
-export function listActivity(limit = 40): ActivityItem[] {
-  const rows = db().prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit);
-  return rows.map((row) => ({
+function mapActivity(row: Record<string, unknown>) {
+  return {
     id: Number(row.id),
     kind: String(row.kind) as ActivityItem["kind"],
     title: String(row.title),
     rideId: row.ride_id == null ? null : String(row.ride_id),
     createdAt: String(row.created_at),
-  }));
+    detail: parseJson(row.detail),
+  };
+}
+
+export function listActivity(limit = 40): ActivityItem[] {
+  const rows = db().prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit);
+  return rows.map((row) => {
+    const item = mapActivity(row);
+    return {
+      id: item.id,
+      kind: item.kind,
+      title: item.title,
+      rideId: item.rideId,
+      createdAt: item.createdAt,
+    };
+  });
+}
+
+export function listActivityRows(limit = 80) {
+  const rows = db().prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit);
+  return rows.map((row) => mapActivity(row));
 }
 
 function messagesFor(rideId: string): RideMessage[] {
@@ -155,35 +183,50 @@ async function deliver(
   payload: { event: string; [key: string]: unknown },
   rideId: string,
 ) {
-  const body = { ...payload, sentAt: new Date().toISOString() };
+  const body: { event: string; sentAt: string; callbackBaseUrl?: unknown; [key: string]: unknown } = {
+    ...payload,
+    sentAt: new Date().toISOString(),
+  };
   const label = payload.event === "intake.message" ? "Intake" : "Dispatch";
+  const summary = webhookSummary(body);
+  const base = typeof body.callbackBaseUrl === "string" ? body.callbackBaseUrl : null;
   if (!url) {
     logActivity({
       kind: "webhook",
       title: `${label} webhook logged (${envName} unset)`,
-      detail: body,
+      detail: { event: body.event, status: null, signed: false, durationMs: null, callbackBaseUrl: base, summary },
       rideId,
     });
     return;
   }
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(4000),
-    });
+    const result = await postSignedJson(url, body);
     logActivity({
       kind: "webhook",
-      title: `${label} webhook delivered (${response.status})`,
-      detail: { url, status: response.status, payload: body },
+      title: `${label} webhook delivered (${result.status})`,
+      detail: {
+        event: body.event,
+        status: result.status,
+        signed: result.signed,
+        durationMs: result.durationMs,
+        callbackBaseUrl: base,
+        summary,
+      },
       rideId,
     });
   } catch (error) {
     logActivity({
       kind: "webhook",
       title: `${label} webhook failed`,
-      detail: { url, error: error instanceof Error ? error.message : String(error), payload: body },
+      detail: {
+        event: body.event,
+        status: null,
+        signed: Boolean(process.env.GROK_WEBHOOK_SECRET?.trim()),
+        durationMs: null,
+        callbackBaseUrl: base,
+        summary,
+        error: error instanceof Error ? error.message : String(error),
+      },
       rideId,
     });
   }
@@ -230,7 +273,11 @@ function alignWithRoute(filing: Filing) {
   };
 }
 
-export async function fileRide(id: string, input: Record<string, unknown>, options?: { skipFallback?: boolean }) {
+export async function fileRide(
+  id: string,
+  input: Record<string, unknown>,
+  options?: { skipFallback?: boolean; callbackBaseUrl?: string },
+) {
   const existing = requireRide(id);
   if (existing.status !== "talking" && existing.status !== "filed") {
     throw new HttpError(409, "This ride can't be filed now");
@@ -244,6 +291,7 @@ export async function fileRide(id: string, input: Record<string, unknown>, optio
     rideId: id,
   });
   const filed = requireRide(id);
+  const base = callbackBase(options?.callbackBaseUrl);
   await deliver(
     "GROK_WEBHOOK_URL_DISPATCH",
     process.env.GROK_WEBHOOK_URL_DISPATCH,
@@ -253,6 +301,8 @@ export async function fileRide(id: string, input: Record<string, unknown>, optio
       catalog: catalogForAgent(),
       soundtracks,
       drivers: drivers.map((driver) => driver.name),
+      callbackBaseUrl: base,
+      instructions: dispatchInstructions(base, id),
     },
     id,
   );
@@ -301,7 +351,7 @@ export function planRide(id: string, input: Record<string, unknown>) {
   return toPublic(requireRide(id));
 }
 
-async function fallbackIntake(id: string) {
+async function fallbackIntake(id: string, callbackBaseUrl?: string) {
   const ride = requireRide(id);
   if (ride.status !== "talking") return;
   const text = riderTranscript(ride.messages);
@@ -315,10 +365,86 @@ async function fallbackIntake(id: string) {
     }
     return;
   }
-  await fileRide(id, {});
+  await fileRide(id, {}, { callbackBaseUrl });
 }
 
-export async function postRiderMessage(rideId: string | null, raw: string, options?: { skipFallback?: boolean }) {
+export function replyToRider(id: string, raw: string) {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text) throw new HttpError(400, "Reply is empty");
+  if (text.length > 300) throw new HttpError(400, "Reply must be 300 characters or fewer");
+  const ride = requireRide(id);
+  if (ride.status !== "talking") throw new HttpError(409, "Grok can only reply while the ride is still talking");
+  addMessage(id, "grok", text);
+  const snippet = text.length > 80 ? `${text.slice(0, 79)}…` : text;
+  logActivity({
+    kind: "agent",
+    title: `Grok asked ${id}: ${snippet}`,
+    detail: { text },
+    rideId: id,
+  });
+  return toPublic(requireRide(id));
+}
+
+function filingFromStored(ride: StoredRide): Filing | null {
+  if (!ride.pickup || !ride.destination || !ride.talk || ride.extraMinutes == null || !ride.rideType || !ride.fare) return null;
+  if (ride.extraMinutes !== 0 && ride.extraMinutes !== 8 && ride.extraMinutes !== 15) return null;
+  return {
+    pickup: ride.pickup,
+    destination: ride.destination,
+    mood: ride.mood,
+    talk: ride.talk,
+    extraMinutes: ride.extraMinutes,
+    rideType: ride.rideType,
+    urgent: ride.urgent,
+    fare: ride.fare,
+  };
+}
+
+export async function catchUp(id: string) {
+  const seconds = fallbackAfterSeconds();
+  if (seconds == null || catchUpInflight.has(id)) return;
+  catchUpInflight.add(id);
+  try {
+    const row = db().prepare("SELECT * FROM rides WHERE id = ?").get(id);
+    if (!row) return;
+    const ride = hydrate(row);
+    const age = Date.now() - Date.parse(ride.updatedAt);
+    if (!Number.isFinite(age) || age < seconds * 1000) return;
+    const last = ride.messages[ride.messages.length - 1];
+    if (ride.status === "talking" && last?.from === "rider") {
+      logActivity({
+        kind: "system",
+        title: `Fallback intake for ${id} after ${seconds}s`,
+        rideId: id,
+      });
+      await fallbackIntake(id);
+      return;
+    }
+    if (ride.status === "filed" && !ride.plan) {
+      const filing = filingFromStored(ride);
+      if (!filing) return;
+      logActivity({
+        kind: "system",
+        title: `Fallback dispatch for ${id} after ${seconds}s`,
+        rideId: id,
+      });
+      applyPlan(id, buildPlan(filing));
+    }
+  } finally {
+    catchUpInflight.delete(id);
+  }
+}
+
+export async function catchUpBoard() {
+  const waiting = listBoard().filter((ride) => ride.status === "filed" && !ride.plan);
+  for (const ride of waiting) await catchUp(ride.rideId);
+}
+
+export async function postRiderMessage(
+  rideId: string | null,
+  raw: string,
+  options?: { skipFallback?: boolean; callbackBaseUrl?: string },
+) {
   const body = raw.trim();
   if (!body) throw new HttpError(400, "Message is empty");
   if (body.length > 500) throw new HttpError(400, "Message is too long");
@@ -336,6 +462,7 @@ export async function postRiderMessage(rideId: string | null, raw: string, optio
   if (ride.status !== "talking") throw new HttpError(409, "This ride is already filed");
   addMessage(id, "rider", body);
   const current = requireRide(id);
+  const base = callbackBase(options?.callbackBaseUrl);
   await deliver(
     "GROK_WEBHOOK_URL_INTAKE",
     process.env.GROK_WEBHOOK_URL_INTAKE,
@@ -344,11 +471,13 @@ export async function postRiderMessage(rideId: string | null, raw: string, optio
       ride: toPublic(current),
       message: { from: "rider", text: body },
       missing: missingFields(riderTranscript(current.messages)),
+      callbackBaseUrl: base,
+      instructions: intakeInstructions(base, id),
     },
     id,
   );
   if (!options?.skipFallback && shouldFallback(process.env.GROK_WEBHOOK_URL_INTAKE)) {
-    await fallbackIntake(id);
+    await fallbackIntake(id, options?.callbackBaseUrl);
   }
   return toPublic(requireRide(id));
 }

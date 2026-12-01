@@ -25,3 +25,12 @@ export function shouldFallback(url: string | undefined) {
   if (flag === "true" || flag === "1") return true;
   return !url;
 }
+
+/** Seconds to wait for a real Grok reply before the built-in fallback. Unset means never. */
+export function fallbackAfterSeconds() {
+  const raw = process.env.GROK_FALLBACK_AFTER_SECONDS?.trim();
+  if (!raw) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value;
+}

@@ -6,7 +6,9 @@
     "dev": "next dev -H 0.0.0.0 -p ${PORT:-4721}",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-4721}",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:unit": "tsx --test tests/webhook-sign.test.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
@@ -15,6 +17,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
@@ -23,6 +26,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

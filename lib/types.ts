@@ -70,6 +70,33 @@ export type ActivityItem = {
   createdAt: string;
 };
 
+export type OpsCallback = {
+  id: number;
+  title: string;
+  createdAt: string;
+  latencyMs: number;
+};
+
+export type OpsEvent = {
+  id: number;
+  kind: ActivityItem["kind"];
+  title: string;
+  rideId: string | null;
+  createdAt: string;
+  workflow: "Intake" | "Dispatch" | "Driver" | "Board";
+  direction: "out" | "in" | "board";
+  summary: string;
+  statusCode: number | null;
+  signed: boolean | null;
+  callback: OpsCallback | null;
+};
+
+export type OpsWaiting = {
+  rideId: string;
+  destination: string | null;
+  since: string;
+};
+
 export type Filing = {
   pickup: string;
   destination: string;

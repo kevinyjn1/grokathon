@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-[http://127.0.0.1:4721](http://127.0.0.1:4721) is the front door. [http://127.0.0.1:4721/ride](http://127.0.0.1:4721/ride) is the rider. [http://127.0.0.1:4721/drive](http://127.0.0.1:4721/drive) is the driver board.
+[http://127.0.0.1:4721](http://127.0.0.1:4721) is the front door. [http://127.0.0.1:4721/ride](http://127.0.0.1:4721/ride) is the rider. [http://127.0.0.1:4721/drive](http://127.0.0.1:4721/drive) is the driver board. [http://127.0.0.1:4721/ops](http://127.0.0.1:4721/ops) is the Grok activity log: every webhook out, the delivery status, whether it was signed, and the callback that followed.
 
 The dev database is `/tmp/long-way/rides.db`, outside the project so a save does not restart the dev server. Production uses `data/rides.db`. Set `LONG_WAY_DB_PATH` to choose another file. Delete the file and restart to reseed.
 
@@ -43,6 +43,10 @@ The app runs with no env file. Copy `.env.example` to override.
 | `GROK_WEBHOOK_URL_INTAKE` | unset | Workflow 1. Each rider message |
 | `GROK_WEBHOOK_URL_DISPATCH` | unset | Workflow 2. The filed job, plus the route catalog |
 | `GROK_DEMO_AGENT` | unset | `true` always runs the fallback. `false` never does. Unset runs it only when that webhook URL is empty |
+| `GROK_WEBHOOK_SECRET` | unset | When set, each outbound webhook is signed. See [ARCHITECTURE.md](ARCHITECTURE.md) |
+| `GROK_WEBHOOK_SIGNATURE_HEADER` | `X-LongWay-Signature` | Header that carries `t=<unix>,v1=<hex>` |
+| `PUBLIC_BASE_URL` | request origin, else `http://localhost:4721` | `callbackBaseUrl` in both webhook bodies, no trailing slash |
+| `GROK_FALLBACK_AFTER_SECONDS` | unset (never) | If Grok has not answered in this many seconds, the built-in fallback runs on the next poll |
 | `LONG_WAY_DB_PATH` | see above | SQLite file |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | unset | Browser key for route preview. See below |
 
@@ -72,9 +76,11 @@ With no key, or if Google Maps fails to load, the preview still plays. The camer
 
 ## Workflows
 
-**Intake.** A rider message is stored, then POSTed to `GROK_WEBHOOK_URL_INTAKE`. Grok asks whatever is missing — destination, extra minutes, talk — and finally POSTs the filed job to `/api/rides/:id/filed`. An unsafe message skips the questions and files a direct ride.
+**Intake.** A rider message is stored, then POSTed to `GROK_WEBHOOK_URL_INTAKE` with `callbackBaseUrl` and `instructions`. Grok asks one question at a time with `POST /api/rides/:id/reply`, then files the job with `POST /api/rides/:id/filed`. An unsafe message skips the questions and files a direct ride. While the ride is still `talking` and the last line is the rider’s, the thread shows “Grok is thinking…” and the seconds since that line.
 
-**Dispatch.** The filed job is POSTed to `GROK_WEBHOOK_URL_DISPATCH` with the route catalog, soundtracks, and driver names. Grok POSTs `routeId`, `soundtrackId`, `driverName`, `brief`, and `pickupTime` to `/api/rides/:id/plan`. The driver board and the rider card both read that save.
+**Dispatch.** The filed job is POSTed to `GROK_WEBHOOK_URL_DISPATCH` with the route catalog, soundtracks, driver names, `callbackBaseUrl`, and `instructions`. Grok POSTs `routeId`, `soundtrackId`, `driverName`, `brief`, and `pickupTime` to `/api/rides/:id/plan`. Until that lands, the driver board and `/ops` say “Waiting on Grok dispatch”.
+
+The sequence, the signature, and the slow-reply fallback are in [ARCHITECTURE.md](ARCHITECTURE.md). Webhook fetches time out after 10 seconds. When `GROK_WEBHOOK_SECRET` is set, the body is signed as `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, t + "." + rawBody)>` in `GROK_WEBHOOK_SIGNATURE_HEADER`.
 
 The fallback files a post-exam low North Campus ride as Maya on `arboretum` with Soft Landing. Eight extra minutes maps to the Arboretum (about 11 minutes). Fifteen maps to Argo River. Zero, or an unsafe rider, maps to that destination's direct route and clears the soundtrack.
 
@@ -103,6 +109,10 @@ Starts a conversation. `{ "text": "I'm sad, I need to go to North Campus" }`
 ### `POST /api/rides/:id/messages`
 
 The next rider line. `{ "text": "8" }`
+
+### `POST /api/rides/:id/reply`
+
+Agent key. While the ride is `talking`, appends a Grok message. `{ "text": "Where are you headed?" }` must be 1–300 characters. Logged as `Grok asked <id>: …`.
 
 ### `POST /api/rides/:id/filed`
 

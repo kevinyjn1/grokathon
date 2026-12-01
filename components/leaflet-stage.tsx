@@ -3,10 +3,10 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { useResolvedTheme } from "@/components/theme";
+import { palette, tiles } from "@/lib/palette";
 import type { LatLng } from "@/lib/route-path";
 import { cn } from "@/lib/utils";
-
-const TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
 
 export function LeafletStage({
   coordinates,
@@ -22,6 +22,8 @@ export function LeafletStage({
   className?: string;
 }) {
   const node = useRef<HTMLDivElement>(null);
+  const theme = useResolvedTheme();
+  const ink = palette[theme];
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.CircleMarker | null>(null);
   const frame = useRef(0);
@@ -36,15 +38,16 @@ export function LeafletStage({
       scrollWheelZoom: false,
       dragging: !follow,
     });
-    L.tileLayer(TILES, { attribution: "&copy; Esri, HERE, Garmin, OSM", maxZoom: 16 }).addTo(map);
+    L.tileLayer(tiles[theme], { attribution: "&copy; Esri, HERE, Garmin, OSM", maxZoom: 16 }).addTo(map);
     const line = coordinates.map(([lat, lng]) => L.latLng(lat, lng));
-    const path = L.polyline(line, { color: "#FFCB05", weight: follow ? 5 : 3, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(map);
+    L.polyline(line, { color: ink.route, weight: follow ? 14 : 8, opacity: 0.28, lineCap: "round", lineJoin: "round" }).addTo(map);
+    const path = L.polyline(line, { color: ink.route, weight: follow ? 5 : 3, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(map);
     map.fitBounds(path.getBounds(), { padding: follow ? [48, 48] : [12, 12], maxZoom: follow ? 14 : 15 });
     const marker = L.circleMarker(line[0], {
       radius: follow ? 8 : 6,
-      color: "#1A1406",
+      color: ink.ink,
       weight: 2,
-      fillColor: "#FFCB05",
+      fillColor: ink.route,
       fillOpacity: 1,
     }).addTo(map);
     mapRef.current = map;
@@ -63,7 +66,7 @@ export function LeafletStage({
       mapRef.current = null;
       markerRef.current = null;
     };
-  }, [coordinates, follow]);
+  }, [coordinates, follow, ink, theme]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -1,5 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { HttpError } from "@/lib/errors";
+import { callbackBase } from "@/lib/webhook";
+
+export function callbackBaseFrom(req: NextRequest) {
+  try {
+    const origin = new URL(req.url).origin;
+    if (origin && origin !== "null") return callbackBase(origin);
+  } catch {
+    // The request URL was not absolute. Fall through to the public base.
+  }
+  return callbackBase();
+}
 
 export async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
   try {

@@ -1,14 +1,15 @@
 import { connection, type NextRequest } from "next/server";
 import { HttpError } from "@/lib/errors";
 import { readJson, respond } from "@/lib/http";
-import { applyAction, getPublicRide } from "@/lib/store";
+import { applyAction, catchUp, getPublicRide } from "@/lib/store";
 
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, context: Context) {
   await connection();
   const { id } = await context.params;
-  return respond(() => {
+  return respond(async () => {
+    await catchUp(id);
     const ride = getPublicRide(id);
     if (!ride) throw new HttpError(404, "Ride not found");
     return { ride };

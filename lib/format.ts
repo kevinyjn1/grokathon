@@ -16,6 +16,11 @@ export function formatClock(iso: string) {
   return pickupLabel(date);
 }
 
+export function formatLatency(ms: number) {
+  if (!Number.isFinite(ms) || ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
 export function statusLabel(status: RideStatus) {
   if (status === "talking") return "Talking";
   if (status === "filed") return "Filed";
