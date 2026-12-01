@@ -32,7 +32,7 @@ function showRoute() {
     return;
   }
   const via = item.stops.slice(1, -1).join(", ") || item.label;
-  sentence.textContent = `The long way to ${item.label} leaves Ross and goes by ${via}. ${item.scenicMinutes} minutes, ${item.scenicExtraMinutes} more than the direct drive.`;
+  sentence.textContent = `${item.label} by ${via}. ${item.scenicMinutes} min, ${item.scenicExtraMinutes} more than the direct drive.`;
   prices.textContent = `Direct ${item.directMinutes} min ${money(item.directPrice)}. Long way ${item.scenicMinutes} min ${money(item.scenicPrice)}.`;
   const have = Number(selected("spare"));
   const fits = have >= item.scenicExtraMinutes;

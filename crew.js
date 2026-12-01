@@ -129,10 +129,11 @@ function render(board) {
   drivers.replaceChildren();
   board.drivers.forEach((driver) => {
     const row = el("div", "driver");
-    const label = driver.activeJob ? "on a job" : driver.shift === "busy" ? `busy until ${driver.busyUntil}` : driver.shift;
+    const shiftLabel = driver.shift === "busy" ? `busy until ${driver.busyUntil}` : driver.shift;
+    const label = driver.activeJob ? `on a job, ${shiftLabel}` : shiftLabel;
     row.append(el("p", "", `${driver.name} · ${driver.talk} · ${label}`));
     ["free", "busy", "off"].forEach((shift) => {
-      const button = el("button", `chip${driver.shift === shift && !driver.activeJob ? " is-on" : ""}`, shift === "busy" ? "Busy 30 min" : shift[0].toUpperCase() + shift.slice(1));
+      const button = el("button", `chip${driver.shift === shift ? " is-on" : ""}`, shift === "busy" ? "Busy 30 min" : shift[0].toUpperCase() + shift.slice(1));
       button.type = "button";
       button.addEventListener("click", () => setShift(driver.name, shift));
       row.append(button);

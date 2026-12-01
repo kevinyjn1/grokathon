@@ -8,16 +8,16 @@
 </head>
 <body>
   <main class="customer">
-    <header class="top">
-      <div>
+    <header class="mast">
+      <div class="top">
         <h1>The Long Way</h1>
-        <p class="credit">Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Resized.</p>
+        <div class="photos">
+          <a href="https://commons.wikimedia.org/wiki/File:Grassy_Area_Nichols_Arboretum_Ann_Arbor_Michigan.JPG"><img src="photos/arboretum.jpg" alt="Lawn and trees at Nichols Arboretum"></a>
+          <a href="https://commons.wikimedia.org/wiki/File:Huron_River_in_Gallup_Park,_Ann_Arbor,_Michigan.JPG"><img src="photos/gallup.jpg" alt="The Huron River in Gallup Park"></a>
+          <a href="https://commons.wikimedia.org/wiki/File:Huron_Parkway_Bridge_Ann_Arbor.JPG"><img src="photos/bridge.jpg" alt="Huron Parkway bridge over the river at Gallup Park"></a>
+        </div>
       </div>
-      <div class="photos">
-        <a href="https://commons.wikimedia.org/wiki/File:Grassy_Area_Nichols_Arboretum_Ann_Arbor_Michigan.JPG"><img src="photos/arboretum.jpg" alt="Lawn and trees at Nichols Arboretum"></a>
-        <a href="https://commons.wikimedia.org/wiki/File:Huron_River_in_Gallup_Park,_Ann_Arbor,_Michigan.JPG"><img src="photos/gallup.jpg" alt="The Huron River in Gallup Park"></a>
-        <a href="https://commons.wikimedia.org/wiki/File:Huron_Parkway_Bridge_Ann_Arbor.JPG"><img src="photos/bridge.jpg" alt="Huron Parkway bridge over the river at Gallup Park"></a>
-      </div>
+      <p class="credit">Photographs by <a href="https://commons.wikimedia.org/wiki/User:Dwight_Burdette">Dwight Burdette</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Resized.</p>
     </header>
     <p id="sentence">Loading the routes.</p>
     <section class="phone" aria-label="Your phone">
@@ -61,7 +61,7 @@
               </div>
               <p class="live" id="talk-line">Talk: Silence</p>
               <label class="note" for="note">Anything the driver should know</label>
-              <textarea id="note" rows="2"></textarea>
+              <textarea id="note" rows="1"></textarea>
               <p class="live" id="note-line">Note, 0 characters</p>
             </fieldset>
             <p id="form-error" class="problem" role="alert"></p>
