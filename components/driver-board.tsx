@@ -14,7 +14,7 @@ import { formatClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ActivityItem, Ride } from "@/lib/types";
 
-const RoutePreview = dynamic(() => import("@/components/route-preview").then((mod) => mod.RoutePreview), { ssr: false });
+const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), { ssr: false });
 
 type Board = { rides: Ride[]; activity: ActivityItem[] };
 type Action = "accept" | "start" | "shorten" | "complete";
@@ -66,6 +66,7 @@ export function DriverBoard() {
 
   const open = board?.rides.find((ride) => ride.rideId === openId) ?? null;
   const route = getRoute(open?.scenic?.routeId || open?.plan?.routeId);
+  const glideRouteId = open?.scenic?.routeId || route?.routeId || null;
   const scenicTitle = open?.scenic?.title;
   const waiting = Boolean(open && open.status === "filed" && !open.plan);
   const urgent = Boolean(open && open.urgent && open.status !== "done");
@@ -204,9 +205,11 @@ export function DriverBoard() {
                 {route ? <p className="mt-4 text-muted">{route.legs.join("  ·  ")}</p> : null}
                 {route ? (
                   <div className="mt-4">
-                    <Button variant="secondary" onClick={() => setPreview(true)}>
-                      Preview
-                    </Button>
+                    {glideRouteId ? (
+                      <Button variant="secondary" onClick={() => setPreview(true)}>
+                        Play the drive
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
                 {open.suggestions.some((item) => item.status === "open") ? (
@@ -276,7 +279,9 @@ export function DriverBoard() {
           </div>
         ) : null}
       </main>
-      {preview && route ? <RoutePreview key={route.routeId} routeId={route.routeId} onClose={() => setPreview(false)} /> : null}
+      {preview && glideRouteId ? (
+        <RouteGlide key={glideRouteId} routeId={glideRouteId} onClose={() => setPreview(false)} />
+      ) : null}
     </div>
   );
 }

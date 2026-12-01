@@ -113,3 +113,363 @@ export function traceRoute(coordinates: [number, number][], legs: string[], spac
 
   return { total, samples, stops, vertices };
 }
+
+export const GLIDE_MIN_MS = 25_000;
+export const GLIDE_MAX_MS = 40_000;
+/** Master plan T1: range 300–500 m, tilt 60–67°. */
+export const GLIDE_RANGE_MIN = 300;
+export const GLIDE_RANGE_MAX = 500;
+export const GLIDE_TILT_MIN = 60;
+export const GLIDE_TILT_MAX = 67;
+export const SIGHT_HOLD_MS = 3200;
+
+const GLIDE_SPACING_M = 36;
+const GLIDE_SAMPLE_M = 12;
+const GLIDE_CORRIDOR_M = 20;
+
+export type GlidePose = LatLng & {
+  distance: number;
+  leg: string;
+  heading: number;
+  range: number;
+  tilt: number;
+  view: "fly" | "street";
+  etaMinutes: number | null;
+};
+
+export type GlidePath = {
+  total: number;
+  durationMs: number;
+  sample: (progress: number) => GlidePose;
+  atDistance: (distance: number) => GlidePose;
+};
+
+export function smootherstep(progress: number) {
+  const t = clamp01(progress);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+export function lerpAngle(from: number, to: number, t: number) {
+  const delta = ((((to - from) % 360) + 540) % 360) - 180;
+  return (from + delta * t + 360) % 360;
+}
+
+export function glideRange(progress: number) {
+  const cruise = Math.sin(Math.PI * clamp01(progress));
+  return GLIDE_RANGE_MAX - cruise * (GLIDE_RANGE_MAX - GLIDE_RANGE_MIN);
+}
+
+export function glideTilt(progress: number) {
+  const cruise = Math.sin(Math.PI * clamp01(progress));
+  return GLIDE_TILT_MIN + cruise * (GLIDE_TILT_MAX - GLIDE_TILT_MIN);
+}
+
+export function frameIndexForDistance(distances: number[], distance: number) {
+  let index = 0;
+  for (let cursor = 0; cursor < distances.length; cursor += 1) {
+    if (distances[cursor] <= distance + 1) index = cursor;
+    else break;
+  }
+  return index;
+}
+
+function clamp01(value: number) {
+  if (value < 0) return 0;
+  if (value > 1) return 1;
+  return value;
+}
+
+function glideDuration(total: number) {
+  if (total <= 1) return GLIDE_MIN_MS;
+  const paced = (total / 110) * 1000;
+  return Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, Math.round(paced)));
+}
+
+function densify(points: LatLng[], spacing: number) {
+  const dense: LatLng[] = [points[0]];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index];
+    const end = points[index + 1];
+    const length = distanceMeters(start, end);
+    const pieces = Math.max(1, Math.round(length / spacing));
+    for (let step = 1; step <= pieces; step += 1) dense.push(interpolate(start, end, step / pieces));
+  }
+  return dense;
+}
+
+function knot(a: LatLng, b: LatLng) {
+  return Math.sqrt(Math.max(distanceMeters(a, b), 0.01));
+}
+
+function mix(a: LatLng, b: LatLng, ta: number, tb: number, tu: number): LatLng {
+  const span = tb - ta;
+  if (Math.abs(span) < 1e-6) return { lat: b.lat, lng: b.lng };
+  const fraction = (tu - ta) / span;
+  return { lat: a.lat + (b.lat - a.lat) * fraction, lng: a.lng + (b.lng - a.lng) * fraction };
+}
+
+// Centripetal Catmull-Rom (alpha 0.5). Control points are pre-spaced along the
+// road, so the curve only rounds corners instead of cutting across blocks.
+function centripetal(p0: LatLng, p1: LatLng, p2: LatLng, p3: LatLng, t: number): LatLng {
+  const t0 = 0;
+  const t1 = t0 + knot(p0, p1);
+  const t2 = t1 + knot(p1, p2);
+  const t3 = t2 + knot(p2, p3);
+  const tu = t1 + (t2 - t1) * clamp01(t);
+  const a1 = mix(p0, p1, t0, t1, tu);
+  const a2 = mix(p1, p2, t1, t2, tu);
+  const a3 = mix(p2, p3, t2, t3, tu);
+  const b1 = mix(a1, a2, t0, t2, tu);
+  const b2 = mix(a2, a3, t1, t3, tu);
+  return mix(b1, b2, t1, t2, tu);
+}
+
+function nearestOnSegment(point: LatLng, a: LatLng, b: LatLng): LatLng {
+  const cos = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+  const ax = a.lng * cos;
+  const ay = a.lat;
+  const bx = b.lng * cos;
+  const by = b.lat;
+  const px = point.lng * cos;
+  const py = point.lat;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length2 = dx * dx + dy * dy;
+  const fraction = length2 === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / length2));
+  return interpolate(a, b, fraction);
+}
+
+function keepOnRoad(point: LatLng, road: LatLng[], limit: number) {
+  let nearest = road[0];
+  let best = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < road.length - 1; index += 1) {
+    const candidate = nearestOnSegment(point, road[index], road[index + 1]);
+    const distance = distanceMeters(point, candidate);
+    if (distance < best) {
+      best = distance;
+      nearest = candidate;
+    }
+  }
+  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng) || best > limit * 4) return nearest;
+  if (best <= limit) return point;
+  const scale = limit / best;
+  return {
+    lat: nearest.lat + (point.lat - nearest.lat) * scale,
+    lng: nearest.lng + (point.lng - nearest.lng) * scale,
+  };
+}
+
+function lastLongHeading(points: LatLng[]) {
+  for (let index = points.length - 2; index >= 0; index -= 1) {
+    if (distanceMeters(points[index], points[index + 1]) >= 30) return headingDegrees(points[index], points[index + 1]);
+  }
+  return headingDegrees(points[0], points[points.length - 1]);
+}
+
+function smoothHeadings(headings: number[], radius = 2) {
+  return headings.map((heading, index) => {
+    let x = 0;
+    let y = 0;
+    for (let offset = -radius; offset <= radius; offset += 1) {
+      const sample = headings[index + offset];
+      if (sample === undefined) continue;
+      const radians = (sample * Math.PI) / 180;
+      x += Math.cos(radians);
+      y += Math.sin(radians);
+    }
+    if (x === 0 && y === 0) return heading;
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  });
+}
+
+type Station = LatLng & { distance: number; heading: number };
+
+function stillPath(point: LatLng, leg: string): GlidePath {
+  const pose = (progress: number): GlidePose => ({
+    ...point,
+    distance: 0,
+    leg,
+    heading: 0,
+    range: glideRange(progress),
+    tilt: glideTilt(progress),
+    view: "fly",
+    etaMinutes: null,
+  });
+  return { total: 0, durationMs: GLIDE_MIN_MS, sample: pose, atDistance: () => pose(0) };
+}
+
+export function buildGlide(
+  coordinates: [number, number][],
+  legs: string[],
+  options?: {
+    sights?: Array<{ name: string; distance: number }>;
+    durationMinutes?: number | null;
+  },
+): GlidePath {
+  const names = legs.length > 0 ? legs : ["Route"];
+  const points = coordinates.map(([lat, lng]) => ({ lat, lng }));
+  if (points.length === 0) return stillPath({ lat: 0, lng: 0 }, names[0]);
+  if (points.length === 1 || distanceMeters(points[0], points[points.length - 1]) < 1) return stillPath(points[0], names[0]);
+
+  const road = densify(points, GLIDE_SPACING_M);
+  const curved: LatLng[] = [];
+  for (let index = 0; index < road.length - 1; index += 1) {
+    const p0 = road[Math.max(0, index - 1)];
+    const p1 = road[index];
+    const p2 = road[index + 1];
+    const p3 = road[Math.min(road.length - 1, index + 2)];
+    const steps = 8;
+    for (let step = 0; step < steps; step += 1) {
+      const raw = centripetal(p0, p1, p2, p3, step / steps);
+      curved.push(keepOnRoad(raw, points, GLIDE_CORRIDOR_M));
+    }
+  }
+  curved.push(points[points.length - 1]);
+
+  const traced: { point: LatLng; distance: number }[] = [{ point: curved[0], distance: 0 }];
+  let walked = 0;
+  for (let index = 1; index < curved.length; index += 1) {
+    const step = distanceMeters(curved[index - 1], curved[index]);
+    if (step < 0.25 && index !== curved.length - 1) continue;
+    walked += step;
+    traced.push({ point: curved[index], distance: walked });
+  }
+  const total = traced[traced.length - 1]?.distance ?? 0;
+  if (total < 1) return stillPath(points[0], names[0]);
+
+  const sightStops = (options?.sights ?? [])
+    .filter((sight) => sight.distance > 40 && sight.distance < total - 40)
+    .sort((a, b) => a.distance - b.distance);
+  const anchors =
+    sightStops.length > 0
+      ? sightStops.map((sight) => ({ name: sight.name, distance: sight.distance }))
+      : names.map((name, index) => ({
+          name,
+          distance: names.length === 1 ? 0 : (index / (names.length - 1)) * total,
+        }));
+  const distances = [0];
+  for (let distance = GLIDE_SAMPLE_M; distance < total; distance += GLIDE_SAMPLE_M) distances.push(distance);
+  if (total - distances[distances.length - 1] > 1) distances.push(total);
+
+  const atTable = (distance: number) => {
+    const target = Math.min(total, Math.max(0, distance));
+    let index = 0;
+    while (index < traced.length - 2 && traced[index + 1].distance < target) index += 1;
+    const start = traced[index];
+    const end = traced[Math.min(traced.length - 1, index + 1)];
+    const span = end.distance - start.distance;
+    const fraction = span < 0.001 ? 0 : (target - start.distance) / span;
+    return { ...interpolate(start.point, end.point, fraction), distance: target };
+  };
+
+  const lookAhead = 70;
+  const approach = headingDegrees(atTable(Math.max(0, total - lookAhead)), atTable(Math.max(0, total - 20)));
+  const stations: Station[] = distances.map((distance) => {
+    const here = atTable(distance);
+    const aheadDistance = distance + lookAhead;
+    const heading =
+      aheadDistance > total - 20 || distanceMeters(here, atTable(Math.min(total, aheadDistance))) < 8
+        ? approach
+        : headingDegrees(here, atTable(aheadDistance));
+    return { ...here, heading: Number.isFinite(heading) ? heading : approach };
+  });
+  const smoothed = smoothHeadings(stations.map((station) => station.heading), 3);
+  const stableEnd = lastLongHeading(points);
+  stations.forEach((station, index) => {
+    const heading = smoothed[index] ?? station.heading;
+    const remaining = total - station.distance;
+    station.heading = remaining >= 120 ? heading : lerpAngle(heading, stableEnd, 1 - remaining / 120);
+  });
+
+  const rideMinutes = options?.durationMinutes ?? null;
+  const moveMs = glideDuration(total);
+  type Beat = { kind: "move" | "pause"; startMs: number; endMs: number; fromDist: number; toDist: number; leg: string };
+  const beats: Beat[] = [];
+  let cursorMs = 0;
+  let cursorDist = 0;
+  for (const sight of sightStops) {
+    const span = Math.max(0, sight.distance - cursorDist);
+    const moveForSight = total > 0 ? (span / total) * moveMs : 0;
+    if (moveForSight > 1) {
+      beats.push({
+        kind: "move",
+        startMs: cursorMs,
+        endMs: cursorMs + moveForSight,
+        fromDist: cursorDist,
+        toDist: sight.distance,
+        leg: legAt(anchors, sight.distance),
+      });
+      cursorMs += moveForSight;
+    }
+    beats.push({
+      kind: "pause",
+      startMs: cursorMs,
+      endMs: cursorMs + SIGHT_HOLD_MS,
+      fromDist: sight.distance,
+      toDist: sight.distance,
+      leg: sight.name,
+    });
+    cursorMs += SIGHT_HOLD_MS;
+    cursorDist = sight.distance;
+  }
+  if (cursorDist < total - 1) {
+    const span = total - cursorDist;
+    const moveTail = total > 0 ? (span / total) * moveMs : moveMs;
+    beats.push({
+      kind: "move",
+      startMs: cursorMs,
+      endMs: cursorMs + moveTail,
+      fromDist: cursorDist,
+      toDist: total,
+      leg: legAt(anchors, total),
+    });
+    cursorMs += moveTail;
+  }
+  if (beats.length === 0) {
+    beats.push({ kind: "move", startMs: 0, endMs: moveMs, fromDist: 0, toDist: total, leg: names[0] });
+    cursorMs = moveMs;
+  }
+  const durationMs = Math.max(GLIDE_MIN_MS, Math.round(cursorMs));
+
+  const poseAtDistance = (distance: number, progressAlong: number, view: "fly" | "street", leg: string): GlidePose => {
+    const target = Math.min(total, Math.max(0, distance));
+    let index = 0;
+    while (index < stations.length - 2 && stations[index + 1].distance < target) index += 1;
+    const start = stations[index];
+    const end = stations[Math.min(stations.length - 1, index + 1)];
+    const span = end.distance - start.distance;
+    const fraction = span < 0.001 ? 0 : (target - start.distance) / span;
+    const remaining = total <= 0 ? 0 : Math.max(0, 1 - target / total);
+    return {
+      ...interpolate(start, end, fraction),
+      distance: target,
+      heading: lerpAngle(start.heading, end.heading, fraction),
+      leg,
+      range: glideRange(progressAlong),
+      tilt: glideTilt(progressAlong),
+      view,
+      etaMinutes: rideMinutes == null ? null : Math.max(0, Math.round(rideMinutes * remaining)),
+    };
+  };
+
+  const atDistance = (distance: number): GlidePose => {
+    const sight = sightStops.find((stop) => Math.abs(stop.distance - distance) < 8);
+    return poseAtDistance(distance, total === 0 ? 0 : distance / total, sight ? "street" : "fly", sight?.name ?? legAt(anchors, distance));
+  };
+
+  const sample = (progress: number): GlidePose => {
+    const t = clamp01(progress);
+    const elapsed = t * durationMs;
+    const beat = beats.find((item) => elapsed <= item.endMs + 0.001) ?? beats[beats.length - 1];
+    if (!beat) return poseAtDistance(0, 0, "fly", names[0]);
+    if (beat.kind === "pause") {
+      return poseAtDistance(beat.fromDist, total === 0 ? 0 : beat.fromDist / total, "street", beat.leg);
+    }
+    const local = beat.endMs === beat.startMs ? 1 : (elapsed - beat.startMs) / (beat.endMs - beat.startMs);
+    const eased = smootherstep(clamp01(local));
+    const distance = beat.fromDist + (beat.toDist - beat.fromDist) * eased;
+    return poseAtDistance(distance, t, "fly", legAt(anchors, distance));
+  };
+
+  return { total, durationMs, sample, atDistance };
+}

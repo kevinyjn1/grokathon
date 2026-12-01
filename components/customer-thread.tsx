@@ -11,7 +11,7 @@ import { Button, ButtonLink, TextLink } from "@/components/ui/button";
 import { getRoute, listScenicRoutes } from "@/lib/catalog";
 import type { Ride, ScenicPrompt } from "@/lib/types";
 
-const RoutePreview = dynamic(() => import("@/components/route-preview").then((mod) => mod.RoutePreview), { ssr: false });
+const RouteGlide = dynamic(() => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide), { ssr: false });
 
 const STARTERS = [
   { label: "North Campus", text: "I'm headed to North Campus" },
@@ -223,7 +223,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
         : "Stops pinned. The line waits for a real road.";
   const lastGrok = ride?.messages.filter((message) => message.from === "grok").at(-1)?.text;
   const mapPolyline = ride?.scenic?.polyline ?? route?.coordinates ?? null;
-  const previewRouteId = route?.road ? route.routeId : listScenicRoutes()[0]?.routeId ?? null;
+  const previewRouteId = (ride?.scenic?.routeId || (route?.road ? route.routeId : null) || listScenicRoutes()[0]?.routeId) ?? null;
   const homeMapRoute = listScenicRoutes().find((item) => item.routeId === "arb-and-river") ?? listScenicRoutes()[0];
 
   return (
@@ -315,7 +315,6 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
                     Play the drive
                   </Button>
                 )}
-                <p className="text-[13px] text-muted">Street glide ships with T1. This opens the approved road preview.</p>
               </div>
             ) : null}
             {ride.plan && !inRide ? (
@@ -421,7 +420,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
         ) : null}
       </main>
       {preview && previewRouteId ? (
-        <RoutePreview
+        <RouteGlide
           key={previewRouteId}
           routeId={previewRouteId}
           onClose={() => {
