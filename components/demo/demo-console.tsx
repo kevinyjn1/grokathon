@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { PhoneFrame } from "@/components/demo/phone-frame";
 import type { DemoState, DriverDuty } from "@/lib/demo/types";
 import "./demo.css";
+
+const DemoLiveMap = dynamic(() => import("@/components/demo/demo-live-map").then((mod) => mod.DemoLiveMap), {
+  ssr: false,
+  loading: () => <div className="demo-live-map demo-live-map-empty" />,
+});
 
 const EMPTY: DemoState = {
   rideId: null,
@@ -47,6 +53,8 @@ const EMPTY: DemoState = {
   ],
   assignedDriverId: null,
   iframeBump: 0,
+  reasoning: null,
+  ridePhase: null,
 };
 
 function formatClock(iso: string | null) {
@@ -59,7 +67,14 @@ function formatClock(iso: string | null) {
 function CheckIcon() {
   return (
     <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-      <path d="M2 5.2 4.1 7.2 8 2.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M2 5.2 4.1 7.2 8 2.8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -68,6 +83,7 @@ export function DemoConsole() {
   const [state, setState] = useState<DemoState>(EMPTY);
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState<"run" | "reset" | null>(null);
+  const [autoPlay, setAutoPlay] = useState(false);
   const pollSeq = useRef(0);
 
   useEffect(() => {
@@ -90,6 +106,40 @@ export function DemoConsole() {
       window.clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!autoPlay || !state.rideId) return;
+    const rideId = state.rideId;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/rides/${rideId}`, { cache: "no-store" });
+        if (!res.ok || !alive) return;
+        const json = (await res.json()) as {
+          ride?: { status?: string; accepted?: boolean };
+        };
+        const ride = json.ride;
+        if (!ride || ride.status === "done") return;
+        let action: string | null = null;
+        if (ride.status === "assigned" && !ride.accepted) action = "accept";
+        else if (ride.status === "assigned" && ride.accepted) action = "start";
+        else if (ride.status === "en_route") action = "complete";
+        if (!action) return;
+        await fetch(`/api/rides/${rideId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+      } catch {
+        // Next tick retries.
+      }
+    };
+    const timer = window.setInterval(() => void tick(), 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [autoPlay, state.rideId]);
 
   async function runScripted() {
     setBusy("run");
@@ -115,7 +165,7 @@ export function DemoConsole() {
       const json = (await res.json()) as { state?: DemoState };
       if (seq !== pollSeq.current) return;
       if (json.state) setState(json.state);
-      else setState((prev) => ({ ...prev, iframeBump: prev.iframeBump + 1, startedAt: null }));
+      else setState((prev) => ({ ...prev, iframeBump: prev.iframeBump + 1, startedAt: null, rideId: null }));
     } finally {
       setBusy(null);
     }
@@ -137,6 +187,10 @@ export function DemoConsole() {
     }
   }
 
+  const riderSrc = useMemo(() => (state.rideId ? `/ride?id=${state.rideId}` : "/ride?new=1"), [state.rideId]);
+  const riding = state.ridePhase === "riding";
+  const showMap = Boolean(state.reasoning && state.reasoning.polyline.length >= 2);
+
   return (
     <div className="demo-root">
       <header className="demo-header">
@@ -144,6 +198,14 @@ export function DemoConsole() {
           The Long Way
         </a>
         <div className="demo-actions">
+          <label className="demo-autoplay" data-testid="demo-autoplay">
+            <input
+              type="checkbox"
+              checked={autoPlay}
+              onChange={(event) => setAutoPlay(event.target.checked)}
+            />
+            <span>Auto-play</span>
+          </label>
           <button
             type="button"
             className="demo-btn demo-btn-secondary"
@@ -169,17 +231,19 @@ export function DemoConsole() {
         <section className="demo-col" aria-label="Rider">
           <div className="demo-col-label">Rider</div>
           <div className="demo-phone-wrap">
-            <PhoneFrame src="/ride?new=1" testId="demo-rider-frame" bump={state.iframeBump} />
+            <PhoneFrame src={riderSrc} testId="demo-rider-frame" bump={state.iframeBump} />
           </div>
         </section>
 
-        <section className="demo-col" aria-label="Grok Bot">
+        <section className="demo-col demo-col-center" aria-label="Grok Bot">
           <div className="demo-col-title">Grok Bot · Office manager</div>
           {state.rideLabel ? <div className="demo-ride-label">{state.rideLabel}</div> : null}
           <div className="demo-center">
             {state.workflows.map((workflow) => (
               <div className="demo-workflow" key={workflow.id}>
-                <div className="demo-workflow-title">Workflow {workflow.id === "intake" ? "1" : "2"} · {workflow.title}</div>
+                <div className="demo-workflow-title">
+                  Workflow {workflow.id === "intake" ? "1" : "2"} · {workflow.title}
+                </div>
                 {workflow.steps.map((step) => (
                   <div className="demo-step" key={step.id} data-testid="demo-grok-step" data-state={step.state}>
                     <div className="demo-step-mark">{step.state === "done" ? <CheckIcon /> : null}</div>
@@ -204,6 +268,31 @@ export function DemoConsole() {
                 ))}
               </div>
             </div>
+
+            {state.reasoning ? (
+              <div className="demo-reasoning" data-testid="demo-reasoning">
+                <div className="demo-reasoning-title">Grok&apos;s reasoning</div>
+                <ul className="demo-reasoning-list">
+                  {state.reasoning.options.map((option) => (
+                    <li key={option.id} data-selected={option.selected}>
+                      <span className="demo-reasoning-check">{option.selected ? <CheckIcon /> : null}</span>
+                      <span className="demo-reasoning-label">
+                        {option.label}
+                        <span className="demo-reasoning-detail"> · {option.detail}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="demo-reasoning-why">{state.reasoning.why}</p>
+                {showMap ? (
+                  <DemoLiveMap
+                    key={state.reasoning.routeId ?? "route"}
+                    polyline={state.reasoning.polyline}
+                    moving={riding}
+                  />
+                ) : null}
+              </div>
+            ) : null}
           </div>
           {pending ? null : null}
         </section>

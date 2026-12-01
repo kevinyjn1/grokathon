@@ -33,6 +33,20 @@ export type DemoRideStatus = {
   state: StepState;
 };
 
+export type DemoReasoningOption = {
+  id: string;
+  label: string;
+  detail: string;
+  selected: boolean;
+};
+
+export type DemoReasoning = {
+  options: DemoReasoningOption[];
+  why: string;
+  routeId: string | null;
+  polyline: [number, number][];
+};
+
 export type DemoState = {
   rideId: string | null;
   rideLabel: string | null;
@@ -43,4 +57,6 @@ export type DemoState = {
   drivers: DemoDriver[];
   assignedDriverId: string | null;
   iframeBump: number;
+  reasoning: DemoReasoning | null;
+  ridePhase: RideStatusKey | null;
 };

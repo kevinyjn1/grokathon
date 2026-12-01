@@ -1,3 +1,4 @@
+import approved from "@/data/routes.json";
 import { getDb } from "@/lib/db";
 import { getDemoMeta, listDemoDrivers } from "@/lib/demo/drivers";
 import {
@@ -7,6 +8,7 @@ import {
   webhooksConfigured,
 } from "@/lib/demo/script";
 import type {
+  DemoReasoning,
   DemoRideStatus,
   DemoState,
   DemoWorkflow,
@@ -19,13 +21,18 @@ import type { Ride } from "@/lib/types";
 
 const INTAKE_MS = [0, 400, 900, 1400] as const;
 const DISPATCH_MS = [1700, 2200, 2700, 3200] as const;
-const STATUS_MS: Record<RideStatusKey, number> = {
-  requested: 0,
-  assigned: 1600,
-  on_way: 3800,
-  riding: 6500,
-  done: 10000,
+
+type ApprovedRoute = {
+  id: string;
+  name: string;
+  extraMinutes: number;
+  durationMinutes?: number;
+  coordinates?: [number, number][];
 };
+
+function approvedRoutes(): ApprovedRoute[] {
+  return ((approved as unknown as { routes: ApprovedRoute[] }).routes ?? []) as ApprovedRoute[];
+}
 
 function latestRideId(metaRideId: string | null): string | null {
   if (metaRideId) {
@@ -54,7 +61,10 @@ function realCallbackArrived(rideId: string | null, workflow: "intake" | "dispat
     return rows.some(
       (row) =>
         row.kind === "agent" &&
-        (row.title.startsWith("Filed ") || row.title.startsWith("Grok asked") || row.title.startsWith("Grok replied") || row.title.startsWith("Booked ")),
+        (row.title.startsWith("Filed ") ||
+          row.title.startsWith("Grok asked") ||
+          row.title.startsWith("Grok replied") ||
+          row.title.startsWith("Booked ")),
     );
   }
   return rows.some((row) => row.kind === "agent" && (row.title.startsWith("Plan for") || /accepted/.test(row.title)));
@@ -88,14 +98,12 @@ function buildWorkflow(input: {
       scripted: Boolean(isAnswer && state !== "todo" && useScripted),
     };
   });
-  // Force completed when past the final offset + settle
   const lastOffset = input.offsets[input.offsets.length - 1] ?? 0;
   if (input.elapsed >= lastOffset + 400) {
     for (const step of steps) {
       if (step.state !== "todo") step.state = "done";
     }
   } else {
-    // Exactly one active
     let sawActive = false;
     for (const step of steps) {
       if (step.state === "active") {
@@ -107,7 +115,17 @@ function buildWorkflow(input: {
   return { id: input.id, title: input.title, steps };
 }
 
-function buildRideStatus(elapsed: number, ride: Ride | null): DemoRideStatus[] {
+/** Mirror the live ride row. Never advance on the wall clock alone. */
+function phaseFromRide(ride: Ride | null): RideStatusKey | null {
+  if (!ride) return null;
+  if (ride.status === "done") return "done";
+  if (ride.status === "en_route") return "riding";
+  if (ride.accepted) return "on_way";
+  if (ride.status === "assigned" || ride.plan) return "assigned";
+  return "requested";
+}
+
+function buildRideStatus(ride: Ride | null, running: boolean): DemoRideStatus[] {
   const keys: { key: RideStatusKey; label: string }[] = [
     { key: "requested", label: "Requested" },
     { key: "assigned", label: "Assigned" },
@@ -116,30 +134,16 @@ function buildRideStatus(elapsed: number, ride: Ride | null): DemoRideStatus[] {
     { key: "done", label: "Done" },
   ];
 
-  if (elapsed < 0) {
+  if (!running || !ride) {
     return keys.map((item) => ({ key: item.key, label: item.label, state: "todo" as const }));
   }
 
-  // Prefer live ride status once the scripted timeline catches up
-  let forceKey: RideStatusKey | null = null;
-  if (ride?.status === "done") forceKey = "done";
-  else if (ride?.status === "en_route") forceKey = "riding";
-  else if (ride?.accepted) forceKey = "on_way";
-  else if (ride?.status === "assigned" || ride?.plan) forceKey = elapsed >= STATUS_MS.assigned ? "assigned" : null;
-
+  const current = phaseFromRide(ride) ?? "requested";
   const order = keys.map((item) => item.key);
-  let current: RideStatusKey = "requested";
-  for (const item of keys) {
-    if (elapsed >= STATUS_MS[item.key]) current = item.key;
-  }
-  if (forceKey && order.indexOf(forceKey) > order.indexOf(current) && elapsed >= STATUS_MS[forceKey]) {
-    current = forceKey;
-  }
-  if (forceKey === "done") current = "done";
+  const currentIndex = order.indexOf(current);
 
   return keys.map((item) => {
     const index = order.indexOf(item.key);
-    const currentIndex = order.indexOf(current);
     let state: StepState = "todo";
     if (index < currentIndex) state = "done";
     else if (index === currentIndex) state = "active";
@@ -147,9 +151,53 @@ function buildRideStatus(elapsed: number, ride: Ride | null): DemoRideStatus[] {
   });
 }
 
+function buildReasoning(ride: Ride | null, running: boolean): DemoReasoning | null {
+  if (!running || !ride) return null;
+  const routes = approvedRoutes();
+  const river = routes.find((route) => route.id === "huron-river-drive") ?? null;
+  const arb = routes.find((route) => route.id === "arb-and-river") ?? null;
+  const chosenId = ride.scenic?.routeId ?? ride.plan?.routeId ?? river?.id ?? null;
+  const chosen = chosenId ? routes.find((route) => route.id === chosenId) : river;
+  const fastestMin =
+    ride.scenic?.directMinutes ??
+    (ride.scenic?.scenicMinutes != null && ride.scenic?.deltaMinutes != null
+      ? Math.max(1, ride.scenic.scenicMinutes - ride.scenic.deltaMinutes)
+      : 11);
+  const riverExtra = ride.scenic?.deltaMinutes ?? river?.extraMinutes ?? 17;
+  const arbExtra = arb?.extraMinutes ?? 4;
+  const polyline = (chosen?.coordinates ?? river?.coordinates ?? ride.scenic?.polyline ?? []) as [number, number][];
+
+  const selectedId =
+    chosenId === "arb-and-river"
+      ? "arb-and-river"
+      : chosenId === "fuller-direct" || chosenId === "fastest"
+        ? "fastest"
+        : "huron-river-drive";
+
+  return {
+    options: [
+      { id: "fastest", label: "Fastest", detail: `${fastestMin} min`, selected: selectedId === "fastest" },
+      {
+        id: "huron-river-drive",
+        label: river?.name ?? "The River Road",
+        detail: `+${riverExtra} min`,
+        selected: selectedId === "huron-river-drive",
+      },
+      {
+        id: "arb-and-river",
+        label: arb?.name ?? "Arb & River",
+        detail: `+${arbExtra} min`,
+        selected: selectedId === "arb-and-river",
+      },
+    ],
+    why: "You said unwind. River on your left for 4 min. Quiet road.",
+    routeId: chosenId ?? "huron-river-drive",
+    polyline,
+  };
+}
+
 export function buildDemoState(): DemoState {
   const meta = getDemoMeta();
-  // Timeline only advances after an explicit "Run scripted ride".
   const startedAt = meta.runStartedAt;
   const rideId = startedAt ? latestRideId(meta.runRideId) : null;
   const ride = rideId ? getPublicRide(rideId) : null;
@@ -192,7 +240,6 @@ export function buildDemoState(): DemoState {
     }),
   ];
 
-  // Idle board: all todo
   if (!startedAt) {
     for (const workflow of workflows) {
       for (const step of workflow.steps) {
@@ -205,15 +252,19 @@ export function buildDemoState(): DemoState {
     }
   }
 
+  const reasoning = buildReasoning(ride, Boolean(startedAt));
+
   return {
     rideId,
     rideLabel: startedAt ? rideLabel(ride) : null,
     startedAt,
     elapsedMs: startedAt ? elapsedMs : 0,
     workflows,
-    rideStatus: buildRideStatus(startedAt ? elapsedMs : -1, ride),
+    rideStatus: buildRideStatus(ride, Boolean(startedAt)),
     drivers,
     assignedDriverId: meta.assignedDriverId,
     iframeBump: meta.iframeBump,
+    reasoning,
+    ridePhase: startedAt ? phaseFromRide(ride) : null,
   };
 }

@@ -11,21 +11,21 @@ export function PhoneFrame({
   testId: string;
   bump: number;
 }) {
-  const shellRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.5);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.4);
 
   useEffect(() => {
-    const el = shellRef.current;
-    if (!el) return;
+    const slot = slotRef.current;
+    if (!slot) return;
     const sync = () => {
-      const width = el.clientWidth;
-      const height = el.clientHeight;
+      const width = slot.clientWidth;
+      const height = slot.clientHeight;
       const next = Math.min(width / 390, height / 844);
-      setScale(Number.isFinite(next) && next > 0 ? next : 0.5);
+      setScale(Number.isFinite(next) && next > 0 ? Math.min(next, 1) : 0.4);
     };
     sync();
     const observer = new ResizeObserver(sync);
-    observer.observe(el);
+    observer.observe(slot);
     return () => observer.disconnect();
   }, []);
 
@@ -33,13 +33,14 @@ export function PhoneFrame({
   const keyed = `${framed}${framed.includes("?") ? "&" : "?"}bump=${bump}`;
 
   return (
-    <div className="demo-phone" ref={shellRef} data-testid={testId}>
-      <iframe
-        title={testId}
-        src={keyed}
-        style={{ transform: `scale(${scale})` }}
-        allow="autoplay; clipboard-write"
-      />
+    <div className="demo-phone-slot" ref={slotRef}>
+      <div
+        className="demo-phone"
+        data-testid={testId}
+        style={{ width: `${390 * scale}px`, height: `${844 * scale}px` }}
+      >
+        <iframe title={testId} src={keyed} style={{ transform: `scale(${scale})` }} allow="autoplay; clipboard-write" />
+      </div>
     </div>
   );
 }
