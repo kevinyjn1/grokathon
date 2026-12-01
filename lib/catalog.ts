@@ -1,8 +1,32 @@
+import approved from "@/data/routes.json";
+import { densifyRoadLine } from "@/lib/road-line";
 import type { DriverProfile, RouteRecord, Soundtrack } from "@/lib/types";
 
-// These traces are place-to-place sketches, including paths a car cannot drive
-// (the Diag, the Law Quad). The ride map does not draw them. A line appears
-// only when data/routes.json or the Routes API supplies a road polyline.
+type ApprovedRoute = {
+  id: string;
+  name: string;
+  destination: string;
+  extraMinutes: number;
+  moods?: string[];
+  tags?: string[];
+  direct?: boolean;
+  waypoints?: { name: string }[];
+  coordinates: [number, number][];
+};
+
+export const approvedRoutes: Array<RouteRecord & { road: true }> = ((approved as { routes: ApprovedRoute[] }).routes ?? []).map((route) => ({
+  routeId: route.id,
+  name: route.name,
+  destination: route.destination,
+  extraMinutes: route.extraMinutes,
+  moods: route.moods ?? route.tags ?? [],
+  legs: (route.waypoints ?? []).map((waypoint) => waypoint.name),
+  direct: route.direct === true,
+  coordinates: densifyRoadLine(route.coordinates as [number, number][]),
+  road: true as const,
+}));
+
+// Legacy sketches stay for classic filing fallbacks only. The live map refuses them.
 export const routes: RouteRecord[] = [
   {
     routeId: "fuller-direct",
@@ -126,10 +150,16 @@ export const drivers: DriverProfile[] = [
 
 export function getRoute(routeId: string | null | undefined) {
   if (!routeId) return null;
+  const approvedHit = approvedRoutes.find((route) => route.routeId === routeId);
+  if (approvedHit) return approvedHit;
   const base = routes.find((route) => route.routeId === routeId);
   if (!base) return null;
   // The baked-in coordinates are sketches, not drivable roads. The map ignores them.
   return { ...base, road: false as const };
+}
+
+export function listScenicRoutes() {
+  return approvedRoutes.filter((route) => !route.direct);
 }
 
 export function directRouteFor(destination: string) {

@@ -388,6 +388,15 @@ function saveScenic(id: string, scenic: ScenicPlan | null) {
   db()
     .prepare("UPDATE rides SET scenic = ?, updated_at = ? WHERE id = ?")
     .run(scenic ? JSON.stringify(scenic) : null, new Date().toISOString(), id);
+  if (scenic?.routeId && getRoute(scenic.routeId)?.road) {
+    const ride = requireRide(id);
+    if (ride.plan && ride.plan.routeId !== scenic.routeId) {
+      const plan = { ...ride.plan, routeId: scenic.routeId };
+      db()
+        .prepare("UPDATE rides SET plan = ?, updated_at = ? WHERE id = ?")
+        .run(JSON.stringify(plan), new Date().toISOString(), id);
+    }
+  }
 }
 
 function saveSuggestions(id: string, suggestions: RideSuggestion[]) {

@@ -10,19 +10,27 @@ export function chooseRoute(filing: Pick<Filing, "destination" | "extraMinutes" 
     return direct;
   }
   if (filing.destination === "Duderstadt" && filing.extraMinutes >= 15) {
-    return mustRoute("argo");
+    return preferRoute("huron-river-drive", "argo");
   }
-  if (filing.destination === "Duderstadt") return mustRoute("arboretum");
-  if (filing.destination === "Bursley") return mustRoute("bursley");
+  if (filing.destination === "Duderstadt") return preferRoute("arb-and-river", "arboretum");
+  if (filing.destination === "Bursley") return preferRoute("geddes-dixboro", "bursley");
+  if (/ross/i.test(filing.destination)) return preferRoute("washtenaw-hill-burns-park");
+  if (/union|kerrytown/i.test(filing.destination)) return preferRoute("main-street-lights");
   const direct = directRouteFor(filing.destination);
   if (!direct) throw new HttpError(400, "No route for that destination");
   return direct;
 }
 
+function preferRoute(...routeIds: string[]) {
+  for (const routeId of routeIds) {
+    const route = getRoute(routeId);
+    if (route) return route;
+  }
+  throw new HttpError(500, `Route catalog is missing ${routeIds.join(" / ")}`);
+}
+
 function mustRoute(routeId: string) {
-  const route = getRoute(routeId);
-  if (!route) throw new HttpError(500, `Route catalog is missing ${routeId}`);
-  return route;
+  return preferRoute(routeId);
 }
 
 export function pickSoundtrack(mood: string | null) {

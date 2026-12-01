@@ -125,6 +125,17 @@ export function loadCuratedRoutes() {
   }
 }
 
+function destinationMatch(routeDestination: string, wanted: string) {
+  const route = routeDestination.toLowerCase();
+  const target = wanted.toLowerCase();
+  if (!target) return 0;
+  if (route === target) return 4;
+  if (route.includes("north campus") && /(north campus|duderstadt|bonisteel)/.test(target)) return 4;
+  if (route.includes("ross") && /ross/.test(target)) return 4;
+  if (route.includes("union") && /union/.test(target)) return 3;
+  return 0;
+}
+
 export function chooseCurated(
   routes: CuratedRoute[],
   input: {
@@ -133,19 +144,30 @@ export function chooseCurated(
     avoid: string[];
     direct: boolean;
     targetExtra: number | null;
+    preferRouteId?: string | null;
   },
 ) {
   const pool = routes.filter((route) => (input.direct ? route.direct : !route.direct));
   if (pool.length === 0) return null;
-  const destination = input.destination?.toLowerCase() ?? "";
+  if (input.preferRouteId) {
+    const preferred = pool.find((route) => route.routeId === input.preferRouteId);
+    if (preferred) return preferred;
+  }
+  const destination = input.destination ?? "";
+  const dest = destination.toLowerCase();
+  const wantsLongRiver = input.tags.includes("river") || (input.targetExtra != null && input.targetExtra >= 15);
   let best: { route: CuratedRoute; score: number } | null = null;
   for (const route of pool) {
     let score = 0;
     const routeTags = new Set(route.tags);
     for (const tag of input.tags) if (routeTags.has(tag)) score += 3;
     for (const tag of input.avoid) if (routeTags.has(tag)) score -= 5;
-    if (destination && route.destination.toLowerCase() === destination) score += 4;
-    if (input.targetExtra != null) score -= Math.min(4, Math.abs(route.extraMinutes - input.targetExtra) / 5);
+    score += destinationMatch(route.destination, destination);
+    if (/ross/.test(dest) && route.routeId === "washtenaw-hill-burns-park") score += 8;
+    if (wantsLongRiver && !/ross/.test(dest) && route.routeId === "huron-river-drive") score += 8;
+    if (!wantsLongRiver && /(north campus|duderstadt|bonisteel)/.test(dest) && route.routeId === "arb-and-river") score += 6;
+    if (input.tags.includes("lights") && route.routeId === "main-street-lights") score += 5;
+    if (input.targetExtra != null) score -= Math.min(6, Math.abs(route.extraMinutes - input.targetExtra) / 3);
     if (!best || score > best.score) best = { route, score };
   }
   return best?.route ?? null;

@@ -32,21 +32,45 @@ export function decodePolyline(encoded: string): [number, number][] {
   return points;
 }
 
+/** Insert points along long approved segments so the map can draw the road. */
+export function densifyRoadLine(points: [number, number][], maxGapMeters = MAX_SEGMENT_METERS): [number, number][] {
+  if (points.length < 2) return points;
+  const out: [number, number][] = [points[0]];
+  for (let index = 1; index < points.length; index += 1) {
+    const prev = out[out.length - 1];
+    const next = points[index];
+    const gap = distanceMeters({ lat: prev[0], lng: prev[1] }, { lat: next[0], lng: next[1] });
+    if (gap > maxGapMeters) {
+      const steps = Math.ceil(gap / maxGapMeters);
+      for (let step = 1; step < steps; step += 1) {
+        const t = step / steps;
+        out.push([prev[0] + (next[0] - prev[0]) * t, prev[1] + (next[1] - prev[1]) * t]);
+      }
+    }
+    out.push(next);
+  }
+  return out;
+}
+
 /**
  * Returns the polyline only when it is dense enough to be a road trace.
- * Never invents, simplifies into, or replaces it with a straight line.
+ * Never invents a new path between places; it may densify an approved road trace.
  */
 export function drawableRoadLine(points: [number, number][] | null | undefined): [number, number][] | null {
   if (!points || points.length < MIN_POINTS) return null;
-  for (let index = 1; index < points.length; index += 1) {
-    const [lat, lng] = points[index];
-    const [prevLat, prevLng] = points[index - 1];
+  for (const point of points) {
+    const [lat, lng] = point;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
     if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  }
+  const dense = densifyRoadLine(points);
+  for (let index = 1; index < dense.length; index += 1) {
+    const [lat, lng] = dense[index];
+    const [prevLat, prevLng] = dense[index - 1];
     const gap = distanceMeters({ lat: prevLat, lng: prevLng }, { lat, lng });
     if (gap > MAX_SEGMENT_METERS) return null;
   }
-  return points;
+  return dense;
 }
 
 export const ROAD_LINE_RULES = { minPoints: MIN_POINTS, maxSegmentMeters: MAX_SEGMENT_METERS };
