@@ -16,7 +16,21 @@ const RouteGlideLazy = dynamic(
 );
 
 function GlideFallback({ routeId, onClose }: PreviewProps) {
-  return <RouteGlideLazy routeId={routeId} autoplay onClose={onClose} />;
+  return (
+    <>
+      {onClose ? (
+        <button
+          type="button"
+          data-testid="drive-player-close"
+          className="absolute top-5 right-5 z-[130] h-12 rounded-full bg-raised px-5 text-[15px] font-semibold text-ink shadow-lg"
+          onClick={onClose}
+        >
+          Close
+        </button>
+      ) : null}
+      <RouteGlideLazy routeId={routeId} autoplay onClose={onClose} />
+    </>
+  );
 }
 
 const DriveFlythroughLazy = dynamic(
@@ -91,20 +105,6 @@ export function DrivePreviewHost() {
       data-drive-name={route?.name ?? ""}
       className="fixed inset-0 z-[90] bg-black"
     >
-      <div className="pointer-events-none absolute top-0 right-0 left-0 z-[130] flex items-start justify-between gap-3 px-5 pt-5">
-        <div className="min-w-0 rounded-[14px] bg-black/70 px-4 py-3">
-          <p className="text-[12px] font-medium tracking-[0.08em] text-muted uppercase">Preview</p>
-          <p className="mt-1 truncate text-[16px] font-semibold text-ink">{route?.name ?? "Scenic road"}</p>
-        </div>
-        <button
-          type="button"
-          data-testid="drive-player-close"
-          className="pointer-events-auto h-12 shrink-0 rounded-full bg-raised px-5 text-[15px] font-semibold text-ink shadow-lg"
-          onClick={() => closeDrivePreview()}
-        >
-          Close
-        </button>
-      </div>
       <PreviewBoundary routeId={routeId}>
         <DriveFlythroughLazy routeId={routeId} onClose={closeDrivePreview} />
       </PreviewBoundary>

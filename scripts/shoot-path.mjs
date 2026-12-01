@@ -82,9 +82,9 @@ async function phonePath(browser) {
   // Play the drive
   await page.getByTestId("play-drive").click();
   await page.waitForSelector('[data-testid="drive-player"]', { timeout: 10000 });
-  await settle(page, 1200);
+  await settle(page, 3000);
   await shot(page, "play-drive");
-  await page.getByTestId("drive-player-close").click();
+  await page.locator('[data-testid="flythrough-close"], [data-testid="drive-player-close"]').first().click();
   await settle(page, 400);
 
   // Confirm ride
