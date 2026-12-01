@@ -44,10 +44,31 @@ The app runs with no env file. Copy `.env.example` to override.
 | `GROK_WEBHOOK_URL_DISPATCH` | unset | Workflow 2. The filed job, plus the route catalog |
 | `GROK_DEMO_AGENT` | unset | `true` always runs the fallback. `false` never does. Unset runs it only when that webhook URL is empty |
 | `LONG_WAY_DB_PATH` | see above | SQLite file |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | unset | Browser key for route preview. See below |
 
 When a webhook URL is empty, the payload is written to the driver activity log and the built-in fallback handles the step. Point the webhooks at real Grok routines and set `GROK_DEMO_AGENT=false` so the fallback does not also write the job.
 
 Send `X-Skip-Fallback: true` when you want to play the agent yourself with curl.
+
+## Route preview
+
+The rider card has **Preview your route**. The open driver card has **Preview**. Both play the assigned road, `plan.routeId`, stop by stop along its legs.
+
+Street view needs a browser key. Create `.env.local` (gitignored) and restart the dev server:
+
+```bash
+NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your-key
+```
+
+Enable these APIs for that key:
+
+- Maps JavaScript API
+- Street View Static API
+- Map Tiles API
+
+Restrict the key by HTTP referrer if it is used in a browser. With the key set, the preview samples the route about every 80 meters, finds outdoor Street View panoramas, and walks them with the camera aimed at the next point. A 3D flyover toggle appears when Photorealistic 3D Maps loads. Each leg also gets a Street View thumbnail on the ride card.
+
+With no key, or if Google Maps fails to load, the preview still plays. The camera glides along the route line, the current leg is the caption, and the screen says “Add a Google Maps key for street view.”
 
 ## Workflows
 

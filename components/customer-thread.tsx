@@ -1,9 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState, type FormEvent } from "react";
 import { getDriver, getRoute } from "@/lib/catalog";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { LegThumbnails } from "@/components/leg-thumbnails";
 import { RideMap } from "@/components/ride-map";
+
+const RoutePreview = dynamic(() => import("@/components/route-preview").then((mod) => mod.RoutePreview), { ssr: false });
 import { StatusPill } from "@/components/status-pill";
 import { Wordmark } from "@/components/wordmark";
 import type { Ride } from "@/lib/types";
@@ -15,6 +19,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [preview, setPreview] = useState(false);
 
   useEffect(() => {
     if (!activeId) return;
@@ -126,6 +131,12 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
             <div className="mt-8">
               <RideMap key={route.routeId} routeId={route.routeId} />
             </div>
+            <div className="mt-4">
+              <Button className="w-full sm:w-auto" onClick={() => setPreview(true)}>
+                Preview your route
+              </Button>
+            </div>
+            <LegThumbnails routeId={route.routeId} />
             <dl className="mt-8 grid grid-cols-2 gap-x-4 gap-y-6">
               <div>
                 <dt className="text-sm text-muted">Driver</dt>
@@ -195,6 +206,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
           </form>
         ) : null}
       </main>
+      {preview && route ? <RoutePreview key={route.routeId} routeId={route.routeId} onClose={() => setPreview(false)} /> : null}
     </div>
   );
 }

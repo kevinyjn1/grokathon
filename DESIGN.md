@@ -73,6 +73,8 @@ Muted text is used at 14px and up. Maize is used for short labels, the route lin
 
 `RideMap` takes a `routeId` and looks the line up in the catalog. The rider card and the driver brief both use it, so a shorten on one is the same line on the other.
 
+`RoutePreview` is a fullscreen modal on the same dark canvas. The route name is a title, the current leg is a headline, and the progress bar is maize. Close, play, and the 3D toggle are the same buttons as the rest of the app. The fly-through is the one continuous motion, and it runs only while the modal is open. Reduced motion starts it paused. Without a Google Maps key the modal glides along the existing route line instead of Street View.
+
 `Wordmark` is the name and an 8px maize dot. It links home.
 
 The activity log is a list of sentences and times. It does not render webhook JSON. The payload is stored; the board shows that the webhook was logged or delivered.

@@ -1,10 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { getRoute } from "@/lib/catalog";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Clock } from "@/components/clock";
+import { LegThumbnails } from "@/components/leg-thumbnails";
 import { RideMap } from "@/components/ride-map";
+
+const RoutePreview = dynamic(() => import("@/components/route-preview").then((mod) => mod.RoutePreview), { ssr: false });
 import { StatusPill } from "@/components/status-pill";
 import { Wordmark } from "@/components/wordmark";
 import { formatClock } from "@/lib/format";
@@ -19,6 +23,7 @@ export function DriverBoard() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [preview, setPreview] = useState(false);
 
   useEffect(() => {
     let stop = false;
@@ -169,6 +174,13 @@ export function DriverBoard() {
                   <p className="text-xl font-semibold">{open.plan?.soundtrackName ?? "No soundtrack"}</p>
                 </div>
                 {route ? <p className="mt-4 text-base text-muted">{route.legs.join("  ·  ")}</p> : null}
+                {route ? (
+                  <div className="mt-4">
+                    <Button variant="secondary" onClick={() => setPreview(true)}>
+                      Preview
+                    </Button>
+                  </div>
+                ) : null}
                 {open.plan?.driverName ? (
                   <p className="mt-4 text-base">
                     <span className="text-muted">Driver </span>
@@ -179,6 +191,7 @@ export function DriverBoard() {
                 {open.plan ? (
                   <div className="mt-8">
                     <RideMap key={open.plan.routeId} routeId={open.plan.routeId} />
+                    <LegThumbnails routeId={open.plan.routeId} />
                   </div>
                 ) : null}
                 <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -212,6 +225,7 @@ export function DriverBoard() {
           </div>
         ) : null}
       </main>
+      {preview && route ? <RoutePreview key={route.routeId} routeId={route.routeId} onClose={() => setPreview(false)} /> : null}
     </div>
   );
 }
