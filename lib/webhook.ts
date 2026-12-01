@@ -21,11 +21,27 @@ export function callbackBase(explicit?: string) {
 }
 
 export function intakeInstructions(base: string, rideId: string) {
-  return `Ask one question at a time: POST ${base}/api/rides/${rideId}/reply {"text"}. File the job: POST ${base}/api/rides/${rideId}/filed. Send X-Agent-Key.`;
+  return [
+    "You are a light companion for The Long Way, not a therapist: never diagnose or give treatment advice.",
+    "Ask one short friendly question at a time: where to, how they are feeling, and who they are (prospective student, current student, visitor, local, or family).",
+    "If they are a student, ask what they study (major).",
+    "If a message sounds unsafe, file a direct ride at once — no scenic upsell.",
+    "If they mention self-harm, reply with one caring line and the 988 lifeline, then file a direct ride.",
+    `Ask: POST ${base}/api/rides/${rideId}/reply {"text"}.`,
+    `When filing, include persona/major/occasion/mood: POST ${base}/api/rides/${rideId}/filed.`,
+    "Send X-Agent-Key on every call.",
+  ].join(" ");
 }
 
 export function dispatchInstructions(base: string, rideId: string) {
-  return `Assign the ride: POST ${base}/api/rides/${rideId}/plan {"routeId","soundtrackId","driverName","brief","pickupTime"}. Send X-Agent-Key.`;
+  return [
+    "Pick the scenic road from mood and persona.",
+    "Sad or tired → huron-river-drive. Anxious or overwhelmed → quietest scenic (arb-and-river), talk silence.",
+    "Happy or celebrating → main-street-lights. Prospective student or family → campus-tour (or washtenaw-hill-burns-park until that route exists).",
+    "Match the soundtrack to the mood. Write a driver brief that includes mood, persona, and major.",
+    `Assign: POST ${base}/api/rides/${rideId}/plan {"routeId","soundtrackId","driverName","brief","pickupTime"}.`,
+    "Send X-Agent-Key.",
+  ].join(" ");
 }
 
 function asRecord(value: unknown) {

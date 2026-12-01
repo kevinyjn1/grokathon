@@ -201,7 +201,22 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
               {rideStatusHeadline(ride, now)}
             </p>
             <p className="mt-1 text-[13px] text-muted">{route?.name ?? ride.scenic?.title ?? "Scenic road"}</p>
+            {ride.scenic?.changeLine ? (
+              <p data-testid="ride-reason" className="mt-2 text-[14px] leading-snug text-muted">
+                {trimGrok(ride.scenic.changeLine)}
+              </p>
+            ) : null}
           </div>
+
+          {ride.plan?.soundtrackName ? (
+            <div
+              data-testid="now-playing"
+              className="rounded-[14px] border border-line bg-raised px-4 py-3"
+            >
+              <p className="text-[12px] font-medium text-muted">Now playing</p>
+              <p className="mt-1 text-[15px] font-semibold">{ride.plan.soundtrackName}</p>
+            </div>
+          ) : null}
 
           <ul className="space-y-2">
             {stops.map((stop, index) => (

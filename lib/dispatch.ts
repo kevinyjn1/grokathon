@@ -1,14 +1,25 @@
 import { directRouteFor, getDriver, getRoute, getSoundtrack } from "@/lib/catalog";
 import { HttpError } from "@/lib/errors";
 import { pickupLabel } from "@/lib/format";
+import { pickRouteIdForPrefs, pickSoundtrackForPrefs, writePersonaBrief } from "@/lib/persona-route";
 import type { Filing, RidePlan, RouteRecord, StoredRide } from "@/lib/types";
 
-export function chooseRoute(filing: Pick<Filing, "destination" | "extraMinutes" | "rideType" | "urgent">) {
+export function chooseRoute(
+  filing: Pick<Filing, "destination" | "extraMinutes" | "rideType" | "urgent"> &
+    Partial<Pick<Filing, "mood" | "persona">>,
+) {
   if (filing.urgent || filing.rideType === "direct" || filing.extraMinutes === 0) {
     const direct = directRouteFor(filing.destination);
     if (!direct) throw new HttpError(400, "No direct route for that destination");
     return direct;
   }
+  const preferred = pickRouteIdForPrefs({
+    mood: filing.mood,
+    persona: filing.persona ?? null,
+    urgent: filing.urgent,
+  });
+  const matched = getRoute(preferred);
+  if (matched && !matched.direct) return matched;
   if (filing.destination === "Duderstadt" && filing.extraMinutes >= 15) {
     return preferRoute("huron-river-drive", "argo");
   }
@@ -39,42 +50,51 @@ export function pickSoundtrack(mood: string | null) {
   return getSoundtrack("soft-landing");
 }
 
-export function writeBrief(input: { mood: string | null; talk: Filing["talk"]; route: RouteRecord; urgent: boolean }) {
+export function writeBrief(input: {
+  mood: string | null;
+  talk: Filing["talk"];
+  route: RouteRecord;
+  urgent: boolean;
+  persona?: Filing["persona"];
+  major?: string | null;
+  occasion?: string | null;
+}) {
   if (input.urgent) {
     return "Does not feel safe. Direct route only. No soundtrack. No extra time. Don't make them talk.";
   }
-  const mood = input.mood ? sentence(input.mood) : "No mood noted.";
-  const talk =
-    input.talk === "silence"
-      ? "Stay quiet unless they start."
-      : input.talk === "if_they_start"
-        ? "Talk only if they start."
-        : "They're up for a chat.";
-  const road =
-    input.route.direct || input.route.extraMinutes === 0
-      ? "Direct route."
-      : input.route.routeId === "arboretum"
-        ? "River way adds about 11 minutes."
-        : `${input.route.name} adds about ${input.route.extraMinutes} minutes.`;
-  return `${mood} ${talk} ${road}`;
-}
-
-function sentence(mood: string) {
-  const text = mood.trim();
-  const lead = text.charAt(0).toUpperCase() + text.slice(1);
-  return /[.!?]$/.test(lead) ? lead : `${lead}.`;
+  return writePersonaBrief({
+    mood: input.mood,
+    persona: input.persona ?? null,
+    major: input.major ?? null,
+    occasion: input.occasion ?? null,
+    routeName: input.route.direct ? "Direct route" : input.route.name,
+    urgent: input.urgent,
+  });
 }
 
 export function buildPlan(filing: Filing): RidePlan {
   const route = chooseRoute(filing);
-  const soundtrack = filing.rideType === "reset" && !filing.urgent && !route.direct ? pickSoundtrack(filing.mood) : null;
+  const sound = pickSoundtrackForPrefs({
+    mood: filing.mood,
+    persona: filing.persona ?? null,
+    direct: filing.urgent || route.direct || filing.rideType === "direct",
+    urgent: filing.urgent,
+  });
   const driverName = filing.urgent ? "Jordan" : "Alex";
   return {
     routeId: route.routeId,
-    soundtrackId: soundtrack?.soundtrackId ?? null,
-    soundtrackName: soundtrack?.name ?? null,
+    soundtrackId: sound.soundtrackId,
+    soundtrackName: sound.soundtrackName,
     driverName,
-    brief: writeBrief({ mood: filing.mood, talk: filing.talk, route, urgent: filing.urgent }),
+    brief: writeBrief({
+      mood: filing.mood,
+      talk: filing.talk,
+      route,
+      urgent: filing.urgent,
+      persona: filing.persona,
+      major: filing.major,
+      occasion: filing.occasion,
+    }),
     pickupTime: pickupLabel(new Date(Date.now() + 4 * 60 * 1000)),
   };
 }

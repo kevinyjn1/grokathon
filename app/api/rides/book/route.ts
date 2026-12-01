@@ -19,6 +19,11 @@ export async function POST(req: NextRequest) {
       option,
       riderId: cleanRiderId(req.headers.get("x-rider-id")),
       callbackBaseUrl: callbackBaseFrom(req),
+      mood: typeof body.mood === "string" ? body.mood : null,
+      persona: typeof body.persona === "string" ? body.persona : null,
+      major: typeof body.major === "string" ? body.major : null,
+      occasion: typeof body.occasion === "string" ? body.occasion : null,
+      said: typeof body.said === "string" ? body.said : null,
     });
     return { ride };
   }, 201);

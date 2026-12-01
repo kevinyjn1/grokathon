@@ -21,6 +21,9 @@ function ride(partial: Partial<Ride>): Ride {
     messages: [],
     story: null,
     riderId: null,
+    persona: null,
+    major: null,
+    occasion: null,
     updatedAt: "2026-12-01T00:00:00.000Z",
     ...partial,
   };

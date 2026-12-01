@@ -4,6 +4,8 @@ export type Talk = "silence" | "if_they_start" | "chat";
 
 export type RideType = "direct" | "scenic" | "reset";
 
+export type RiderPersona = "prospective_student" | "current_student" | "visitor" | "local" | "family";
+
 export type RideMessage = {
   from: "rider" | "grok";
   text: string;
@@ -88,6 +90,9 @@ export type Ride = {
   suggestions: RideSuggestion[];
   story: string | null;
   riderId: string | null;
+  persona: RiderPersona | null;
+  major: string | null;
+  occasion: string | null;
   updatedAt: string;
 };
 
@@ -164,4 +169,7 @@ export type Filing = {
   rideType: RideType;
   urgent: boolean;
   fare: string;
+  persona?: RiderPersona | null;
+  major?: string | null;
+  occasion?: string | null;
 };

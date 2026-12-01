@@ -52,6 +52,9 @@ function ensureConcierge(db: DatabaseSync) {
   if (!names.has("rider_id")) db.exec("ALTER TABLE rides ADD COLUMN rider_id TEXT");
   if (!names.has("suggestions")) db.exec("ALTER TABLE rides ADD COLUMN suggestions TEXT");
   if (!names.has("story")) db.exec("ALTER TABLE rides ADD COLUMN story TEXT");
+  if (!names.has("persona")) db.exec("ALTER TABLE rides ADD COLUMN persona TEXT");
+  if (!names.has("major")) db.exec("ALTER TABLE rides ADD COLUMN major TEXT");
+  if (!names.has("occasion")) db.exec("ALTER TABLE rides ADD COLUMN occasion TEXT");
   db.exec(`
     CREATE TABLE IF NOT EXISTS riders (
       id TEXT PRIMARY KEY,
@@ -211,5 +214,6 @@ function seed(db: DatabaseSync) {
 
 export function getDb() {
   if (!globalForDb.longWayDb) globalForDb.longWayDb = open();
+  else ensureConcierge(globalForDb.longWayDb);
   return globalForDb.longWayDb;
 }

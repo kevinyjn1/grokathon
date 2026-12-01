@@ -39,6 +39,9 @@ function withRiderLine(current: Ride | null, text: string): Ride {
       suggestions: [],
       story: null,
       riderId: null,
+      persona: null,
+      major: null,
+      occasion: null,
       updatedAt: now,
     };
   }

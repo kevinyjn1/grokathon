@@ -13,6 +13,12 @@ import { resolveAlias, searchPlaces } from "@/lib/places";
 import { pickupLabel } from "@/lib/format";
 import { getRider, rememberRide, saveRider } from "@/lib/rider-store";
 import { driveBetween } from "@/lib/roads";
+import {
+  pickSoundtrackForPrefs,
+  quoteReason,
+  talkForPrefs,
+  writePersonaBrief,
+} from "@/lib/persona-route";
 import type { RouteOption } from "@/lib/route-options";
 import { postcardLine } from "@/lib/story";
 import { loadTonight } from "@/lib/tonight";
@@ -143,9 +149,25 @@ function hydrate(row: Record<string, unknown>): StoredRide {
     suggestions: parseJson<RideSuggestion[]>(row.suggestions) ?? [],
     story: text(row, "story"),
     riderId: text(row, "rider_id"),
+    persona: parsePersona(text(row, "persona")),
+    major: text(row, "major"),
+    occasion: text(row, "occasion"),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
+}
+
+function parsePersona(value: string | null) {
+  if (
+    value === "prospective_student" ||
+    value === "current_student" ||
+    value === "visitor" ||
+    value === "local" ||
+    value === "family"
+  ) {
+    return value;
+  }
+  return null;
 }
 
 export function toPublic(ride: StoredRide): Ride {
@@ -167,6 +189,9 @@ export function toPublic(ride: StoredRide): Ride {
     suggestions: ride.suggestions,
     story: ride.story,
     riderId: ride.riderId,
+    persona: ride.persona,
+    major: ride.major,
+    occasion: ride.occasion,
     updatedAt: ride.updatedAt,
   };
 }
@@ -545,6 +570,9 @@ function filingFromStored(ride: StoredRide): Filing | null {
     rideType: ride.rideType,
     urgent: ride.urgent,
     fare: ride.fare,
+    persona: ride.persona,
+    major: ride.major,
+    occasion: ride.occasion,
   };
 }
 
@@ -636,24 +664,37 @@ export async function bookRide(input: {
   riderId?: string | null;
   callbackBaseUrl?: string;
   driverName?: string | null;
+  mood?: string | null;
+  persona?: string | null;
+  major?: string | null;
+  occasion?: string | null;
+  said?: string | null;
 }) {
   const pickup = getCampusPlace(input.pickupId);
   const destination = getCampusPlace(input.destinationId);
   if (!pickup || !destination) throw new HttpError(400, "Unknown place");
   if (!input.option?.polyline || input.option.polyline.length < 2) throw new HttpError(400, "Route geometry missing");
 
+  const persona = parsePersona(input.persona ?? null);
+  const mood =
+    input.mood?.trim() ||
+    (input.option.kind === "fastest" ? "direct" : input.option.tags.includes("lights") ? "celebrating" : "tired");
   const id = newRideId();
   const now = new Date().toISOString();
   const rawExtra = Math.max(0, Math.round(input.option.extraMinutes));
   const extra: 0 | 8 | 15 = rawExtra <= 0 ? 0 : rawExtra <= 10 ? 8 : 15;
   const rideType = input.option.kind === "fastest" ? "direct" : "scenic";
   const routeName = input.option.routeId ? getRoute(input.option.routeId)?.name ?? input.option.title : input.option.title;
+  const sound = pickSoundtrackForPrefs({ mood, persona, direct: rideType === "direct" });
+  const talk = talkForPrefs({ mood, urgent: false });
+  const major = input.major?.trim() || null;
+  const occasion = input.occasion?.trim() || null;
   const plan: RidePlan = {
     routeId: input.option.routeId || (rideType === "direct" ? "fuller-direct" : "huron-river-drive"),
-    soundtrackId: rideType === "direct" ? null : "soft-landing",
-    soundtrackName: rideType === "direct" ? null : "Soft Landing",
+    soundtrackId: sound.soundtrackId,
+    soundtrackName: sound.soundtrackName,
     driverName: input.driverName?.trim() || "Alex",
-    brief: rideType === "direct" ? "Quiet ride. Direct route." : `${routeName}. Quiet ride.`,
+    brief: writePersonaBrief({ mood, persona, major, occasion, routeName, urgent: false }),
     pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
   };
   const scenic: ScenicPlan = {
@@ -667,7 +708,7 @@ export async function bookRide(input: {
     directMinutes: Math.max(1, input.option.durationMinutes - input.option.extraMinutes),
     scenicMinutes: input.option.durationMinutes,
     deltaMinutes: input.option.extraMinutes,
-    changeLine: null,
+    changeLine: quoteReason({ said: input.said, mood, persona, routeName }),
     prompts: [
       { label: "More nature", text: "more nature" },
       { label: "More lights", text: "more lights" },
@@ -676,36 +717,40 @@ export async function bookRide(input: {
     tags: input.option.tags,
     avoid: [],
     targetMinutes: input.option.durationMinutes,
-    quiet: true,
+    quiet: talk === "silence",
   };
 
   db()
     .prepare(
       `INSERT INTO rides (
         id, status, pickup, destination, mood, talk, extra_minutes, ride_type, urgent, fare, accepted,
-        plan, scenic, rider_id, created_at, updated_at
-      ) VALUES (?, 'assigned', ?, ?, ?, 'silence', ?, ?, 0, ?, 0, ?, ?, ?, ?, ?)`,
+        plan, scenic, rider_id, persona, major, occasion, created_at, updated_at
+      ) VALUES (?, 'assigned', ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
       pickup.name,
       destination.name,
-      rideType === "direct" ? "direct" : "post-exam low",
+      mood,
+      talk,
       extra,
       rideType,
       chooseFare(extra, false),
       JSON.stringify(plan),
       JSON.stringify(scenic),
       input.riderId ?? null,
+      persona,
+      major,
+      occasion,
       now,
       now,
     );
 
-  addMessage(id, "grok", input.option.reason.replace(/^Grok:\s*/i, "Grok: "));
+  addMessage(id, "grok", scenic.changeLine ?? input.option.reason.replace(/^Grok:\s*/i, "Grok: "));
   logActivity({
     kind: "agent",
     title: `Booked ${friendlyBookLabel(pickup.name, destination.name)}`,
-    detail: { pickup: pickup.name, destination: destination.name, option: input.option.id },
+    detail: { pickup: pickup.name, destination: destination.name, option: input.option.id, persona, mood },
     rideId: id,
   });
 

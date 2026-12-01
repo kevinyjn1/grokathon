@@ -7,12 +7,30 @@ import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
+import { pickRouteIdForPrefs } from "@/lib/persona-route";
 import { pickByMood, type RouteOption } from "@/lib/route-option-types";
+import type { RiderPersona } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Field = "from" | "to" | null;
+type Feeling = "sad" | "tired" | "anxious" | "celebrating" | null;
 
 const DEFAULT_FROM = CAMPUS_PLACES.find((place) => place.id === "union")!;
+
+const PERSONAS: { id: RiderPersona; label: string }[] = [
+  { id: "current_student", label: "Student" },
+  { id: "prospective_student", label: "Prospective" },
+  { id: "visitor", label: "Visitor" },
+  { id: "family", label: "Family" },
+  { id: "local", label: "Local" },
+];
+
+const FEELINGS: { id: NonNullable<Feeling>; label: string }[] = [
+  { id: "sad", label: "A little low" },
+  { id: "tired", label: "Tired" },
+  { id: "anxious", label: "Overwhelmed" },
+  { id: "celebrating", label: "Celebrating" },
+];
 
 export function BookingSheet({ embed = false }: { embed?: boolean }) {
   const router = useRouter();
@@ -26,6 +44,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [persona, setPersona] = useState<RiderPersona>("current_student");
+  const [feeling, setFeeling] = useState<Feeling>("tired");
+  const [major, setMajor] = useState("");
 
   const placeList = useMemo(() => {
     const query = active === "from" ? fromQuery : toQuery;
@@ -65,9 +86,11 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
         }
         const next = body.options ?? [];
         setOptions(next);
+        const preferredId = pickRouteIdForPrefs({ mood: feeling, persona });
+        const preferred = next.find((item) => item.routeId === preferredId);
         const arb = next.find((item) => item.routeId === "arb-and-river");
         const scenic = next.find((item) => item.kind === "scenic");
-        setSelectedId(arb?.id ?? scenic?.id ?? next[0]?.id ?? null);
+        setSelectedId(preferred?.id ?? arb?.id ?? scenic?.id ?? next[0]?.id ?? null);
       } catch {
         if (!stop) setError("Could not load routes.");
       } finally {
@@ -78,7 +101,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
     return () => {
       stop = true;
     };
-  }, [from, to]);
+  }, [from, to, feeling, persona]);
 
   function choosePlace(place: CampusPlace) {
     if (active === "from") {
@@ -95,6 +118,19 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
   function onMood(mood: "nature" | "lights" | "quiet") {
     const picked = pickByMood(options, mood);
     if (picked) setSelectedId(picked.id);
+    if (mood === "nature") setFeeling("tired");
+    if (mood === "lights") setFeeling("celebrating");
+    if (mood === "quiet") setFeeling("anxious");
+  }
+
+  function onFeeling(next: NonNullable<Feeling>) {
+    setFeeling(next);
+    const preferredId = pickRouteIdForPrefs({ mood: next, persona });
+    const preferred = options.find((item) => item.routeId === preferredId);
+    if (preferred) setSelectedId(preferred.id);
+    else if (next === "celebrating") onMood("lights");
+    else if (next === "anxious") onMood("quiet");
+    else onMood("nature");
   }
 
   async function confirm() {
@@ -102,10 +138,26 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
     setConfirming(true);
     setError(null);
     try {
+      const said =
+        feeling === "celebrating"
+          ? "I'm celebrating"
+          : feeling === "anxious"
+            ? "I'm a little overwhelmed"
+            : feeling === "sad"
+              ? "I'm feeling low"
+              : "I'm tired";
       const response = await fetch("/api/rides/book", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pickupId: from.id, destinationId: to.id, option: selected }),
+        body: JSON.stringify({
+          pickupId: from.id,
+          destinationId: to.id,
+          option: selected,
+          mood: feeling,
+          persona,
+          major: persona === "prospective_student" || persona === "current_student" ? major || null : null,
+          said,
+        }),
       });
       const body = (await response.json()) as { ride?: { rideId: string }; error?: string };
       if (!response.ok || !body.ride) {
@@ -236,6 +288,61 @@ export function BookingSheet({ embed = false }: { embed?: boolean }) {
                   );
                 })}
               </ul>
+
+              <div>
+                <p className="mb-2 text-[13px] font-medium text-muted">How are you feeling?</p>
+                <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {FEELINGS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid="feeling-chip"
+                      data-feeling={item.id}
+                      onClick={() => onFeeling(item.id)}
+                      className={cn(
+                        "shrink-0 rounded-full border px-4 py-2 text-[13px] font-medium",
+                        feeling === item.id ? "border-[#F5B544] bg-raised text-ink" : "border-line bg-raised text-ink",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2 text-[13px] font-medium text-muted">Who are you?</p>
+                <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {PERSONAS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid="persona-chip"
+                      data-persona={item.id}
+                      onClick={() => setPersona(item.id)}
+                      className={cn(
+                        "shrink-0 rounded-full border px-4 py-2 text-[13px] font-medium",
+                        persona === item.id ? "border-[#F5B544] bg-raised text-ink" : "border-line bg-raised text-ink",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {persona === "prospective_student" || persona === "current_student" ? (
+                <label className="block">
+                  <span className="text-[13px] font-medium text-muted">Major</span>
+                  <input
+                    data-testid="major-input"
+                    value={major}
+                    onChange={(event) => setMajor(event.target.value)}
+                    className="mt-1 h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[16px] outline-none"
+                    placeholder="Engineering"
+                  />
+                </label>
+              ) : null}
 
               <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {(
