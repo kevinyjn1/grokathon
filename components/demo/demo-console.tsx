@@ -271,9 +271,14 @@ export function DemoConsole() {
     }
   }
 
-  const riderSrc = useMemo(() => (state.rideId ? `/ride?id=${state.rideId}` : "/ride?new=1"), [state.rideId]);
-  // Pass ride id when present; /driver may ignore it until the other agent adds support.
-  const driverSrc = useMemo(() => (state.rideId ? `/driver?id=${state.rideId}` : "/driver"), [state.rideId]);
+  const riderSrc = useMemo(
+    () => (state.rideId ? `/ride?id=${state.rideId}&embed=1` : "/ride?new=1&embed=1"),
+    [state.rideId],
+  );
+  const driverSrc = useMemo(
+    () => (state.rideId ? `/driver?id=${state.rideId}&embed=1` : "/driver?embed=1"),
+    [state.rideId],
+  );
   const riding = state.ridePhase === "riding" || state.ridePhase === "arriving";
   const showMap = Boolean(state.reasoning && state.reasoning.polyline.length >= 2);
 

@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { Component, type ErrorInfo, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import {
   closeDrivePreview,
+  getDrivePreviewServerState,
   getDrivePreviewState,
   subscribeDrivePreview,
 } from "@/lib/drive-preview";
@@ -80,18 +81,15 @@ class PreviewBoundary extends Component<
 }
 
 function useDrivePreviewState() {
-  return useSyncExternalStore(subscribeDrivePreview, getDrivePreviewState, () => ({
-    active: null as string | null,
-    warm: null as string | null,
-  }));
+  return useSyncExternalStore(subscribeDrivePreview, getDrivePreviewState, getDrivePreviewServerState);
 }
 
+const clientSubscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 function useIsClient() {
-  return useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
+  return useSyncExternalStore(clientSubscribe, clientSnapshot, serverSnapshot);
 }
 
 /** Mount once in root layout. Every "Play the drive" button calls openDrivePreview(). */
@@ -110,6 +108,18 @@ export function DrivePreviewHost() {
     return () => window.removeEventListener("keydown", onKey);
   }, [visible]);
 
+  useEffect(() => {
+    if (!routeId) return;
+    // Kick the Maps bootstrap as soon as a route is warmed.
+    void import("@/lib/google-maps")
+      .then((mod) => {
+        const key = mod.googleMapsKey?.() ?? "";
+        if (!key) return null;
+        return mod.loadGoogleMaps(key);
+      })
+      .catch(() => null);
+  }, [routeId]);
+
   if (!mounted || !routeId) return null;
   const route = getRoute(routeId);
 
@@ -123,12 +133,12 @@ export function DrivePreviewHost() {
       className={
         visible
           ? "fixed inset-0 z-[90] bg-black"
-          : "pointer-events-none fixed top-0 left-[-120vw] z-0 h-[100vh] w-[100vw] overflow-hidden opacity-0"
+          : "pointer-events-none fixed top-0 left-[-2000px] z-0 h-[844px] w-[390px] overflow-hidden opacity-0"
       }
     >
       <PreviewBoundary routeId={routeId}>
-        {/* Keep capture=false so warm→open does not remount / reload tiles. */}
-        <DriveFlythroughLazy routeId={routeId} onClose={closeDrivePreview} />
+        {/* capture hides Close while warming; effect ignores capture so tiles stay warm. */}
+        <DriveFlythroughLazy routeId={routeId} onClose={closeDrivePreview} capture={!visible} />
       </PreviewBoundary>
     </div>
   );

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DriverConsole } from "@/components/driver/driver-console";
 
 export const metadata: Metadata = {
-  title: "Driver · The Long Way",
+  title: "Driver",
 };
 
 export default async function DriverPage({

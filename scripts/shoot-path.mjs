@@ -20,8 +20,17 @@ async function settle(page, ms = 800) {
 
 async function shot(page, name) {
   const file = path.join(OUT, `${name}.png`);
-  await page.screenshot({ path: file, fullPage: false });
-  logLine(`saved ${name}.png`);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await page.screenshot({ path: file, fullPage: false });
+      logLine(`saved ${name}.png`);
+      return;
+    } catch (error) {
+      logLine(`[shot] ${name} attempt ${attempt + 1} failed: ${error?.message || error}`);
+      await settle(page, 500);
+    }
+  }
+  throw new Error(`screenshot failed: ${name}`);
 }
 
 async function phonePath(browser) {
@@ -185,34 +194,10 @@ async function demoPath(browser) {
     }
   });
 
-  // Seed a leftover Kerrytown ride, then Reset must clear it.
-  await fetch(`${BASE}/api/rides/book`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      pickupId: "kerrytown",
-      destinationId: "stadium",
-      option: {
-        id: "fastest",
-        kind: "fastest",
-        title: "Fastest",
-        reason: "Straight there.",
-        durationMinutes: 8,
-        extraMinutes: 0,
-        routeId: "fuller-direct",
-        polyline: [
-          [42.28, -83.74],
-          [42.27, -83.74],
-        ],
-        tags: ["direct"],
-        waypoints: [],
-      },
-    }),
-  }).catch((err) => logLine(`[demo] seed leftover failed: ${err?.message || err}`));
-
   await page.goto(`${BASE}/demo?shoot=1`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForSelector('[data-testid="demo-run"]', { timeout: 30000 });
   await settle(page, 800);
+  // Reset clears leftover persona rides (Kerrytown etc.) from the demo DB.
   await page.locator('[data-testid="demo-reset"]').click({ force: true });
   await settle(page, 1200);
   await shot(page, "demo-idle");
@@ -240,7 +225,7 @@ async function demoPath(browser) {
     { timeout: 12000 },
   );
   await settle(page, 800);
-  const driverFrame = page.frameLocator('iframe[title="Driver phone"]');
+  const driverFrame = page.frameLocator('iframe[title="demo-driver-frame"]');
   const driverText = await driverFrame.locator("body").innerText().catch(() => "");
   logLine(`[demo] driver after river: ${driverText.replace(/\s+/g, " ").slice(0, 280)}`);
   await shot(page, "demo-river");

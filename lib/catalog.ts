@@ -147,7 +147,7 @@ export const soundtracks: Soundtrack[] = [
 export const drivers: DriverProfile[] = [
   { name: "Maya", car: "Volvo XC60" },
   { name: "Jordan", car: "Subaru Outback" },
-  { name: "Alex", car: "Honda Accord" },
+  { name: "Alex", car: "Model Y" },
 ];
 
 export function getRoute(routeId: string | null | undefined) {

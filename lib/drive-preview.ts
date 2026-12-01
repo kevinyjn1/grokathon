@@ -1,10 +1,14 @@
 type DrivePreviewListener = () => void;
+type DrivePreviewState = { active: string | null; warm: string | null };
 
 let activeRouteId: string | null = null;
 let warmRouteId: string | null = null;
+let snapshot: DrivePreviewState = { active: null, warm: null };
+const serverSnapshot: DrivePreviewState = { active: null, warm: null };
 const listeners = new Set<DrivePreviewListener>();
 
 function emit() {
+  snapshot = { active: activeRouteId, warm: warmRouteId };
   for (const listener of listeners) listener();
 }
 
@@ -41,7 +45,11 @@ export function getDrivePreviewWarmRouteId() {
 }
 
 export function getDrivePreviewState() {
-  return { active: activeRouteId, warm: warmRouteId };
+  return snapshot;
+}
+
+export function getDrivePreviewServerState() {
+  return serverSnapshot;
 }
 
 export function subscribeDrivePreview(listener: DrivePreviewListener) {

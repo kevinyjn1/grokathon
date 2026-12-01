@@ -13,10 +13,6 @@ export function useDriverBoard(preferredRideId?: string | null) {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    if (preferredRideId) setOpenId(preferredRideId);
-  }, [preferredRideId]);
-
-  useEffect(() => {
     let stop = false;
     const pull = async () => {
       try {

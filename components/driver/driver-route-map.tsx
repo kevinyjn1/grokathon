@@ -21,7 +21,10 @@ export function DriverRouteMap({
   const boundsRef = useRef<L.LatLng[] | null>(null);
   const padBottomRef = useRef(fitPadBottom);
   const lineKey = line?.map((point) => point.join(",")).join(";") ?? "";
-  padBottomRef.current = fitPadBottom;
+
+  useEffect(() => {
+    padBottomRef.current = fitPadBottom;
+  }, [fitPadBottom]);
 
   function fitRoute(map: L.Map) {
     const bounds = boundsRef.current;

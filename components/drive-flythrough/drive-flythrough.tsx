@@ -119,6 +119,12 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, capture]);
 
+  // Warm mounts with capture=true (no autoplay). When Play opens, start the glide.
+  useEffect(() => {
+    if (capture) return;
+    window.__flythrough?.play?.();
+  }, [capture]);
+
   useEffect(() => {
     if (!route || !path) return;
     const activeRoute = route;
@@ -448,7 +454,8 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
       if (hostRef.current) hostRef.current.replaceChildren();
       if (window.__flythrough === api) delete window.__flythrough;
     };
-  }, [route, path, capture, sights]);
+    // capture only toggles chrome; keep it out of deps so warm→open does not reload tiles.
+  }, [route, path, sights]);
 
   function replay() {
     const current = pathRef.current;

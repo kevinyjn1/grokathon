@@ -8,7 +8,7 @@ const AgentationLazy = dynamic(
   { ssr: false },
 );
 
-/** Dev-only visual feedback toolbar. Only with ?agentation=1 or ?debug=1. */
+/** Dev-only visual feedback toolbar. Only with ?debug=1 on the top-level window. */
 export function AgentationToolbar() {
   if (process.env.NODE_ENV !== "development") return null;
   return <AgentationMount />;
@@ -22,9 +22,8 @@ function AgentationMount() {
 
     const sync = () => {
       const params = new URLSearchParams(window.location.search);
-      const forced = params.get("agentation") === "1" || params.get("debug") === "1";
-      // Never cover Confirm / Accept in shoot, embed, demo phones, or default mobile.
-      if (!forced) {
+      // Never cover Confirm / Accept unless explicitly debugging.
+      if (params.get("debug") !== "1") {
         setShow(false);
         return;
       }

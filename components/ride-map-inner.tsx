@@ -131,7 +131,10 @@ export default function RideMapInner({
   const lineKey = line?.map((point) => point.join(",")).join(";") ?? "";
   const altKey = alts.map((item) => `${item.id}:${item.selected ? 1 : 0}:${item.line.length}`).join("|");
   const stopKey = stops.map((stop) => `${stop.id}:${stop.lat}:${stop.lng}`).join("|");
-  padBottomRef.current = fitPadBottom;
+
+  useEffect(() => {
+    padBottomRef.current = fitPadBottom;
+  }, [fitPadBottom]);
 
   function fitRoute(map: L.Map) {
     const bounds = boundsRef.current;

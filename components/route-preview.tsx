@@ -406,14 +406,42 @@ function RoutePlayer({
         </header>
       ) : null}
       {chrome && onClose ? (
-        <div className="h-[88px] shrink-0" aria-hidden>
-          <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} className="sr-only" tabIndex={-1}>
-            Close
-          </Button>
+        <div className="relative z-30 flex h-[72px] shrink-0 items-center justify-between gap-4 px-4 md:px-8">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-muted">{route.name}</p>
+            <p className="mt-1 truncate text-sm text-muted" data-preview-eta>
+              {timing}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            {canFlyover && canStreet ? (
+              <>
+                <Button
+                  variant={engine === "flyover" ? "primary" : "secondary"}
+                  aria-pressed={engine === "flyover"}
+                  onClick={() => setEngine("flyover")}
+                >
+                  3D flyover
+                </Button>
+                <Button
+                  variant={engine === "street" ? "primary" : "secondary"}
+                  aria-pressed={engine === "street"}
+                  onClick={() => setEngine("street")}
+                >
+                  Street level
+                </Button>
+              </>
+            ) : null}
+            <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} data-testid="preview-close">
+              Close
+            </Button>
+          </div>
         </div>
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {showMap ? <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow /> : null}
+        {showMap || (engine === "street" && panos.length === 0) ? (
+          <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow />
+        ) : null}
         {engine === "flyover" ? (
           <FlyoverStage
             coordinates={route.coordinates}
