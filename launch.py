@@ -34,6 +34,27 @@ def require_free(port):
         raise SystemExit(1)
 
 
+def archive_ledger():
+    """Move the ledger aside. Never deletes it."""
+    data = ROOT / "data"
+    archive = data / "archive"
+    archive.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    moved = False
+    for suffix in ("", "-wal", "-shm"):
+        src = data / f"ledger.sqlite{suffix}"
+        if not src.exists():
+            continue
+        dest = archive / f"ledger-{stamp}.sqlite{suffix}"
+        if dest.exists():
+            dest = archive / f"ledger-{stamp}-{time.time_ns()}.sqlite{suffix}"
+        src.rename(dest)
+        print(f"archived {src.name} -> archive/{dest.name}")
+        moved = True
+    if not moved:
+        print("no ledger to archive")
+
+
 def write_public(url):
     host = url.split("/")[2]
     path = ROOT / ".env"
@@ -90,6 +111,8 @@ def probe(url):
 def main():
     require_free(8642)
     require_free(8643)
+    if "--fresh" in sys.argv:
+        archive_ledger()
     LOGS.mkdir(exist_ok=True)
     customer_log = open(LOGS / "customer.log", "w")
     crew_log = open(LOGS / "crew.log", "w")
