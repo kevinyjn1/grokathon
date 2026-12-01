@@ -1,0 +1,5 @@
+Read the filed ride and the route summary. Use the routeId already chosen. Write the driver brief. POST callbackUrl with rideId, routeId, driverName "Maya", brief, and pickupTime.
+
+POST JSON only, Content-Type application/json, to the callbackUrl field. Do not invent coordinates. Use scheduledPickupTime from the webhook as pickupTime.
+
+Body: {"rideId":"<rideId>","routeId":"<routeId>","driverName":"Maya","brief":"<two sentences>","pickupTime":"<scheduledPickupTime>"}
