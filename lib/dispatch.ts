@@ -2,7 +2,7 @@ import { directRouteFor, getDriver, getRoute, getSoundtrack } from "@/lib/catalo
 import { pickFreeDriver } from "@/lib/demo/drivers";
 import { HttpError } from "@/lib/errors";
 import { pickupLabel } from "@/lib/format";
-import { pickRouteIdForPrefs, pickSoundtrackForPrefs, writePersonaBrief } from "@/lib/persona-route";
+import { pickSoundtrackForPrefs, routePreference, writePersonaBrief } from "@/lib/persona-route";
 import type { Filing, RidePlan, RouteRecord, StoredRide } from "@/lib/types";
 
 export function chooseRoute(
@@ -14,13 +14,14 @@ export function chooseRoute(
     if (!direct) throw new HttpError(400, "No direct route for that destination");
     return direct;
   }
-  const preferred = pickRouteIdForPrefs({
+  const preferredIds = routePreference({
     mood: filing.mood,
     persona: filing.persona ?? null,
-    urgent: filing.urgent,
   });
-  const matched = getRoute(preferred);
-  if (matched && !matched.direct) return matched;
+  for (const routeId of preferredIds) {
+    const matched = getRoute(routeId);
+    if (matched && !matched.direct && routeFitsDestination(matched.routeId, filing.destination)) return matched;
+  }
   if (filing.destination === "Duderstadt" && filing.extraMinutes >= 15) {
     return preferRoute("huron-river-drive", "argo");
   }
@@ -31,6 +32,18 @@ export function chooseRoute(
   const direct = directRouteFor(filing.destination);
   if (!direct) throw new HttpError(400, "No route for that destination");
   return direct;
+}
+
+function routeFitsDestination(routeId: string, destination: string) {
+  const dest = destination.toLowerCase();
+  const north = /duderstadt|north campus|pierpont|bonisteel/.test(dest);
+  const ross = /ross/.test(dest);
+  const south = /stadium|big house/.test(dest);
+  if (north) return routeId !== "washtenaw-hill-burns-park";
+  if (ross || south) return routeId === "washtenaw-hill-burns-park";
+  if (/bursley/.test(dest)) return routeId === "geddes-dixboro" || routeId === "arb-and-river";
+  if (/gallup|kerrytown|barton|amtrak|blake|main street/.test(dest)) return false;
+  return true;
 }
 
 function preferRoute(...routeIds: string[]) {

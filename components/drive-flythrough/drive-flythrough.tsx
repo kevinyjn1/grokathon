@@ -531,6 +531,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
 
       {loading && !unavailable ? (
         <div className={`flythrough__loading${fading ? " is-fading" : ""}`} role="status">
+          <div className="skeleton flythrough__loading-fill" aria-hidden />
           <p className="flythrough__loading-label">Loading the 3D city</p>
           <div className="flythrough__shimmer" aria-hidden />
         </div>

@@ -723,7 +723,10 @@ export async function bookRide(input: {
     directMinutes: Math.max(1, input.option.durationMinutes - input.option.extraMinutes),
     scenicMinutes: input.option.durationMinutes,
     deltaMinutes: input.option.extraMinutes,
-    changeLine: quoteReason({ said: input.said, mood, persona, routeName }),
+    changeLine:
+      input.option.reason && !input.option.reason.startsWith("Grok:")
+        ? input.option.reason
+        : quoteReason({ said: input.said, mood, persona, routeName }),
     prompts: [
       { label: "More nature", text: "more nature" },
       { label: "More lights", text: "more lights" },

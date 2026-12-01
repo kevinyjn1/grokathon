@@ -41,13 +41,16 @@ export function PhoneFrame({
   // finish unmounting before the next document loads (new=1 → id, reset, bump).
   useEffect(() => {
     let alive = true;
-    setFrameSrc(null);
-    const frame = requestAnimationFrame(() => {
-      if (alive) setFrameSrc(keyed);
+    const clear = requestAnimationFrame(() => {
+      if (!alive) return;
+      setFrameSrc(null);
+      requestAnimationFrame(() => {
+        if (alive) setFrameSrc(keyed);
+      });
     });
     return () => {
       alive = false;
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(clear);
     };
   }, [keyed]);
 

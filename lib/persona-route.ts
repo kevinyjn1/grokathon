@@ -15,6 +15,48 @@ export function normalizeMood(mood: string | null | undefined) {
   return text;
 }
 
+/**
+ * Roads in the order Grok should try. Mood picks the first choice.
+ * Rider type changes the order, so the same mood can land on a different road.
+ */
+export function routePreference(input: { mood?: string | null; persona?: RiderPersona | null }) {
+  const mood = normalizeMood(input.mood);
+  const persona = input.persona ?? null;
+  if (mood === "celebrating") {
+    if (persona === "prospective_student" || persona === "family") {
+      return ["geddes-dixboro", "main-street-lights", "washtenaw-hill-burns-park", "arb-and-river"];
+    }
+    if (persona === "visitor") return ["main-street-lights", "huron-river-drive", "geddes-dixboro"];
+    if (persona === "local") return ["main-street-lights", "geddes-dixboro", "arb-and-river"];
+    return ["main-street-lights", "arb-and-river", "huron-river-drive"];
+  }
+  if (mood === "tired") {
+    if (persona === "family") return ["geddes-dixboro", "washtenaw-hill-burns-park", "arb-and-river"];
+    if (persona === "prospective_student") return ["washtenaw-hill-burns-park", "arb-and-river", "huron-river-drive"];
+    if (persona === "visitor") return ["huron-river-drive", "arb-and-river", "geddes-dixboro"];
+    if (persona === "local") return ["arb-and-river", "main-street-lights", "huron-river-drive"];
+    return ["arb-and-river", "huron-river-drive", "main-street-lights"];
+  }
+  if (mood === "anxious" || mood === "quiet") {
+    if (persona === "family" || persona === "visitor") return ["huron-river-drive", "arb-and-river", "geddes-dixboro"];
+    if (persona === "prospective_student") return ["arb-and-river", "washtenaw-hill-burns-park", "huron-river-drive"];
+    return ["arb-and-river", "huron-river-drive", "geddes-dixboro"];
+  }
+  if (mood === "sad") {
+    if (persona === "family") return ["geddes-dixboro", "huron-river-drive", "arb-and-river"];
+    if (persona === "prospective_student") return ["huron-river-drive", "washtenaw-hill-burns-park", "arb-and-river"];
+    if (persona === "visitor") return ["huron-river-drive", "geddes-dixboro", "arb-and-river"];
+    if (persona === "local") return ["huron-river-drive", "main-street-lights", "arb-and-river"];
+    return ["huron-river-drive", "arb-and-river", "geddes-dixboro"];
+  }
+  if (persona === "prospective_student" || persona === "family") {
+    return [getRoute("campus-tour")?.routeId ?? CAMPUS_STAND_IN, "arb-and-river", "geddes-dixboro"];
+  }
+  if (persona === "visitor") return ["huron-river-drive", "geddes-dixboro", "arb-and-river"];
+  if (persona === "local") return ["geddes-dixboro", "main-street-lights", "arb-and-river"];
+  return ["arb-and-river", "huron-river-drive", "main-street-lights"];
+}
+
 export function pickRouteIdForPrefs(input: {
   mood?: string | null;
   persona?: RiderPersona | null;
@@ -22,14 +64,7 @@ export function pickRouteIdForPrefs(input: {
   direct?: boolean;
 }) {
   if (input.urgent || input.direct) return "fuller-direct";
-  const mood = normalizeMood(input.mood);
-  if (input.persona === "prospective_student" || input.persona === "family") {
-    return getRoute("campus-tour")?.routeId ?? CAMPUS_STAND_IN;
-  }
-  if (mood === "celebrating") return "main-street-lights";
-  if (mood === "anxious" || mood === "quiet") return "arb-and-river";
-  if (mood === "sad" || mood === "tired") return "huron-river-drive";
-  return "arb-and-river";
+  return routePreference(input)[0] ?? "arb-and-river";
 }
 
 export function pickSoundtrackForPrefs(input: {
@@ -84,7 +119,7 @@ export function writePersonaBrief(input: {
   const mood = normalizeMood(input.mood);
   if (mood === "sad") bits.push("Feeling low.");
   else if (mood === "tired") bits.push("Tired.");
-  else if (mood === "anxious") bits.push("Anxious — keep it quiet.");
+  else if (mood === "anxious") bits.push("Anxious. Keep it quiet.");
   else if (mood === "celebrating") bits.push("Celebrating.");
   else if (input.mood) bits.push(`${sentence(input.mood)}`);
   else bits.push("Easy ride.");
@@ -104,24 +139,50 @@ function sentence(text: string) {
   return /[.!?]$/.test(capped) ? capped : `${capped}.`;
 }
 
+export function roadPhrase(name: string | null | undefined) {
+  const text = (name ?? "").trim();
+  if (/main street/i.test(text)) return "the Main Street lights";
+  if (/river road/i.test(text)) return "the River Road";
+  if (/arb/i.test(text)) return "Arb & River";
+  if (/hill/i.test(text)) return "Hill Street Historic";
+  if (/dixboro|geddes/i.test(text)) return "the Geddes & Dixboro loop";
+  return text || "a scenic road";
+}
+
+export function feelingPhrase(mood?: string | null, said?: string | null) {
+  const normalized = normalizeMood(mood) || normalizeMood(said);
+  if (normalized === "celebrating") return "celebrating";
+  if (normalized === "tired") return "tired";
+  if (normalized === "anxious") return "overwhelmed";
+  if (normalized === "sad") return "feeling low";
+  const custom = said?.trim().replace(/\s+/g, " ") ?? "";
+  if (custom) return custom.length > 72 ? `${custom.slice(0, 70)}...` : custom;
+  return "ready for a ride";
+}
+
+/** One rider-facing reason. Mood and rider type are both in the sentence. */
 export function quoteReason(input: {
   said?: string | null;
   mood?: string | null;
   persona?: RiderPersona | null;
   routeName?: string | null;
+  idealName?: string | null;
+  reaches?: boolean;
+  destinationName?: string | null;
 }) {
-  const said = input.said?.trim();
-  if (said) {
-    const clipped = said.length > 72 ? `${said.slice(0, 70)}…` : said;
-    return `Grok: You said “${clipped}” — ${input.routeName ?? "this road"} fits.`;
-  }
-  const mood = normalizeMood(input.mood);
+  const feeling = feelingPhrase(input.mood, input.said);
   const who = personaLabel(input.persona);
-  if (mood === "celebrating") return `Grok: Celebrating — ${input.routeName ?? "Main Street lights"}.`;
-  if (mood === "sad" || mood === "tired") return `Grok: You wanted something greener — ${input.routeName ?? "the river"}.`;
-  if (mood === "anxious") return `Grok: Keeping it quiet — ${input.routeName ?? "Arb & River"}.`;
-  if (who === "prospective student" || who === "family") {
-    return `Grok: Campus tour energy — ${input.routeName ?? "the campus loop"}.`;
+  const road = roadPhrase(input.routeName);
+  const whoBit = who === "family" ? ", and family is riding" : who ? `, and a ${who} is riding` : "";
+  const ideal = input.idealName ? roadPhrase(input.idealName) : "";
+  const place = input.destinationName?.trim();
+  if (input.reaches === false) {
+    const wanted = ideal || road;
+    const stop = place || "that stop";
+    if (ideal && ideal !== road) {
+      return `I cannot take ${wanted} all the way to ${stop}. You said you are ${feeling}${whoBit}, so I picked ${road}.`;
+    }
+    return `${road.charAt(0).toUpperCase()}${road.slice(1)} is the closest road I can offer, and it does not end at ${stop}. You said you are ${feeling}${whoBit}.`;
   }
-  return `Grok: ${input.routeName ?? "Scenic road"} for how you're feeling.`;
+  return `You said you are ${feeling}${whoBit}, so I picked ${road}.`;
 }

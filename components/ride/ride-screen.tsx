@@ -167,8 +167,8 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   useEffect(() => {
     const name = ride?.plan?.driverName;
     if (!name) {
-      setCar(null);
-      return;
+      const frame = requestAnimationFrame(() => setCar(null));
+      return () => cancelAnimationFrame(frame);
     }
     let stop = false;
     void fetch("/api/drivers", { cache: "no-store" })

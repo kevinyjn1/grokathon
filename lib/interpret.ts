@@ -78,7 +78,7 @@ export function nextQuestion(text: string) {
   if (parseExtra(text) == null) {
     const place = destinationLabel(destination);
     const lead = place.charAt(0).toUpperCase() + place.slice(1);
-    return `${lead}. How many extra minutes do you want — 0, 8, or 15?`;
+    return `${lead}. How many extra minutes do you want: 0, 8, or 15?`;
   }
   if (!parseTalk(text)) return "On the way: silence, talk only if you start, or a chat?";
   return null;

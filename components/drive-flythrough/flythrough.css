@@ -126,7 +126,7 @@
   align-items: center;
   justify-content: center;
   gap: 18px;
-  background: #000;
+  background: #161618;
   transition: opacity 500ms ease;
 }
 
@@ -135,7 +135,14 @@
   pointer-events: none;
 }
 
+.flythrough__loading-fill {
+  position: absolute;
+  inset: 0;
+}
+
 .flythrough__loading-label {
+  position: relative;
+  z-index: 1;
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -143,6 +150,8 @@
 }
 
 .flythrough__shimmer {
+  position: relative;
+  z-index: 1;
   width: min(48vw, 220px);
   height: 2px;
   border-radius: 999px;

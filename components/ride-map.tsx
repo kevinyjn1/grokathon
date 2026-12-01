@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 const Inner = dynamic(() => import("@/components/ride-map-inner"), {
   ssr: false,
-  loading: () => <div className="h-full w-full bg-[#0b0b0c]" />,
+  loading: () => <div className="skeleton absolute inset-0" />,
 });
 
 export function RideMap({
@@ -42,7 +42,7 @@ export function RideMap({
       data-testid={testId}
       data-route-id={routeId || "live"}
       data-road-line={line ? "true" : "false"}
-      className={cn("relative overflow-hidden bg-[#0b0b0c]", className)}
+      className={cn("relative overflow-hidden bg-[#161618]", className)}
     >
       <Inner
         line={line}

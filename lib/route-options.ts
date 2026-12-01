@@ -1,7 +1,16 @@
 import { loadCuratedRoutes, type CuratedRoute } from "@/lib/curated-routes";
+import { quoteReason, routePreference } from "@/lib/persona-route";
 import { mapsServerKey } from "@/lib/places";
 import { decodePolyline, drawableRoadLine } from "@/lib/road-line";
 import { type RouteOption } from "@/lib/route-option-types";
+import type { RiderPersona } from "@/lib/types";
+
+export type RoutePrefs = {
+  mood?: string | null;
+  persona?: RiderPersona | null;
+  said?: string | null;
+  destinationName?: string | null;
+};
 
 export type { RouteOption } from "@/lib/route-option-types";
 export { pickByMood } from "@/lib/route-option-types";
@@ -110,47 +119,88 @@ async function googleOptions(origin: LatLng, destination: LatLng): Promise<Route
   }
 }
 
-function scenicOptions(origin: LatLng, destination: LatLng, fastestMinutes: number | null): RouteOption[] {
-  // Only roads that actually start and end at this pickup and drop-off.
-  // A North Campus trace must not be offered for a trip that ends somewhere else.
-  const ranked = loadCuratedRoutes().filter((route) => !route.direct && nearEndpoint(route, origin, destination));
-  if (!ranked.length) return [];
-  // Modest scenic first (Arb & River) so Grok's default pick is +4 min, not the long river.
-  const preferred = [...ranked].sort((a, b) => {
-    const rank = (route: CuratedRoute) => {
-      if (route.routeId === "arb-and-river") return 0;
-      if (route.routeId === "huron-river-drive") return 1;
-      return 2;
-    };
-    return rank(a) - rank(b);
-  });
-  return preferred.slice(0, 2).map((route) => {
-    const duration = route.durationMinutes ?? (fastestMinutes ?? 12) + route.extraMinutes;
-    const photo = photoFor(route);
-    const extra = fastestMinutes != null ? Math.max(route.extraMinutes, duration - fastestMinutes) : route.extraMinutes;
-    return {
-      id: route.routeId,
-      kind: "scenic" as const,
-      title: "Scenic",
-      subtitle: `${route.name} (+${extra} min)`,
-      durationMinutes: duration,
-      distanceMeters: null,
-      extraMinutes: extra,
-      polyline: route.polyline,
-      routeId: route.routeId,
-      reason: reasonFor(route),
-      photoLat: photo.lat,
-      photoLng: photo.lng,
-      photoHeading: photo.heading,
-      tags: route.tags,
-    };
+function endpointGap(route: CuratedRoute, origin: LatLng, destination: LatLng) {
+  const start = route.polyline[0];
+  const end = route.polyline[route.polyline.length - 1];
+  if (!start || !end) return Number.POSITIVE_INFINITY;
+  return (
+    haversineMeters(origin, { lat: start[0], lng: start[1] }) +
+    haversineMeters(destination, { lat: end[0], lng: end[1] })
+  );
+}
+
+function asScenicOption(route: CuratedRoute, fastestMinutes: number | null, reason: string, closest: boolean): RouteOption {
+  const duration = route.durationMinutes ?? (fastestMinutes ?? 12) + route.extraMinutes;
+  const photo = photoFor(route);
+  const extra = fastestMinutes != null ? Math.max(route.extraMinutes, duration - fastestMinutes) : route.extraMinutes;
+  return {
+    id: route.routeId,
+    kind: "scenic",
+    title: route.name,
+    subtitle: `${route.name} (+${extra} min)`,
+    durationMinutes: duration,
+    distanceMeters: null,
+    extraMinutes: extra,
+    polyline: route.polyline,
+    routeId: route.routeId,
+    reason,
+    photoLat: photo.lat,
+    photoLng: photo.lng,
+    photoHeading: photo.heading,
+    tags: closest ? ["closest", ...route.tags] : route.tags,
+  };
+}
+
+function scenicOptions(
+  origin: LatLng,
+  destination: LatLng,
+  fastestMinutes: number | null,
+  prefs?: RoutePrefs,
+): RouteOption[] {
+  const catalog = loadCuratedRoutes().filter((route) => !route.direct);
+  const reaching = catalog.filter((route) => nearEndpoint(route, origin, destination));
+  const order = routePreference({ mood: prefs?.mood, persona: prefs?.persona ?? null });
+  const rank = (route: CuratedRoute) => {
+    const index = order.indexOf(route.routeId);
+    return index === -1 ? order.length + 1 : index;
+  };
+  const pool = reaching.length
+    ? [...reaching].sort((a, b) => rank(a) - rank(b))
+    : catalog
+        .slice()
+        .sort((a, b) => endpointGap(a, origin, destination) - endpointGap(b, origin, destination))
+        .slice(0, 1);
+  if (!pool.length) return [];
+  const ideal = catalog.find((route) => route.routeId === order[0]) ?? null;
+  const picked = pool[0];
+  const reaches = reaching.some((route) => route.routeId === picked.routeId);
+  const idealReached = ideal ? reaching.some((route) => route.routeId === ideal.routeId) : true;
+  const personalized = Boolean(prefs?.mood || prefs?.persona || prefs?.said);
+  return pool.map((route, index) => {
+    const reason =
+      index === 0 && personalized
+        ? quoteReason({
+            said: prefs?.said,
+            mood: prefs?.mood,
+            persona: prefs?.persona ?? null,
+            routeName: route.name,
+            idealName: ideal && !idealReached ? ideal.name : null,
+            reaches: reaches && idealReached,
+            destinationName: prefs?.destinationName,
+          })
+        : reasonFor(route);
+    return asScenicOption(route, fastestMinutes, reason, !reaches && index === 0);
   });
 }
 
-export async function computeRouteOptions(origin: LatLng, destination: LatLng): Promise<RouteOption[]> {
+export async function computeRouteOptions(
+  origin: LatLng,
+  destination: LatLng,
+  prefs?: RoutePrefs,
+): Promise<RouteOption[]> {
   const google = await googleOptions(origin, destination);
   const fastest = google.find((item) => item.kind === "fastest") ?? google[0] ?? null;
-  const scenic = scenicOptions(origin, destination, fastest?.durationMinutes ?? null);
+  const scenic = scenicOptions(origin, destination, fastest?.durationMinutes ?? null, prefs);
 
   const options: RouteOption[] = [];
   if (fastest) {
@@ -184,10 +234,9 @@ export async function computeRouteOptions(origin: LatLng, destination: LatLng): 
   for (const item of scenic) {
     if (options.some((existing) => existing.routeId && existing.routeId === item.routeId)) continue;
     options.push(item);
-    if (options.length >= 3) break;
   }
 
   if (options.length < 2 && google[1]) options.push({ ...google[1], kind: "scenic", title: "Scenic" });
-  return options.slice(0, 3);
+  return options;
 }
 

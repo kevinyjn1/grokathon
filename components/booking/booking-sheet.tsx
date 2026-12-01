@@ -5,18 +5,18 @@ import { useRouter } from "next/navigation";
 import { BackButton } from "@/components/back-button";
 import { RideMap } from "@/components/ride-map";
 import { Button } from "@/components/ui/button";
-import { Wordmark } from "@/components/wordmark";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
+import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
 import { fareParts } from "@/lib/interpret";
-import { pickRouteIdForPrefs } from "@/lib/persona-route";
-import { pickByMood, type RouteOption } from "@/lib/route-option-types";
+import type { RouteOption } from "@/lib/route-option-types";
 import type { RiderPersona } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Field = "from" | "to" | null;
-type Feeling = "sad" | "tired" | "anxious" | "celebrating" | null;
+type Feeling = "sad" | "tired" | "anxious" | "celebrating";
+type Step = 1 | 2 | 3 | 4;
 
+const DRAFT_KEY = "lw-booking-draft";
 const DEFAULT_FROM = CAMPUS_PLACES.find((place) => place.id === "union")!;
 
 const PERSONAS: { id: RiderPersona; label: string }[] = [
@@ -27,137 +27,244 @@ const PERSONAS: { id: RiderPersona; label: string }[] = [
   { id: "local", label: "Local" },
 ];
 
-const FEELINGS: { id: NonNullable<Feeling>; label: string }[] = [
+const FEELINGS: { id: Feeling; label: string }[] = [
   { id: "sad", label: "A little low" },
   { id: "tired", label: "Tired" },
   { id: "anxious", label: "Overwhelmed" },
   { id: "celebrating", label: "Celebrating" },
 ];
 
-export function BookingSheet({ embed = false, tour = false }: { embed?: boolean; tour?: boolean }) {
+type Draft = {
+  step: Step;
+  toId: string | null;
+  toQuery: string;
+  feeling: Feeling | null;
+  customFeeling: string;
+  typing: boolean;
+  persona: RiderPersona | null;
+  major: string;
+  askingMajor: boolean;
+  showOthers: boolean;
+};
+
+const EMPTY_DRAFT: Draft = {
+  step: 1,
+  toId: null,
+  toQuery: "",
+  feeling: null,
+  customFeeling: "",
+  typing: false,
+  persona: null,
+  major: "",
+  askingMajor: false,
+  showOthers: false,
+};
+
+function readDraft(): Draft {
+  if (typeof window === "undefined") return EMPTY_DRAFT;
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return EMPTY_DRAFT;
+    const parsed = JSON.parse(raw) as Partial<Draft>;
+    const step = parsed.step;
+    return {
+      ...EMPTY_DRAFT,
+      ...parsed,
+      step: step === 2 || step === 3 || step === 4 ? step : 1,
+      toId: typeof parsed.toId === "string" ? parsed.toId : null,
+      feeling: FEELINGS.some((item) => item.id === parsed.feeling) ? (parsed.feeling as Feeling) : null,
+      persona: PERSONAS.some((item) => item.id === parsed.persona) ? (parsed.persona as RiderPersona) : null,
+    };
+  } catch {
+    return EMPTY_DRAFT;
+  }
+}
+
+function roadName(option: RouteOption) {
+  return getRoute(option.routeId)?.name || option.title;
+}
+
+const choiceClass =
+  "flex min-h-12 w-full items-center rounded-[12px] border border-line bg-raised px-4 text-left text-[17px] font-medium text-ink active:scale-[0.98] motion-reduce:active:scale-100";
+
+export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolean }) {
   const router = useRouter();
-  const [from, setFrom] = useState<CampusPlace>(DEFAULT_FROM);
-  const [to, setTo] = useState<CampusPlace | null>(null);
-  const [fromQuery, setFromQuery] = useState(DEFAULT_FROM.name);
-  const [toQuery, setToQuery] = useState("");
-  const [active, setActive] = useState<Field>("to");
+  const [ready, setReady] = useState(false);
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [options, setOptions] = useState<RouteOption[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [tick, setTick] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [persona, setPersona] = useState<RiderPersona>(tour ? "prospective_student" : "current_student");
-  const [feeling, setFeeling] = useState<Feeling>(tour ? "celebrating" : "tired");
-  const [major, setMajor] = useState("");
-
-  const placeList = useMemo(() => {
-    const query = active === "from" ? fromQuery : toQuery;
-    const places = filterCampusPlaces(query, 12);
-    // Destination list never includes the current From / "Current location".
-    if (active === "to") return places.filter((place) => place.id !== from.id).slice(0, 10);
-    return places.slice(0, 10);
-  }, [active, from, fromQuery, toQuery]);
-
-  const selected = options.find((item) => item.id === selectedId) ?? options[0] ?? null;
 
   useEffect(() => {
-    if (selected?.routeId) warmDrivePreview(selected.routeId);
-  }, [selected?.routeId]);
+    const frame = window.requestAnimationFrame(() => {
+      const saved = readDraft();
+      setDraft(saved);
+      if (saved.step === 4) setPicking(true);
+      setReady(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
-    if (!from || !to) return;
+    if (!ready) return;
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }, [draft, ready]);
+
+  const to = useMemo(
+    () => (draft.toId ? CAMPUS_PLACES.find((place) => place.id === draft.toId) ?? null : null),
+    [draft.toId],
+  );
+
+  const places = useMemo(() => {
+    return filterCampusPlaces(draft.toQuery, 8)
+      .filter((place) => place.id !== DEFAULT_FROM.id)
+      .slice(0, 4);
+  }, [draft.toQuery]);
+
+  const scenic = options.filter((option) => option.kind === "scenic" && option.routeId);
+  const recommended = options.find((option) => option.id === selectedId) ?? scenic[0] ?? null;
+  const others = options.filter((option) => option.id !== recommended?.id).slice(0, 4);
+
+  useEffect(() => {
+    if (recommended?.routeId) warmDrivePreview(recommended.routeId);
+  }, [recommended?.routeId]);
+
+  useEffect(() => {
+    if (!ready || draft.step !== 4 || !to) return;
     let stop = false;
-    const loadOptions = async () => {
-      setLoading(true);
-      setError(null);
+    const started = Date.now();
+    const moodTimer = window.setTimeout(() => setTick(1), 500);
+    const roadTimer = window.setTimeout(() => setTick(2), 1000);
+    const load = async () => {
       try {
+        const said = draft.customFeeling.trim() || null;
         const response = await fetch("/api/routes/options", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            origin: { lat: from.lat, lng: from.lng },
+            origin: { lat: DEFAULT_FROM.lat, lng: DEFAULT_FROM.lng },
             destination: { lat: to.lat, lng: to.lng },
+            mood: draft.feeling,
+            persona: draft.persona,
+            said,
+            destinationName: to.name,
           }),
         });
         const body = (await response.json()) as { options?: RouteOption[]; error?: string };
+        const wait = Math.max(0, 1500 - (Date.now() - started));
+        await new Promise((resolve) => window.setTimeout(resolve, wait));
         if (stop) return;
         if (!response.ok) {
           setError(body.error ?? "Could not load routes.");
           setOptions([]);
-          return;
+          setSelectedId(null);
+        } else {
+          const next = body.options ?? [];
+          setOptions(next);
+          const hero = next.find((option) => option.kind === "scenic" && option.routeId) ?? next[0] ?? null;
+          setSelectedId(hero?.id ?? null);
         }
-        const next = body.options ?? [];
-        setOptions(next);
-        const preferredId = pickRouteIdForPrefs({ mood: feeling, persona });
-        const preferred = next.find((item) => item.routeId === preferredId);
-        const arb = next.find((item) => item.routeId === "arb-and-river");
-        const scenic = next.find((item) => item.kind === "scenic");
-        setSelectedId(preferred?.id ?? arb?.id ?? scenic?.id ?? next[0]?.id ?? null);
       } catch {
         if (!stop) setError("Could not load routes.");
       } finally {
-        if (!stop) setLoading(false);
+        if (!stop) setPicking(false);
       }
     };
-    void loadOptions();
+    void load();
     return () => {
       stop = true;
+      window.clearTimeout(moodTimer);
+      window.clearTimeout(roadTimer);
     };
-  }, [from, to, feeling, persona]);
+  }, [ready, draft.step, draft.feeling, draft.customFeeling, draft.persona, to]);
 
-  function choosePlace(place: CampusPlace) {
-    if (active === "from") {
-      setFrom(place);
-      setFromQuery(place.name);
-      setActive(to ? null : "to");
+  function patch(next: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...next }));
+  }
+
+  function onBack() {
+    if (draft.showOthers) {
+      patch({ showOthers: false });
       return;
     }
-    setTo(place);
-    setToQuery(place.name);
-    setActive(null);
+    if (draft.askingMajor) {
+      patch({ askingMajor: false });
+      return;
+    }
+    if (draft.typing) {
+      patch({ typing: false });
+      return;
+    }
+    if (draft.step === 1) {
+      router.push(embed ? "/" : "/");
+      return;
+    }
+    patch({ step: (draft.step - 1) as Step, showOthers: false });
   }
 
-  function onMood(mood: "nature" | "lights" | "quiet") {
-    const picked = pickByMood(options, mood);
-    if (picked) setSelectedId(picked.id);
-    if (mood === "nature") setFeeling("tired");
-    if (mood === "lights") setFeeling("celebrating");
-    if (mood === "quiet") setFeeling("anxious");
+  function choosePlace(place: CampusPlace) {
+    patch({ toId: place.id, toQuery: place.name, step: 2, typing: false });
   }
 
-  function onFeeling(next: NonNullable<Feeling>) {
-    setFeeling(next);
-    const preferredId = pickRouteIdForPrefs({ mood: next, persona });
-    const preferred = options.find((item) => item.routeId === preferredId);
-    if (preferred) setSelectedId(preferred.id);
-    else if (next === "celebrating") onMood("lights");
-    else if (next === "anxious") onMood("quiet");
-    else onMood("nature");
+  function chooseFeeling(feeling: Feeling) {
+    patch({ feeling, customFeeling: "", typing: false, step: 3 });
   }
 
-  async function confirm() {
-    if (!to || !selected) return;
+  function submitCustom() {
+    const text = draft.customFeeling.trim();
+    if (!text) return;
+    patch({ feeling: null, typing: false, step: 3 });
+  }
+
+  function openReveal(next: Partial<Draft>) {
+    setOptions([]);
+    setSelectedId(null);
+    setTick(0);
+    setError(null);
+    setPicking(true);
+    patch({ ...next, askingMajor: false, showOthers: false, step: 4 });
+  }
+
+  function choosePersona(persona: RiderPersona) {
+    if (persona === "current_student" || persona === "prospective_student") {
+      patch({ persona, askingMajor: true });
+      return;
+    }
+    openReveal({ persona });
+  }
+
+  async function confirm(option: RouteOption) {
+    if (!to) return;
     setConfirming(true);
     setError(null);
     try {
       const said =
-        feeling === "celebrating"
-          ? "I'm celebrating"
-          : feeling === "anxious"
-            ? "I'm a little overwhelmed"
-            : feeling === "sad"
-              ? "I'm feeling low"
-              : "I'm tired";
+        draft.customFeeling.trim() ||
+        (draft.feeling === "celebrating"
+          ? "I am celebrating"
+          : draft.feeling === "anxious"
+            ? "I feel overwhelmed"
+            : draft.feeling === "sad"
+              ? "I am feeling low"
+              : draft.feeling === "tired"
+                ? "I am tired"
+                : null);
       const response = await fetch("/api/rides/book", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          pickupId: from.id,
+          pickupId: DEFAULT_FROM.id,
           destinationId: to.id,
-          option: selected,
-          mood: feeling,
-          persona,
-          major: persona === "prospective_student" || persona === "current_student" ? major || null : null,
+          option,
+          mood: draft.feeling,
+          persona: draft.persona,
+          major:
+            draft.persona === "current_student" || draft.persona === "prospective_student"
+              ? draft.major.trim() || null
+              : null,
           said,
         }),
       });
@@ -167,6 +274,7 @@ export function BookingSheet({ embed = false, tour = false }: { embed?: boolean;
         setConfirming(false);
         return;
       }
+      sessionStorage.removeItem(DRAFT_KEY);
       router.push(`/ride?id=${body.ride.rideId}${embed ? "&embed=1" : ""}`);
     } catch {
       setError("Could not book ride.");
@@ -174,257 +282,287 @@ export function BookingSheet({ embed = false, tour = false }: { embed?: boolean;
     }
   }
 
-  const alts = options.map((item) => ({
-    id: item.id,
-    line: item.polyline,
-    selected: item.id === selected?.id,
-  }));
+  const showRoute = draft.step === 4 && !picking && Boolean(recommended);
+  const pad = draft.step === 4 ? 340 : 240;
+  const stepKey = `${draft.step}-${draft.askingMajor ? "major" : draft.typing ? "type" : draft.showOthers ? "others" : "main"}`;
 
   return (
-    <div className="night-stage flex h-dvh flex-col bg-black text-ink">
-      <BackButton href="/" />
-      <div className="relative min-h-0 flex-1 basis-0">
-        <div className="absolute inset-0">
-          <RideMap
-            routeId={selected?.routeId}
-            polyline={selected?.polyline ?? null}
-            alts={alts}
-            stops={[]}
-            className="h-full w-full rounded-none"
-            testId="ride-map"
-            fitPadBottom={140}
-          />
-        </div>
+    <div className="night-stage relative h-dvh overflow-hidden bg-[#161618] text-ink">
+      <BackButton onClick={onBack} />
+      <div className="absolute inset-0">
+        <div className="skeleton absolute inset-0" aria-hidden />
+        <RideMap
+          routeId={showRoute ? recommended?.routeId : null}
+          polyline={showRoute ? recommended?.polyline ?? null : null}
+          className="relative z-[1] h-full w-full rounded-none bg-transparent"
+          testId="ride-map"
+          fitPadBottom={pad}
+          moving={false}
+        />
       </div>
 
-      <section className="sheet sheet-solid sheet-enter z-20 flex max-h-[68dvh] shrink-0 flex-col overflow-hidden px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-1">
-        <div className="sheet-handle" aria-hidden />
-        {!embed ? (
-          <div className="mb-2">
-            <Wordmark />
+      <section
+        className="sheet sheet-solid absolute inset-x-0 bottom-0 z-20 px-4 pt-4 pb-[max(16px,env(safe-area-inset-bottom))]"
+        data-testid="booking-sheet"
+        data-step={draft.step}
+      >
+        {!ready ? (
+          <div className="space-y-2" aria-busy="true" aria-label="Loading booking">
+            <div className="skeleton h-7 w-40 rounded-[8px]" />
+            <div className="skeleton h-12 w-full rounded-[12px]" />
+            <div className="skeleton h-12 w-full rounded-[12px]" />
           </div>
-        ) : null}
+        ) : (
+          <div key={stepKey} className="book-step">
+            {draft.step === 1 ? (
+              <div className="space-y-2">
+                <h1 className="text-[22px] leading-7 font-medium">Where to?</h1>
+                <input
+                  data-testid="to-input"
+                  value={draft.toQuery}
+                  onChange={(event) => patch({ toQuery: event.target.value, toId: null })}
+                  className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] outline-none"
+                  placeholder="North Campus, Ross, the stadium"
+                  aria-label="Where to?"
+                />
+                <ul className="space-y-2">
+                  {places.map((place) => (
+                    <li key={place.id}>
+                      <button
+                        type="button"
+                        data-testid="place-option"
+                        data-place-id={place.id}
+                        className={choiceClass}
+                        onClick={() => choosePlace(place)}
+                      >
+                        {place.name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {draft.toQuery.trim() && places.length === 0 ? (
+                  <p className="text-[15px] text-muted">No matching stop.</p>
+                ) : null}
+              </div>
+            ) : null}
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain">
-          <p className="text-[15px] leading-snug text-muted">
-            {tour
-              ? "Admissions tour. Grok picks a campus road and narrates it for their major."
-              : "Grok picks the road. Base fare is $11."}
-          </p>
-          <div className="space-y-3">
-            <label className="block">
-              <span className="text-[13px] font-medium text-muted">{from.label ?? "From"}</span>
-              <input
-                data-testid="from-input"
-                value={fromQuery}
-                onFocus={() => setActive("from")}
-                onChange={(event) => {
-                  setFromQuery(event.target.value);
-                  setActive("from");
-                }}
-                className="mt-1 h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[16px] outline-none"
-                placeholder="Michigan Union"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[13px] font-medium text-muted">To</span>
-              <input
-                data-testid="to-input"
-                value={toQuery}
-                onFocus={() => setActive("to")}
-                onChange={(event) => {
-                  setToQuery(event.target.value);
-                  setActive("to");
-                }}
-                className="mt-1 h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[16px] outline-none"
-                placeholder="Where to?"
-              />
-            </label>
-          </div>
+            {draft.step === 2 && !draft.typing ? (
+              <div className="space-y-2">
+                <p className="text-[13px] font-medium text-muted">Grok</p>
+                <h1 className="text-[22px] leading-7 font-medium">How are you feeling?</h1>
+                {FEELINGS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid="feeling-chip"
+                    data-feeling={item.id}
+                    className={choiceClass}
+                    onClick={() => chooseFeeling(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  data-testid="type-feeling"
+                  className="flex min-h-11 w-full items-center justify-center text-[17px] font-medium text-muted"
+                  onClick={() => patch({ typing: true })}
+                >
+                  Type it instead
+                </button>
+              </div>
+            ) : null}
 
-          {active ? (
-            <ul className="max-h-48 overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-raised">
-              {placeList.map((place) => (
-                <li key={place.id}>
+            {draft.step === 2 && draft.typing ? (
+              <form
+                className="space-y-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitCustom();
+                }}
+              >
+                <p className="text-[13px] font-medium text-muted">Grok</p>
+                <h1 className="text-[22px] leading-7 font-medium">How are you feeling?</h1>
+                <input
+                  data-testid="custom-feeling"
+                  value={draft.customFeeling}
+                  onChange={(event) => patch({ customFeeling: event.target.value })}
+                  className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] outline-none"
+                  placeholder="In your own words"
+                  aria-label="How are you feeling?"
+                  autoFocus
+                />
+                <Button type="submit" size="lg" className="w-full" disabled={!draft.customFeeling.trim()}>
+                  Use this
+                </Button>
+              </form>
+            ) : null}
+
+            {draft.step === 3 && !draft.askingMajor ? (
+              <div className="space-y-2">
+                <p className="text-[13px] font-medium text-muted">Grok</p>
+                <h1 className="text-[22px] leading-7 font-medium">Who is riding?</h1>
+                {PERSONAS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid="persona-chip"
+                    data-persona={item.id}
+                    className={choiceClass}
+                    onClick={() => choosePersona(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  data-testid="skip-persona"
+                  className="flex min-h-11 w-full items-center justify-center text-[17px] font-medium text-muted"
+                  onClick={() => openReveal({ persona: null })}
+                >
+                  Skip
+                </button>
+              </div>
+            ) : null}
+
+            {draft.step === 3 && draft.askingMajor ? (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  openReveal({ major: draft.major });
+                }}
+              >
+                <p className="text-[13px] font-medium text-muted">Grok</p>
+                <h1 className="text-[22px] leading-7 font-medium">What are you studying?</h1>
+                <input
+                  data-testid="major-input"
+                  value={draft.major}
+                  onChange={(event) => patch({ major: event.target.value })}
+                  className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] outline-none"
+                  placeholder="Engineering"
+                  aria-label="Major"
+                />
+                <Button type="submit" size="lg" className="w-full">
+                  Continue
+                </Button>
+              </form>
+            ) : null}
+
+            {draft.step === 4 && (picking || !recommended) ? (
+              <div className="space-y-3" aria-busy={picking} data-testid="picking-road">
+                <h1 className="text-[22px] leading-7 font-medium">Grok is picking your road</h1>
+                {["Reading your mood", "Checking roads", "Pricing"].map((label, index) => (
+                  <p key={label} className="flex items-center gap-3 text-[17px]">
+                    <span
+                      className={cn(
+                        "inline-block h-2.5 w-2.5 rounded-full",
+                        tick >= index ? "bg-white" : "skeleton",
+                      )}
+                      aria-hidden
+                    />
+                    <span className={tick >= index ? "text-ink" : "text-muted"}>{label}</span>
+                  </p>
+                ))}
+                {error ? (
+                  <p className="text-[15px] text-urgent" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {draft.step === 4 && !picking && recommended && !draft.showOthers ? (
+              <div className="space-y-3" data-testid="road-reveal">
+                <p className="text-[13px] font-medium text-muted">Grok</p>
+                <h1 className="text-[28px] leading-8 font-medium" data-testid="road-name">
+                  {roadName(recommended)}
+                </h1>
+                <p className="text-[17px] leading-6" data-testid="road-reason">
+                  {recommended.reason}
+                </p>
+                <p className="text-[17px] font-semibold tabular-nums" data-testid="road-minutes">
+                  {recommended.durationMinutes} min
+                </p>
+                <Price option={recommended} />
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={confirming}
+                  onClick={() => void confirm(recommended)}
+                  data-testid="confirm-ride"
+                >
+                  Confirm ride
+                </Button>
+                <button
+                  type="button"
+                  data-testid="play-drive"
+                  className="flex min-h-11 w-full items-center justify-center text-[17px] font-medium"
+                  onClick={() => {
+                    if (recommended.routeId) openDrivePreview(recommended.routeId);
+                  }}
+                >
+                  Preview the drive
+                </button>
+                {others.length > 0 ? (
                   <button
                     type="button"
-                    data-testid="place-option"
-                    data-place-id={place.id}
-                    className="flex min-h-12 w-full items-center px-4 text-left text-[16px] hover:bg-white/5"
-                    onClick={() => choosePlace(place)}
+                    data-testid="other-roads"
+                    className="flex min-h-11 w-full items-center justify-center text-[15px] text-muted"
+                    onClick={() => patch({ showOthers: true })}
                   >
-                    {place.name}
+                    Other roads
                   </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+                ) : null}
+                {error ? (
+                  <p className="text-[15px] text-urgent" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
-          {from && to && !active ? (
-            <div className="space-y-3">
-              {loading ? <p className="text-[13px] text-muted">Finding roads…</p> : null}
-              {!loading && options.length === 0 ? (
-                <p className="text-[13px] text-muted">No filmed road runs between these two stops.</p>
-              ) : null}
-              {!loading && options.length > 0 && options.length < 3 ? (
-                <p className="text-[13px] text-muted">One scenic road fits this trip.</p>
-              ) : null}
-              <ul className="space-y-2">
-                {options.map((option) => {
-                  const photo = `/api/streetview?lat=${option.photoLat}&lng=${option.photoLng}&heading=${option.photoHeading}`;
-                  const selectedOption = option.id === selected?.id;
-                  return (
+            {draft.step === 4 && !picking && draft.showOthers ? (
+              <div className="space-y-2">
+                <h1 className="text-[22px] leading-7 font-medium">Other roads</h1>
+                <ul className="space-y-2">
+                  {others.map((option) => (
                     <li key={option.id}>
                       <button
                         type="button"
                         data-testid="route-option"
-                        data-route-kind={option.kind}
                         data-route-id={option.routeId ?? option.id}
-                        onClick={() => setSelectedId(option.id)}
-                        className={cn(
-                          "flex w-full items-stretch gap-3 overflow-hidden rounded-[23px] border bg-raised p-3 text-left",
-                          selectedOption ? "border-white" : "border-line",
-                        )}
-                        aria-pressed={selectedOption}
+                        className={choiceClass}
+                        onClick={() => {
+                          setSelectedId(option.id);
+                          patch({ showOthers: false });
+                        }}
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={photo}
-                          alt=""
-                          className="h-12 w-12 shrink-0 rounded-[10px] object-cover outline outline-1 outline-offset-[-1px] outline-white/10"
-                        />
                         <span className="min-w-0">
-                          <span className="block text-[15px] font-semibold">
-                            {option.kind === "fastest" ? `Fastest · ${option.durationMinutes} min` : option.subtitle}
+                          <span className="block">{option.kind === "fastest" ? "Fastest" : roadName(option)}</span>
+                          <span className="block text-[15px] font-normal text-muted tabular-nums">
+                            {option.durationMinutes} min
                           </span>
-                          <span className="mt-1 block text-[14px] font-medium" data-testid="route-price">
-                            {(() => {
-                              const price = fareParts(option.extraMinutes);
-                              return price.premium > 0
-                                ? `$${price.base} + $${price.premium} scenic · $${price.total}`
-                                : `$${price.total}`;
-                            })()}
-                          </span>
-                          {selectedOption ? <span className="mt-1 block text-[13px] leading-snug text-muted">{option.reason}</span> : null}
                         </span>
                       </button>
                     </li>
-                  );
-                })}
-              </ul>
-
-              <div>
-                <p className="mb-2 text-[13px] font-medium text-muted">How are you feeling?</p>
-                <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {FEELINGS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-testid="feeling-chip"
-                      data-feeling={item.id}
-                      onClick={() => onFeeling(item.id)}
-                      className={cn(
-                        "inline-flex h-11 shrink-0 items-center rounded-full border bg-raised px-4 text-[14px] font-medium",
-                        feeling === item.id ? "border-white font-semibold" : "border-line",
-                      )}
-                      aria-pressed={feeling === item.id}
-                    >
-                      {item.label}
-                    </button>
                   ))}
-                </div>
+                </ul>
               </div>
-
-              <div>
-                <p className="mb-2 text-[13px] font-medium text-muted">Riding as</p>
-                <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {PERSONAS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-testid="persona-chip"
-                      data-persona={item.id}
-                      onClick={() => setPersona(item.id)}
-                      className={cn(
-                        "inline-flex h-11 shrink-0 items-center rounded-full border bg-raised px-4 text-[14px] font-medium",
-                        persona === item.id ? "border-white font-semibold" : "border-line",
-                      )}
-                      aria-pressed={persona === item.id}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {persona === "prospective_student" || persona === "current_student" ? (
-                <label className="block">
-                  <span className="text-[13px] font-medium text-muted">Major</span>
-                  <input
-                    data-testid="major-input"
-                    value={major}
-                    onChange={(event) => setMajor(event.target.value)}
-                    className="mt-1 h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[16px] outline-none"
-                    placeholder="Engineering"
-                  />
-                </label>
-              ) : null}
-
-              <div>
-                <p className="mb-2 text-[13px] font-medium text-muted">Change the road</p>
-                <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(
-                  [
-                    ["nature", "More nature"],
-                    ["lights", "More lights"],
-                    ["quiet", "Quiet ride"],
-                  ] as const
-                ).map(([mood, label]) => (
-                  <button
-                    key={mood}
-                    type="button"
-                    data-testid="mood-chip"
-                    data-mood={mood}
-                    onClick={() => onMood(mood)}
-                    className="inline-flex h-11 shrink-0 items-center rounded-full border border-line bg-raised px-4 text-[14px] font-medium text-ink"
-                  >
-                    {label}
-                  </button>
-                ))}
-                </div>
-              </div>
-
-              {selected?.routeId ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="lg"
-                  data-testid="play-drive"
-                  className="w-full"
-                  onClick={() => openDrivePreview(selected.routeId!)}
-                >
-                  Play the drive
-                </Button>
-              ) : null}
-              <div className="h-2" aria-hidden />
-            </div>
-          ) : null}
-
-          {error ? (
-            <p className="text-[13px] text-urgent" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
-
-        {from && to && !active ? (
-          <div className="mt-3 shrink-0 border-t border-[#1f1f22] bg-[#0b0b0c] pt-3">
-            <Button size="lg" className="w-full" disabled={!selected || confirming} onClick={() => void confirm()} data-testid="confirm-ride">
-              Confirm ride
-            </Button>
+            ) : null}
           </div>
-        ) : null}
+        )}
       </section>
     </div>
+  );
+}
+
+function Price({ option }: { option: RouteOption }) {
+  const price = fareParts(option.extraMinutes);
+  return (
+    <p className="text-[17px] font-semibold tabular-nums" data-testid="ride-price">
+      ${price.total}
+      {price.premium > 0 ? <span className="mt-1 block font-normal text-muted">${price.premium} scenic</span> : null}
+    </p>
   );
 }

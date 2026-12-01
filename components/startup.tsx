@@ -11,8 +11,8 @@ export function Startup() {
 
   useEffect(() => {
     if (document.documentElement.dataset.started === "1") {
-      setOn(false);
-      return;
+      const frame = window.requestAnimationFrame(() => setOn(false));
+      return () => window.cancelAnimationFrame(frame);
     }
     const timer = window.setTimeout(() => {
       try {
