@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { BackButton } from "@/components/back-button";
 import { PostcardActions } from "@/components/postcard/postcard-client";
@@ -11,6 +12,17 @@ import { resolveScenicRouteId } from "@/lib/fleet-sim";
 import { getPublicRide } from "@/lib/store";
 
 export const metadata = { title: "Postcard" };
+
+async function shareOrigin() {
+  const configured = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
+  if (configured) return configured;
+  const headerList = await headers();
+  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
+  if (!host) return "";
+  const forwarded = headerList.get("x-forwarded-proto");
+  const proto = forwarded ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+  return `${proto}://${host}`;
+}
 
 const LEGACY = new Set(["Arboretum", "Argo River", "Bursley Loop", "Fuller Direct", "Union Direct", "Bursley Direct"]);
 
@@ -138,7 +150,7 @@ export default async function PostcardPage({ params }: { params: Promise<{ id: s
           <ScenicMap routeId={resolvedId} polyline={polyline} stops={stops} className="h-64 rounded-none" />
         </div>
 
-        <PostcardActions shareUrl={`https://localhost/postcard/${ride.rideId}`} />
+        <PostcardActions shareUrl={`${await shareOrigin()}/postcard/${ride.rideId}`} />
       </main>
     </div>
   );
