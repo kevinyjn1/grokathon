@@ -1943,10 +1943,10 @@ def _ride_points():
     for point in geddes_points:
         _straight(ROSS, point)
         _straight(point, DUDERSTADT)
-    _straight(ROSS, north_point)
-    _straight(north_point, DUDERSTADT)
-    _straight(DUDERSTADT, south_point)
-    _straight(south_point, ROSS)
+    _straight(ROSS, north_point, 480)
+    _straight(north_point, DUDERSTADT, 480)
+    _straight(DUDERSTADT, south_point, 480)
+    _straight(south_point, ROSS, 480)
 
     def ride(origin, dest, ride_id):
         return {
@@ -2109,6 +2109,7 @@ def new_flow(customer, crew):
     finally:
         remember_leg(ROSS, point, 150, 1200, [ROSS, point])
 
+    _clear_bad()
     ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="turn-rider")
     intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
     remember_leg(ROSS, point, 400, 2000, [ROSS, (ROSS[0] + 0.004, ROSS[1]), ROSS, point])
@@ -2201,6 +2202,7 @@ def new_flow(customer, crew):
     assert intake["pastRides"] and intake["pastRides"][0]["option"] == first["chosen"], intake["pastRides"]
     assert "lat" not in json.dumps(intake)
 
+    _clear_bad()
     ride_id = book(customer, note="MANUAL", spareMinutes=20, riderKey="cold-scenic")
     intake = await_webhook("/intake", lambda item, ride_id=ride_id: item.get("rideId") == ride_id)
     from places import UNION
@@ -2218,6 +2220,13 @@ def new_flow(customer, crew):
         remember_leg(ROSS, point, 150, 1200, [ROSS, point])
         remember_leg(point, UNION, 90, 400, [point, UNION])
     print("pass new flow")
+
+
+def _clear_bad():
+    from ledger import connect
+
+    with connect() as conn:
+        conn.execute("DELETE FROM route_cache WHERE key LIKE 'bad|%'")
 
 
 def _forget_leg(a, b):
