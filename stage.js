@@ -52,7 +52,7 @@ function ensureCard(kind) {
     <div data-idle><p class="t17">${name}</p><p class="on-muted">${idle}</p></div>
     <div data-work hidden>
       <div class="flow-head"><span class="num"><i class="pulse-dot"></i></span><span class="name">${name}</span><span class="secs" data-live></span></div>
-      <p class="t12 on-muted">Webhook from ${kind === "intake" ? "the customer app" : "the crew app"} <span class="run" data-run></span></p>
+      <p class="t12 on-muted">From ${kind === "intake" ? "the customer app" : "the crew app"} <span class="run" data-run></span></p>
       <p class="t17" data-work-title>Grok is looking things up</p>
       <div data-notes></div>
       <p class="t13" data-work-mark></p>
@@ -60,7 +60,7 @@ function ensureCard(kind) {
     </div>
     <div data-done hidden>
       <div class="flow-head"><span class="num">${number}</span><span class="name">${name}</span><span class="secs" data-frozen></span></div>
-      <p class="t12 on-muted">Webhook from ${kind === "intake" ? "the customer app" : "the crew app"} <span class="run" data-run></span></p>
+      <p class="t12 on-muted">From ${kind === "intake" ? "the customer app" : "the crew app"} <span class="run" data-run></span></p>
       <div data-body></div>
     </div>`;
   return node;
@@ -205,10 +205,17 @@ function span(seconds) {
 }
 
 async function load() {
-  const response = await fetch("/api/rides");
-  if (!response.ok) return;
-  const body = await response.json();
-  rides = body.rides || [];
+  let ridesNow = [];
+  if (follow) {
+    const response = await fetch("/api/rides/" + encodeURIComponent(follow));
+    if (response.ok) ridesNow = [await response.json()];
+  } else {
+    const key = localStorage.getItem("longway-rider") || "";
+    const response = await fetch("/api/rides?riderKey=" + encodeURIComponent(key));
+    if (!response.ok) return;
+    ridesNow = (await response.json()).rides || [];
+  }
+  rides = ridesNow;
   if (follow && !rides.some((ride) => ride.id === follow)) follow = "";
   if (!follow && rides.length) {
     const open = rides.find((ride) => ride.status !== "completed");
@@ -254,6 +261,10 @@ document.getElementById("panel").addEventListener("click", (event) => {
 
 window.addEventListener("message", (event) => {
   if (event.data && event.data.type === "longway-ready") {
+    if (event.data.role === "rider" && event.data.ok === false) {
+      if (window.Desk && Desk.launchFail) Desk.launchFail(() => location.reload(), "The rider's phone didn't start.");
+      return;
+    }
     noteReady(event.data.role);
     return;
   }
@@ -266,8 +277,11 @@ window.addEventListener("message", (event) => {
 function fitStage() {
   const stage = document.querySelector(".stage");
   if (!stage) return;
-  const scale = Math.min(1, window.innerWidth / 1440, window.innerHeight / 900);
+  const scale = Math.min(window.innerWidth / 1440, window.innerHeight / 900);
+  stage.style.transformOrigin = "top left";
   stage.style.transform = `scale(${scale})`;
+  stage.style.marginLeft = `${Math.max(0, (window.innerWidth - 1440 * scale) / 2)}px`;
+  stage.style.marginTop = `${Math.max(0, (window.innerHeight - 900 * scale) / 2)}px`;
 }
 
 const stageReady = { rider: false, crew: false };

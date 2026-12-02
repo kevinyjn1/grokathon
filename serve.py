@@ -57,35 +57,105 @@ def _script_strings(value, found):
             _script_strings(item, found)
 
 
+def _clean_speech(raw):
+    """The same cleaning the page uses before it speaks a sentence."""
+    text = str(raw or "")
+    text = re.sub(r"</?[^>]+>", " ", text)
+    text = re.sub(r"\([^)]*\)", " ", text)
+    text = re.sub(r"\$(\d+)\.(\d{2})", r"\1 dollars \2", text)
+    text = re.sub(r"\$(\d+)", r"\1 dollars", text)
+    text = re.sub(r"~", "about ", text)
+    text = re.sub(r"\[[^\]]*\]", " ", text)
+    text = re.sub(r"https?://\S+", " ", text, flags=re.I)
+    text = re.sub(r"\b(?:ride|run)_[A-Za-z0-9-]+\b", " ", text)
+    text = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", " ", text, flags=re.I)
+    text = re.sub(r"-?[0-9a-f]{2,}(?:-[0-9a-f]{2,})+-?", " ", text, flags=re.I)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def _speech_parts(raw):
+    text = _clean_speech(raw)
+    if not text:
+        return []
+    bits = re.findall(r"[^.!?]+[.!?]+|[^.!?]+$", text)
+    return [bit.strip() for bit in bits if bit.strip()]
+
+
+def _minute_word(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return ""
+    return "1 minute" if number == 1 else f"{number} minutes"
+
+
+def _shown_lines(script, ride):
+    lines = []
+    for key in (
+        "looking", "booked", "slow", "silent", "another", "directOnly", "failed",
+        "offline", "holdingFact", "mood", "talk", "lost", "outside", "samePlace",
+        "whereBare", "cancelAsk",
+    ):
+        if script.get(key):
+            lines.append(script[key])
+    if not ride:
+        return lines
+    for key in ("rider_line", "remembered", "asked"):
+        if ride.get(key):
+            lines.append(str(ride[key]))
+    try:
+        stored = json.loads(ride.get("options_json") or "{}")
+    except json.JSONDecodeError:
+        stored = {}
+    if isinstance(stored, dict):
+        if stored.get("reason"):
+            lines.append(stored["reason"])
+        for option in stored.get("options") or []:
+            if isinstance(option, dict) and option.get("pitch"):
+                lines.append(option["pitch"])
+            if isinstance(option, dict) and option.get("line"):
+                lines.append(option["line"])
+    pickup = ride.get("pickup_name") or ""
+    if pickup:
+        lines.append(f"Hi. You're at {pickup}. Where to?")
+        lines.append(f"Hi. You're near {pickup}. Where to?")
+    else:
+        lines.append(script.get("whereBare") or "Hi. Where to?")
+    direct = _minute_word(ride.get("direct_minutes"))
+    if direct:
+        lines.append(f"Straight there is {direct}. How much time can you spare for a nicer drive?")
+    driver = ride.get("driver_name") or ""
+    if driver:
+        lines.append(f"{driver} is on the way.")
+    chosen = ride.get("chosen_name") or ""
+    if chosen:
+        if chosen.lower() == "straight there":
+            lines.append("You're going straight there.")
+        else:
+            spoken = chosen[:1].lower() + chosen[1:] if chosen.startswith("The ") else chosen
+            lines.append(f"You're on {spoken}.")
+    price = ride.get("scenic_price") if ride.get("route_choice") == "scenic" else ride.get("direct_price")
+    if price is not None and price != "":
+        lines.append(f"You've arrived. That was ${price}.")
+    return lines
+
+
 def speech_allowed(text, ride_id):
-    """A clip is only for a sentence this ride shows, or a fixed line from the script."""
+    """Exactly the sentences this ride shows, after the page's cleaning."""
     try:
         script = json.loads((ROOT / "bot" / "script.json").read_text())
     except (OSError, json.JSONDecodeError):
         script = {}
-    lines = []
-    _script_strings(script, lines)
-    for template in lines:
-        if "{" not in template:
-            if template == text:
-                return True
-            continue
-        parts = SLOT.split(template)
-        pattern = "^" + ".{0,80}".join(re.escape(part) for part in parts) + "$"
-        if re.match(pattern, text):
-            return True
-    if not ride_id:
-        return False
-    from ledger import get_ride
+    ride = None
+    if ride_id:
+        from ledger import get_ride
 
-    ride = get_ride(ride_id)
-    if not ride:
-        return False
-    blob = " ".join(
-        str(ride.get(key) or "")
-        for key in ("rider_line", "remembered", "asked", "options_json", "replies_json", "chosen_name")
-    )
-    return text in blob
+        ride = get_ride(ride_id)
+    allowed = set()
+    for line in _shown_lines(script, ride):
+        allowed.update(_speech_parts(line))
+    return text in allowed
 
 
 class Desk(BaseHTTPRequestHandler):
@@ -170,7 +240,7 @@ class Desk(BaseHTTPRequestHandler):
 
     def serve_file(self, rel):
         rel = rel.lstrip("/")
-        if rel not in ALLOWED:
+        if rel not in ALLOWED or (rel == "kit.html" and env("PRACTICE") != "1"):
             self.send_json(404, {"error": "Not found"})
             return
         full = (ROOT / rel).resolve()

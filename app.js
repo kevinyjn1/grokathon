@@ -186,7 +186,7 @@ async function playParts(parts, index, token, text) {
     if (!hearing) scheduleListen();
     return;
   }
-  if (parts[index + 1]) Desk.fetchClip(parts[index + 1]);
+  if (parts[index + 1]) Desk.fetchClip(parts[index + 1]).catch(function () { /* the spoken part falls back on its own */ });
   let playback = null;
   try {
     const blob = await Promise.race([
@@ -283,16 +283,23 @@ function considerSpeech(text) {
   speakNow(next);
 }
 
+const voiceAsked = new Set();
+const voiceFailed = new Map();
+
 function warmVoice(extra) {
   if (!window.Desk || !Desk.fetchClip) return;
-  const lines = [];
-  Object.keys(script || {}).forEach(function (key) {
-    const value = script[key];
-    if (typeof value === "string" && value.indexOf("{") < 0) lines.push(value);
-  });
-  (extra || []).forEach(function (line) { if (line) lines.push(line); });
-  lines.forEach(function (line) {
-    Desk.speechParts(line).forEach(function (part) { Desk.fetchClip(part); });
+  (extra || []).forEach(function (line) {
+    if (!line) return;
+    Desk.speechParts(line).forEach(function (part) {
+      if (!part || voiceAsked.has(part)) return;
+      const failed = voiceFailed.get(part);
+      if (failed && Date.now() - failed < 60000) return;
+      voiceAsked.add(part);
+      Desk.fetchClip(part).catch(function () {
+        voiceAsked.delete(part);
+        voiceFailed.set(part, Date.now());
+      });
+    });
   });
 }
 
@@ -586,6 +593,37 @@ async function api(path, options) {
   return body;
 }
 
+let actionBusy = false;
+let retryAction = null;
+
+async function once(work) {
+  if (actionBusy) return;
+  actionBusy = true;
+  const node = document.activeElement && document.activeElement.closest
+    ? document.activeElement.closest("button")
+    : null;
+  if (node) {
+    node.disabled = true;
+    node.classList.add("is-loading");
+  }
+  try {
+    await work();
+    retryAction = null;
+  } catch (error) {
+    retryAction = work;
+    quoting = false;
+    booking = false;
+    current = script.failed;
+    if (node) {
+      node.disabled = false;
+      node.classList.remove("is-loading");
+    }
+    render();
+  } finally {
+    actionBusy = false;
+  }
+}
+
 function address() {
   const url = new URL(location.href);
   if (demoAt) url.searchParams.set("at", demoAt);
@@ -651,8 +689,18 @@ function helloPlace() {
 
 function helloLine() {
   const place = helloPlace();
-  if (!place) return fill(script.where, { place: pickup && pickup.name ? pickup.name : "" });
+  if (!place) return script.whereBare || "Hi. Where to?";
   return fill(script.where, { place: place });
+}
+
+function goingLine(name) {
+  const text = String(name || "");
+  if (/^straight there$/i.test(text)) return "You're going straight there.";
+  return fill(script.started, { route: inSentence(text) });
+}
+
+function shownText(value) {
+  return String(value || "").replace(/<[^>]*>/g, "");
 }
 
 function sentenceName(place) {
@@ -998,7 +1046,7 @@ function confirmCenter() {
   else destination = named;
   stopAiming();
   placing = "";
-  if (pickup && destination) quoteBoth();
+  if (pickup && destination) once(function () { return quoteBoth(); });
   else {
     setSentence(helloLine(), "");
     render();
@@ -1029,7 +1077,7 @@ async function pickEnd(place) {
   if (editing === "start") pickup = named;
   else destination = named;
   if (pickup && destination) {
-    await quoteBoth();
+    await once(function () { return quoteBoth(); });
     return;
   }
   setSentence(helloLine(), "");
@@ -1064,9 +1112,12 @@ async function quoteBoth() {
     });
   } catch (error) {
     quoting = false;
-    fact = (error.message || "").indexOf("Ann Arbor") >= 0 ? script.outside : "";
-    render();
-    return;
+    if ((error.message || "").indexOf("Ann Arbor") >= 0) {
+      fact = script.outside;
+      render();
+      return;
+    }
+    throw error;
   }
   pickup.lat = quoteBody.pickup.lat;
   pickup.lng = quoteBody.pickup.lng;
@@ -1489,7 +1540,7 @@ function paintWho(working) {
   secs.hidden = intro;
   secs.textContent = !intro && working && ride ? (ride.seconds || 0) + " s" : "";
   const node = document.getElementById("sentence");
-  node.textContent = current;
+  node.textContent = shownText(current);
   if (sentenceRise) {
     sentenceRise = false;
     node.classList.remove("rise");
@@ -1497,7 +1548,7 @@ function paintWho(working) {
     node.classList.add("rise");
   }
   node.classList.toggle("plain", phase === "choose");
-  document.getElementById("fact").textContent = fact || "";
+  document.getElementById("fact").textContent = shownText(fact || "");
   const bar = document.getElementById("answer");
   const quietBar = ["finding", "holding", "assigned", "accepted", "started", "done", "cancelled"].indexOf(phase) >= 0;
   bar.hidden = quietBar;
@@ -1540,7 +1591,8 @@ function render() {
     const row = document.createElement("div");
     row.className = "from-row";
     row.innerHTML = "<i></i><span>From </span><b></b>";
-    row.querySelector("b").textContent = pickup ? pickup.name : "";
+    const fromName = pickup && pickup.name && pickup.name !== "on this street" ? pickup.name : "Your location";
+    row.querySelector("b").textContent = fromName;
     const change = document.createElement("button");
     change.type = "button";
     change.textContent = script.change;
@@ -1550,7 +1602,7 @@ function render() {
     suggestions().forEach(function (place) {
       replies.appendChild(listRow(listName(place), place.detail || "", function () {
         destination = { lat: place.lat, lng: place.lng, name: sentenceName(place), pin: place.name, picked: true };
-        quoteBoth();
+        once(function () { return quoteBoth(); });
       }));
     });
   } else if (phase === "time") {
@@ -1564,14 +1616,16 @@ function render() {
     chips(script.talkChips, function (label) { answerTalk(label, false); });
   } else if (phase === "looking" || phase === "finding") {
     mode = phase === "finding" ? "chosen" : "quote";
-    notes((ride && ride.notes) || []);
-    const refused = ride && ride.error === "The office is sorting out your ride.";
-    if (ride && ride.canRetry && (ride.timedOut || refused || (ride.seconds || 0) >= 120)) {
-      chips([script.tryAgain], function () { retryRide(); });
+    if (current !== script.another) {
+      notes((ride && ride.notes) || []);
+      const refused = ride && ride.error === "The office is sorting out your ride.";
+      if (!retryAction && ride && ride.canRetry && (ride.timedOut || refused || (ride.seconds || 0) >= 120)) {
+        chips([script.tryAgain], function () { once(function () { return retryRide(); }); });
+      }
     }
   } else if (phase === "ask") {
     mode = "quote";
-    chips((ride && ride.replies) || [], function (label) { sendReply(label); });
+    chips((ride && ride.replies) || [], function (label) { once(function () { return sendReply(label); }); });
   } else if (phase === "choose") {
     mode = "choose";
     chooser();
@@ -1581,6 +1635,13 @@ function render() {
     if (phase === "done") {
       mainButton(script.newRide, function () { fresh(); });
     }
+  }
+  if (retryAction) {
+    chips([script.tryAgain], function () {
+      const again = retryAction;
+      retryAction = null;
+      once(again);
+    });
   }
   if (["looking", "ask", "choose", "finding", "holding", "assigned", "accepted"].indexOf(phase) >= 0 && rideId) cancelControl();
   remember();
@@ -1612,7 +1673,8 @@ function chooser() {
     row.querySelector(".route-name b").textContent = item.name;
     row.querySelector(".mins").textContent = minutes;
     row.querySelector(".price").textContent = "$" + item.price;
-    if (item.name === ride.recommend) {
+    const onlyDirect = options.every(function (option) { return !option.via || !option.via.length; });
+    if (item.name === ride.recommend && !onlyDirect) {
       const pill = document.createElement("span");
       pill.className = "suggest";
       pill.textContent = script.suggests;
@@ -1644,7 +1706,7 @@ function chooseActions() {
   choose.textContent = fill(script.choose, { name: inSentence(selected) });
   choose.disabled = booking;
   choose.classList.toggle("is-loading", booking);
-  choose.addEventListener("click", function () { book(selected); });
+  choose.addEventListener("click", function () { once(function () { return book(selected); }); });
   row.append(watch, choose);
   const foot = sheetFoot();
   if (foot) foot.appendChild(row);
@@ -1654,7 +1716,7 @@ function chooseActions() {
 function settleChoose() {
   const button = document.querySelector(".choose-row .main-btn");
   if (!button || !selected) return;
-  button.textContent = fill(script.choose, { name: selected });
+  button.textContent = fill(script.choose, { name: inSentence(selected) });
   if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = script.chooseThis;
 }
 
@@ -1736,7 +1798,7 @@ function answerTalk(label, typed) {
   fact = "";
   phase = "looking";
   say.value = "";
-  bookRide();
+  once(function () { return bookRide(); });
 }
 
 async function bookRide() {
@@ -1788,7 +1850,7 @@ function cancelControl() {
     yes.type = "button";
     yes.className = "text-btn";
     yes.textContent = script.yesCancel;
-    yes.addEventListener("click", doCancel);
+    yes.addEventListener("click", function () { once(function () { return doCancel(); }); });
     const keep = document.createElement("button");
     keep.type = "button";
     keep.className = "text-btn";
@@ -1799,7 +1861,7 @@ function cancelControl() {
   }
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "text-btn";
+  button.className = "text-btn cancel-ride";
   button.textContent = script.cancelRide;
   button.addEventListener("click", function () { cancelAsk = true; render(); });
   replies.appendChild(button);
@@ -1807,14 +1869,7 @@ function cancelControl() {
 
 async function doCancel() {
   if (!rideId) return;
-  try {
-    await api("/api/rides/" + rideId + "/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-  } catch (error) {
-    current = script.failed;
-    cancelAsk = false;
-    render();
-    return;
-  }
+  await api("/api/rides/" + rideId + "/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   pollOn = false;
   rideId = "";
   ride = null;
@@ -1906,14 +1961,14 @@ function introSheet(option, countLabel, again) {
   current = option.pitch || option.name || "";
   document.getElementById("intro-title").hidden = false;
   document.getElementById("sentence").hidden = true;
-  document.getElementById("fact").textContent = fact || "";
+  document.getElementById("fact").textContent = shownText(fact || "");
   const pitch = document.createElement("p");
   pitch.className = "pitch";
-  pitch.textContent = current;
+  pitch.textContent = shownText(current);
   replies.replaceChildren(pitch);
   const labels = again ? [script.take, script.backRoutes] : [script.take, script.next, script.seeAll];
   chips(labels, function (label) {
-    if (label === script.take) book(option.name);
+    if (label === script.take) once(function () { return book(option.name); });
     else if (label === script.seeAll || label === script.backRoutes) { introToken += 1; finishIntro(); }
     else if (skipIntro) skipIntro();
   });
@@ -2027,10 +2082,10 @@ async function playIntro(onlyName) {
     replies.replaceChildren();
     const pitch = document.createElement("p");
     pitch.className = "pitch";
-    pitch.textContent = line;
+    pitch.textContent = shownText(line);
     replies.appendChild(pitch);
     chips([script.take, script.next, script.seeAll], function (label) {
-      if (label === script.take) book(straight ? straight.name : "");
+      if (label === script.take) once(function () { return book(straight ? straight.name : ""); });
       else if (label === script.seeAll) { introToken += 1; finishIntro(300); }
       else if (skipIntro) skipIntro();
     });
@@ -2211,8 +2266,15 @@ async function poll() {
     pollBusy = false;
     return;
   }
-  if (pollFails) {
+  if (pollFails || current === script.offline) {
+    const wasOffline = current === script.offline;
     pollFails = 0;
+    if (wasOffline) {
+      phaseFromRide();
+      render();
+      pollBusy = false;
+      return;
+    }
   }
   const status = ride.status;
   if (status === "asking" && phase !== "ask") {
@@ -2244,7 +2306,7 @@ async function poll() {
   } else if (status === "started") {
     if (phase !== "started") {
       phase = "started";
-      current = fill(script.started, { route: inSentence(ride.chosen) });
+      current = goingLine(ride.chosen);
       render();
     }
     const chosen = optionNamed(ride.chosen);
@@ -2281,7 +2343,7 @@ async function poll() {
         autoRetried = true;
         current = script.another;
         fact = "";
-        retryRide();
+        once(function () { return retryRide(); });
       } else {
         current = script.directOnly;
         fact = "";
@@ -2394,7 +2456,7 @@ function onSend(event) {
   if (phase === "time") answerTime(text, true);
   else if (phase === "mood") answerMood(text, true);
   else if (phase === "talk") answerTalk(text, true);
-  else if (phase === "ask") sendReply(text);
+  else if (phase === "ask") once(function () { return sendReply(text); });
   else if (phase === "choose") {
     const found = (ride.options || []).find(function (item) { return norm(item.name) === norm(text); });
     if (found) { selected = found.name; say.value = ""; render(); }
@@ -2408,7 +2470,7 @@ async function useMyLocation() {
   const heard = heardPlace(near);
   pickup = { lat: point.lat, lng: point.lng, name: heard.name, pin: heard.pin };
   lost = false;
-  if (destination) await quoteBoth();
+  if (destination) await once(function () { return quoteBoth(); });
   else {
     setSentence(helloLine(), "");
     closeSearch();
@@ -2464,7 +2526,7 @@ async function onMap(lat, lng) {
   else destination = named;
   placing = "";
   fact = "";
-  if (pickup && destination && !rideId) await quoteBoth();
+  if (pickup && destination && !rideId) await once(function () { return quoteBoth(); });
   else {
     current = lost && !destination ? script.lost : helloLine();
     render();
@@ -2480,7 +2542,7 @@ function phaseFromRide() {
   else if (status === "holding") { phase = "holding"; current = ride.riderLine || ""; fact = script.holdingFact; }
   else if (status === "assigned") { phase = "assigned"; current = ride.riderLine || ""; }
   else if (status === "accepted") { phase = "accepted"; current = fill(script.accepted, { driver: ride.driverName }); }
-  else if (status === "started") { phase = "started"; current = fill(script.started, { route: inSentence(ride.chosen) }); }
+  else if (status === "started") { phase = "started"; current = goingLine(ride.chosen); }
   else if (status === "cancelled") { phase = "cancelled"; current = script.cancelAsk; }
   else if (status === "completed") {
     phase = "done";
@@ -2541,6 +2603,7 @@ async function boot() {
   if (window.Desk && Desk.launchReady) Desk.launchReady();
   if (window.parent !== window) window.parent.postMessage({ type: "longway-ready", role: "rider" }, "*");
   } catch (error) {
+    if (window.parent !== window) window.parent.postMessage({ type: "longway-ready", role: "rider", ok: false }, "*");
     if (window.Desk && Desk.launchFail) Desk.launchFail(function () { location.reload(); });
   }
 }

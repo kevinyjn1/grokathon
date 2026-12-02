@@ -2,7 +2,7 @@
 (function () {
   function clean(value) {
     if (value == null || value !== value) return "";
-    const text = String(value);
+    const text = String(value).replace(/<[^>]*>/g, "");
     if (text === "undefined" || text === "null" || text === "NaN") return "";
     return text.replace(/[&<>"']/g, (ch) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
@@ -122,14 +122,18 @@
     text = text.replace(/^#{1,6}\s+/gm, "");
     text = text.replace(/\*\*([^*]+)\*\*/g, "$1");
     text = text.replace(/__([^_]+)__/g, "$1");
-    text = text.replace(/\$(\d+(?:\.\d+)?)/g, "$1 dollars");
+    text = text.replace(/\$(\d+)\.(\d{2})/g, "$1 dollars $2");
+    text = text.replace(/\$(\d+)/g, "$1 dollars");
     text = text.replace(/\b(\d{1,2}):(\d{2})\s*(AM|PM)\b/gi, "$1 $2 $3");
     text = text.replace(/\bmins\b/gi, "minutes");
     text = text.replace(/\bmin\b/gi, "minutes");
-    text = text.replace(/~/g, "about");
+    text = text.replace(/~/g, "about ");
+    text = text.replace(/\([^)]*\)/g, " ");
     text = text.replace(/\[[^\]]*\]/g, " ");
     text = text.replace(/https?:\/\/\S+/gi, " ");
     text = text.replace(/\b(?:ride|run)_[A-Za-z0-9-]+\b/g, " ");
+    text = text.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, " ");
+    text = text.replace(/-?[0-9a-f]{2,}(?:-[0-9a-f]{2,})+-?/gi, " ");
     text = text.replace(/\b[0-9a-f]{8,}\b/gi, " ");
     const lines = text.split("\n").map((line) => {
       if (!/^\s*\|.*\|\s*$/.test(line)) return line;
@@ -337,7 +341,7 @@
     const node = document.createElement("div");
     node.id = "launch";
     node.className = "launch";
-    node.innerHTML = '<div class="launch-mark" aria-hidden="true"></div><p class="launch-name">The Long Way</p><p class="launch-error" hidden></p><button type="button" class="launch-again" hidden>Try again</button>';
+    node.innerHTML = '<div class="launch-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M12 34C18 34 18 14 24 24C30 34 30 14 36 14" fill="none" stroke="#f2f6f1" stroke-width="3" stroke-linecap="round"/><circle cx="12" cy="34" r="3.2" fill="#f2f6f1"/><circle cx="36" cy="14" r="3.2" fill="#f2f6f1"/></svg></div><p class="launch-name">The Long Way</p><p class="launch-error" hidden></p><button type="button" class="launch-again" hidden>Try again</button>';
     document.body.appendChild(node);
   }
 
@@ -350,12 +354,12 @@
     setTimeout(() => { if (node.parentNode) node.remove(); }, 300);
   }
 
-  function launchFail(again) {
+  function launchFail(again, message) {
     const node = document.getElementById("launch");
     if (!node) return;
     const error = node.querySelector(".launch-error");
     const button = node.querySelector(".launch-again");
-    if (error) { error.hidden = false; error.textContent = "I can't reach the office."; }
+    if (error) { error.hidden = false; error.textContent = message || "I can't reach the office."; }
     if (button) {
       button.hidden = false;
       button.onclick = () => { if (again) again(); };

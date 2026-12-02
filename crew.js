@@ -72,7 +72,8 @@ function lineFor(job) {
 function syncJobs() {
   const box = document.getElementById("jobs");
   const open = jobs.filter((job) => job.status !== "completed" && job.status !== "cancelled");
-  const finished = jobs.filter((job) => job.status === "completed" || job.status === "cancelled");
+  const finished = jobs.filter((job) => job.status === "completed");
+  const cancelled = jobs.filter((job) => job.status === "cancelled");
   text("job-count", `${open.length} tonight`);
   const keep = new Set();
   open.forEach((job) => {
@@ -124,15 +125,25 @@ function syncJobs() {
       done.innerHTML = '<i class="bar"></i><span class="job-main"><span class="t17">Finished tonight</span><span class="t13 muted" data-count></span></span>';
       box.appendChild(done);
     }
-    const cancelledOnly = finished.every((job) => job.status === "cancelled");
-    const folded = cancelledOnly ? "Cancelled by the rider" : "Finished tonight";
-    if (phone) done.querySelector(".t17").textContent = cancelledOnly ? folded : `Finished tonight: ${finished.length}`;
+    if (phone) done.querySelector(".t17").textContent = `Finished tonight: ${finished.length}`;
     done.querySelector("[data-count]").textContent = phone ? "" : (finished.length === 1 ? "1 ride" : `${finished.length} rides`);
+  }
+  let dropped = box.querySelector('[data-id="cancelled"]');
+  if (cancelled.length) {
+    keep.add("cancelled");
+    if (!dropped) {
+      dropped = document.createElement("div");
+      dropped.className = "job is-done";
+      dropped.dataset.id = "cancelled";
+      dropped.innerHTML = '<i class="bar"></i><span class="job-main"><span class="t17"></span></span>';
+      box.appendChild(dropped);
+    }
+    dropped.querySelector(".t17").textContent = `Cancelled by the rider: ${cancelled.length}`;
   }
   box.querySelectorAll(".job").forEach((row) => {
     if (!keep.has(row.dataset.id)) row.remove();
   });
-  const order = open.map((job) => job.id).concat(finished.length ? ["finished"] : []);
+  const order = open.map((job) => job.id).concat(finished.length ? ["finished"] : []).concat(cancelled.length ? ["cancelled"] : []);
   order.forEach((id) => {
     const row = box.querySelector(`[data-id="${id}"]`);
     if (row) box.appendChild(row);
@@ -160,7 +171,7 @@ function syncDrivers() {
     if (own) detail += `Driving to ${own.destination}`;
     else if (driver.shift === "off") detail += "Off shift";
     else if (driver.shift === "busy") detail += driver.busyUntil ? `Busy until ${driver.busyUntil}` : "Busy";
-    else detail += `Free, ${driver.minutesAway} min away`;
+    else detail += `Free, ${Desk.duration(driver.minutesAway)} away`;
     row.querySelector("[data-detail]").textContent = detail;
     row.querySelectorAll("[data-shift] button").forEach((button) => {
       button.setAttribute("aria-pressed", button.dataset.value === driver.shift ? "true" : "false");
@@ -289,9 +300,9 @@ function paintPhone() {
   text("dbrief", nextBrief);
   const scenic = job.routeChoice === "scenic";
   text("dtitle", job.chosen || job.destination || "");
-  text("dmins", scenic ? `${job.scenicMinutes} min` : `${job.directMinutes} min`);
+  text("dmins", Desk.duration(scenic ? job.scenicMinutes : job.directMinutes));
   text("dtime", job.pickupTime || "");
-  text("dsub", job.pickupName ? `pickup at ${job.pickupName}` : "");
+  text("dsub", job.pickupName ? `Pickup at ${job.pickupName}` : "");
   const strip = document.getElementById("dstrip");
   const signature = `${job.id}|${job.routeChoice}`;
   if (strip.dataset.signature !== signature) {
@@ -403,7 +414,10 @@ function plainDriver(holder, job) {
     dot.setAttribute("stroke", pin[3]);
     dot.setAttribute("stroke-width", "3");
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    label.setAttribute("x", pin[0] + 12);
+    const width = String(pin[4]).length * 7;
+    const left = pin[0] + 14 + width > 272 ? pin[0] - 8 : pin[0] + 14;
+    label.setAttribute("text-anchor", left < pin[0] ? "end" : "start");
+    label.setAttribute("x", left);
     label.setAttribute("y", pin[1] + 4);
     label.setAttribute("fill", "#12251f");
     label.setAttribute("font-size", "12");
