@@ -314,8 +314,11 @@ function activeField() {
 function controlFor(text) {
   const want = norm(text);
   if (!want) return null;
+  if ((phase === "choose" || phase === "intro") && selected && (want === "watch" || want === "watch again" || want === "show me again")) {
+    return { click: function () { replay(selected); } };
+  }
   const root = document.getElementById("search").hidden ? document.getElementById("sheet") : document.getElementById("search");
-  const nodes = root.querySelectorAll("button.chip, button.main-btn, button.list-row, .from-row button");
+  const nodes = root.querySelectorAll("button.chip, button.main-btn, button.watch-btn, button.list-row, .from-row button");
   for (let i = 0; i < nodes.length; i += 1) {
     const button = nodes[i];
     if (button.hidden || button.closest("[hidden]")) continue;
@@ -1341,6 +1344,7 @@ function render() {
   sizeSheet();
   if (phase !== "intro") drawMap(mode);
   settleRouteRows();
+  settleChoose();
 }
 
 function chooser() {
@@ -1358,7 +1362,7 @@ function chooser() {
     const minutes = scenic
       ? (item.minutes + " min, " + (item.extraMinutes || 0) + " more")
       : (item.minutes + " min");
-    row.innerHTML = '<button type="button" class="sample"></button><span class="route-copy"><span class="route-name"><b></b></span><small><span class="mins"></span></small></span><b class="price"></b>';
+    row.innerHTML = '<span class="sample"></span><span class="route-copy"><span class="route-name"><b></b></span><small><span class="mins"></span></small></span><b class="price"></b>';
     row.querySelector(".sample").classList.add(scenic ? "dots" : "dash");
     row.querySelector(".route-name b").textContent = item.name;
     row.querySelector(".mins").textContent = minutes;
@@ -1369,11 +1373,6 @@ function chooser() {
       pill.textContent = "Grok suggests";
       row.querySelector(".route-name").appendChild(pill);
     }
-    row.querySelector(".sample").addEventListener("click", function (event) {
-      event.stopPropagation();
-      if (item.name === selected) replay(item.name);
-      else { selected = item.name; render(); }
-    });
     row.addEventListener("click", function () {
       if (item.name === selected) return;
       selected = item.name;
@@ -1382,7 +1381,34 @@ function chooser() {
     card.appendChild(row);
   });
   replies.appendChild(card);
-  if (selected) mainButton(fill(script.choose, { name: selected }), function () { book(selected); });
+  if (selected) chooseActions();
+}
+
+function chooseActions() {
+  const row = document.createElement("div");
+  row.className = "choose-row";
+  const watch = document.createElement("button");
+  watch.type = "button";
+  watch.className = "watch-btn";
+  watch.innerHTML = '<svg viewBox="0 0 10 12" aria-hidden="true"><path d="M1.2 0.8 9 6 1.2 11.2Z" fill="currentColor"/></svg><span></span>';
+  watch.querySelector("span").textContent = script.watch;
+  watch.addEventListener("click", function () { replay(selected); });
+  const choose = document.createElement("button");
+  choose.type = "button";
+  choose.className = "main-btn";
+  choose.textContent = fill(script.choose, { name: selected });
+  choose.addEventListener("click", function () { book(selected); });
+  row.append(watch, choose);
+  const foot = sheetFoot();
+  if (foot) foot.appendChild(row);
+  else replies.appendChild(row);
+}
+
+function settleChoose() {
+  const button = document.querySelector(".choose-row .main-btn");
+  if (!button || !selected) return;
+  button.textContent = fill(script.choose, { name: selected });
+  if (button.clientWidth > 0 && button.scrollWidth > button.clientWidth + 1) button.textContent = script.chooseThis;
 }
 
 function settleRouteRows() {
@@ -1550,7 +1576,7 @@ function hold(ms) {
   });
 }
 
-function introSheet(option, countLabel) {
+function introSheet(option, countLabel, again) {
   phase = "intro";
   const foot = sheetFoot();
   if (foot) foot.replaceChildren();
@@ -1573,9 +1599,10 @@ function introSheet(option, countLabel) {
   pitch.className = "pitch";
   pitch.textContent = current;
   replies.replaceChildren(pitch);
-  chips([script.take, script.next, script.seeAll], function (label) {
+  const labels = again ? [script.take, script.backRoutes] : [script.take, script.next, script.seeAll];
+  chips(labels, function (label) {
     if (label === script.take) book(option.name);
-    else if (label === script.seeAll) { introToken += 1; finishIntro(); }
+    else if (label === script.seeAll || label === script.backRoutes) { introToken += 1; finishIntro(); }
     else if (skipIntro) skipIntro();
   });
   viewChips(countLabel, "");
@@ -1638,7 +1665,7 @@ async function playIntro(onlyName) {
     if (token !== introToken) return;
     const option = list[index];
     const places = (option.via || []).map(spot).filter(Boolean);
-    introSheet(option, "Route " + (index + 1) + " of " + count);
+    introSheet(option, "Route " + (index + 1) + " of " + count, !!onlyName);
     const path = option.path || [];
     document.getElementById("progress").hidden = false;
     document.getElementById("progress").style.width = "8%";
