@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { SPEAKER_KEY } from "@/lib/voice";
+import { SPEAKER_KEY, unlockSpeech } from "@/lib/voice";
 
 function subscribe(onStoreChange: () => void) {
   window.addEventListener("lw-speaker", onStoreChange);
@@ -37,7 +37,8 @@ export function useSpeaker() {
   const toggle = useCallback(() => {
     const next = window.localStorage.getItem(SPEAKER_KEY) !== "on";
     window.localStorage.setItem(SPEAKER_KEY, next ? "on" : "off");
-    if (!next) window.speechSynthesis?.cancel();
+    if (next) unlockSpeech();
+    else window.speechSynthesis?.cancel();
     window.dispatchEvent(new Event("lw-speaker"));
   }, []);
 

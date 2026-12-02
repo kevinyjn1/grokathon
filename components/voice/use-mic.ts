@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { isMicDenied, micHint } from "@/lib/voice";
+import { isIosDevice, isMicDenied, micHint, unlockSpeech } from "@/lib/voice";
 
 type Result = { isFinal: boolean; 0?: { transcript?: string } };
 
@@ -33,6 +33,7 @@ function subscribe() {
 export function useMic(onText: (text: string, isFinal: boolean) => void) {
   const supported = useSyncExternalStore(subscribe, () => Boolean(recognitionCtor()), () => false);
   const insecure = useSyncExternalStore(subscribe, () => !window.isSecureContext, () => false);
+  const ios = useSyncExternalStore(subscribe, () => isIosDevice(), () => false);
   const [hint, setHint] = useState("");
   const [listening, setListening] = useState(false);
   const recRef = useRef<Recognition | null>(null);
@@ -52,12 +53,18 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
   }, []);
 
   const toggle = useCallback(() => {
+    unlockSpeech();
     if (recRef.current) {
       sendOnEnd.current = true;
       recRef.current.stop();
       return;
     }
-    const blocked = micHint({ supported: Boolean(recognitionCtor()), denied: false, insecure: !window.isSecureContext });
+    const blocked = micHint({
+      supported: Boolean(recognitionCtor()),
+      denied: false,
+      insecure: !window.isSecureContext,
+      ios: isIosDevice(),
+    });
     if (blocked) {
       setHint(blocked);
       return;
@@ -86,7 +93,7 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
       sendOnEnd.current = false;
       setListening(false);
       if (isMicDenied(event.error)) {
-        setHint(micHint({ supported: true, denied: true, insecure: false }));
+        setHint(micHint({ supported: true, denied: true, insecure: false, ios: isIosDevice() }));
         return;
       }
       if (event.error === "no-speech") {
@@ -120,6 +127,6 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
     setListening(false);
   }, []);
 
-  const shown = hint || micHint({ supported, denied: false, insecure });
+  const shown = hint || micHint({ supported, denied: false, insecure, ios });
   return { listening, hint: shown, toggle, cancel };
 }
