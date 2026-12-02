@@ -116,6 +116,13 @@ body {
   touch-action: none;
 }
 
+.phone-pane .h-dvh,
+.phone-pane.min-h-dvh,
+.phone-pane .min-h-dvh {
+  height: 100%;
+  min-height: 0;
+}
+
 .leaflet-container {
   position: relative;
   z-index: 0;

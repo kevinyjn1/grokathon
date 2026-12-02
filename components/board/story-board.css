@@ -170,6 +170,26 @@
   color: var(--board-gold);
 }
 
+.phone-grok {
+  --board-bg: #000000;
+  --board-ink: #ffffff;
+  --board-muted: #a1a1a6;
+  --board-surface: #161618;
+  --board-raised: #1f1f22;
+  --board-gold: #f5b544;
+  --board-line: rgba(255, 255, 255, 0.08);
+  height: 100%;
+  overflow: hidden;
+  background: var(--board-bg);
+  color: var(--board-ink);
+}
+
+.phone-grok .board-grok {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
 .board-grok {
   display: flex;
   flex-direction: column;

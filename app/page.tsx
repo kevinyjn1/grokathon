@@ -37,6 +37,9 @@ export default function Home() {
               <ButtonLink href="/ride?new=1" size="lg" className="w-full" data-testid="cta-plan">
                 Plan a ride
               </ButtonLink>
+              <Link href="/phone" data-testid="cta-phone" className="text-center text-[16px] font-medium text-white underline">
+                Open the phone demo
+              </Link>
               <div className="grid grid-cols-2 gap-3">
                 <Link
                   href="/driver"

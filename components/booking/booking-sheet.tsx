@@ -114,7 +114,14 @@ function optionFromRide(ride: Ride): RouteOption {
 const choiceClass =
   "flex h-11 w-full items-center rounded-[12px] border border-line bg-raised px-4 text-left text-[17px] font-medium text-ink active:scale-[0.96] motion-reduce:active:scale-100";
 
-export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolean }) {
+export function BookingSheet({
+  embed = false,
+  onBooked,
+}: {
+  embed?: boolean;
+  tour?: boolean;
+  onBooked?: (rideId: string) => void;
+}) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -157,6 +164,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   }, [draft, ready]);
 
   useEffect(() => {
+    if (embed) return;
     const viewport = window.visualViewport;
     if (!viewport) return;
     const root = document.documentElement;
@@ -182,7 +190,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
       root.style.removeProperty("--vvh");
       root.style.removeProperty("--vv-top");
     };
-  }, []);
+  }, [embed]);
 
   const from = useMemo(
     () => CAMPUS_PLACES.find((place) => place.id === (draft.fromId || DEFAULT_FROM.id)) ?? DEFAULT_FROM,
@@ -433,6 +441,11 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
         return;
       }
       sessionStorage.removeItem(DRAFT_KEY);
+      if (onBooked) {
+        onBooked(body.ride.rideId);
+        setConfirming(false);
+        return;
+      }
       router.push(`/ride?id=${body.ride.rideId}${embed ? "&embed=1" : ""}`);
     } catch {
       setError("Could not book ride.");
@@ -482,7 +495,13 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   );
 
   return (
-    <div className="night-stage rider-voice fixed inset-x-0 overflow-hidden bg-[#161618] text-ink" style={{ top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}>
+    <div
+      className={cn(
+        "night-stage rider-voice overflow-hidden bg-[#161618] text-ink",
+        embed ? "relative h-full" : "fixed inset-x-0",
+      )}
+      style={embed ? undefined : { top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}
+    >
       {embed ? null : <BackButton onClick={onBack} />}
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="absolute inset-0">

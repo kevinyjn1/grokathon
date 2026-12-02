@@ -16,7 +16,7 @@ const RouteGlideLazy = dynamic(
   () => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide),
   {
     ssr: false,
-    loading: () => <div className="fixed inset-0 z-[90] bg-black" />,
+    loading: () => <div className="h-full w-full bg-black" />,
   },
 );
 
@@ -48,7 +48,7 @@ const DriveFlythroughLazy = dynamic(
       .catch(() => GlideFallback),
   {
     ssr: false,
-    loading: () => <div className="fixed inset-0 z-[90] bg-black" />,
+    loading: () => <div className="h-full w-full bg-black" />,
   },
 );
 
@@ -130,6 +130,7 @@ export function DrivePreviewHost() {
       data-drive-name={route?.name ?? ""}
       data-drive-warm={visible ? "0" : "1"}
       aria-hidden={!visible}
+      inert={!visible}
       className={
         visible
           ? "fixed inset-0 z-[1300] bg-black"
