@@ -14,6 +14,8 @@ Crew: http://127.0.0.1:8643
 
 Both on one screen: http://127.0.0.1:8642/stage
 
+When a driver has started the ride, the car on the rider's map runs the chosen route once in 40 seconds. That speed is a demonstration, not the real drive.
+
 The launcher refuses a taken port and names the process that holds it. It does not stop that process.
 
 ## Checks

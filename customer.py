@@ -318,6 +318,8 @@ def decorate(ride):
             "minutesAway": away,
             "lat": driver.get("waitLat") if driver else None,
             "lng": driver.get("waitLng") if driver else None,
+            "car": driver.get("car") if driver else "",
+            "talk": driver.get("talk") if driver else "",
         }
     return body
 
