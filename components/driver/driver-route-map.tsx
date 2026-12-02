@@ -63,9 +63,11 @@ export function DriverRouteMap({
     if (!isMapAlive(map, mountedRef.current)) return;
     const bounds = boundsRef.current;
     if (!bounds || bounds.length < 2) return;
+    const size = map.getSize();
+    const bottom = Math.min(Math.max(EDGE_PAD, padBottomRef.current), Math.max(EDGE_PAD, Math.round(size.y * 0.5)));
     map.fitBounds(L.latLngBounds(bounds), {
       paddingTopLeft: [EDGE_PAD, EDGE_PAD],
-      paddingBottomRight: [EDGE_PAD, Math.max(EDGE_PAD, padBottomRef.current)],
+      paddingBottomRight: [EDGE_PAD, bottom],
       maxZoom: 15,
     });
   }

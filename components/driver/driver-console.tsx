@@ -267,19 +267,24 @@ export function DriverConsole({
           />
         </div>
       ) : (
-        <div className={cn("mx-auto flex w-full min-h-0 flex-1 flex-col", embed ? "h-full max-w-[480px]" : "h-dvh max-w-[480px] lg:max-w-none lg:flex-row")}>
-          <div className="relative min-h-0 flex-1 basis-0 lg:min-h-0">
+        <div className={cn("mx-auto flex w-full min-h-0 flex-1 flex-col", embed ? "relative h-full" : "h-dvh max-w-[480px] lg:max-w-none lg:flex-row")}>
+          <div className={cn("relative min-h-0 flex-1 basis-0 lg:min-h-0", embed && "absolute inset-0")}>
             <div className="absolute inset-0">
               <div className="skeleton absolute inset-0" aria-hidden />
               {open ? (
-                <DriverRouteMap line={roadLine} moving={tripStarted && open.status === "en_route"} className="relative z-[1] h-full w-full" />
+                <DriverRouteMap
+                  line={roadLine}
+                  moving={tripStarted && open.status === "en_route"}
+                  fitPadBottom={embed ? 300 : 160}
+                  className="relative z-[1] h-full w-full"
+                />
               ) : (
                 <DriverRouteMap line={null} focus={DRIVER_PARK} fitPadBottom={280} className="relative z-[1] h-full w-full" />
               )}
             </div>
           </div>
 
-          <div className="relative z-20 flex w-full shrink-0 flex-col lg:max-w-[480px] lg:border-l lg:border-[var(--driver-line)]">
+          <div className={cn("relative z-20 flex w-full shrink-0 flex-col lg:max-w-[480px] lg:border-l lg:border-[var(--driver-line)]", embed && "absolute inset-x-0 bottom-0 max-h-[70%] min-h-0 overflow-hidden")}>
             {!embed ? (
               <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pt-4">
                 <div className="min-w-0">
@@ -328,12 +333,10 @@ export function DriverConsole({
 
             <section
               className={cn(
-                "sheet sheet-solid sheet-enter flex shrink-0 flex-col overflow-hidden px-5 pt-1",
+                "sheet sheet-solid sheet-enter flex min-h-0 flex-col overflow-hidden px-5 pt-1",
                 embed
-                  ? showDone
-                    ? "max-h-[82%] pb-4"
-                    : "max-h-[62%] pb-4"
-                  : "max-h-[58dvh] pb-[max(16px,env(safe-area-inset-bottom))] lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0",
+                  ? "min-h-0 flex-1 pb-3"
+                  : "max-h-[58dvh] shrink-0 pb-[max(16px,env(safe-area-inset-bottom))] lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0",
               )}
             >
               <div className="sheet-handle lg:hidden" aria-hidden />
@@ -374,7 +377,7 @@ export function DriverConsole({
                     ) : null}
                     <p className="mt-3 truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
                     <PickupEta ride={open} />
-                    <p className="mt-2 text-[15px] leading-snug text-[var(--driver-text-2)]">
+                    <p className="mt-2 text-[15px] leading-6 text-[var(--driver-text-2)]" data-testid="driver-scenic-line">
                       {scenicDeltaLabel(open)} · {activeRouteName(open, routeOverride)}
                     </p>
                     <p className="mt-3 text-[16px] leading-snug">{shortDriverBrief(open.plan?.brief)}</p>
