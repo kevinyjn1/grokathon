@@ -76,6 +76,9 @@ class Customer(Desk):
         if path == "/stage":
             self.serve_file("stage.html")
             return
+        if path == "/phone":
+            self.serve_file("phone.html")
+            return
         if path == "/kit":
             self.serve_file("kit.html")
             return

@@ -26,6 +26,481 @@ const say = document.getElementById("say");
 const replies = document.getElementById("replies");
 const startSay = document.getElementById("start-say");
 const destSay = document.getElementById("dest-say");
+const HEAR_LINE = "I couldn't hear you. Type it, or use the microphone on the keyboard.";
+
+let voiceOn = true;
+let voiceMode = "";
+let unlocked = false;
+let voicesReady = false;
+let announced = "";
+let pendingSpeak = "";
+let speakToken = 0;
+let liveUtter = "";
+let speaking = false;
+let cancelledAt = 0;
+let handsFree = false;
+let fromVoice = false;
+let hearing = false;
+let sessionOpen = false;
+let recognition = null;
+let liveMic = null;
+let heardFinal = "";
+let heardInterim = "";
+let sendTimer = null;
+let silenceTimer = null;
+let listenTimer = null;
+let sendOnEnd = false;
+let dropOnEnd = false;
+let failedHear = false;
+let queuedLine = "";
+let keepSheet = false;
+let searchGen = 0;
+
+try { voiceOn = localStorage.getItem("longway-voice") !== "off"; } catch (error) { voiceOn = true; }
+
+function isSafari() {
+  const ua = navigator.userAgent || "";
+  return /Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/.test(ua);
+}
+
+function norm(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function storeVoice(on) {
+  try { localStorage.setItem("longway-voice", on ? "on" : "off"); } catch (error) { /* keep the choice for this visit */ }
+}
+
+function paintSpeaker() {
+  const button = document.getElementById("speaker");
+  if (!button) return;
+  button.classList.toggle("off", !voiceOn);
+  button.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+}
+
+function ensureVoiceMark() {
+  const who = document.getElementById("who");
+  if (!who || document.getElementById("voice-mark")) return;
+  const mark = document.createElement("span");
+  mark.id = "voice-mark";
+  mark.className = "voice-mark";
+  mark.hidden = true;
+  const bars = document.createElement("span");
+  bars.className = "bars";
+  bars.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 5; i += 1) bars.appendChild(document.createElement("i"));
+  const word = document.createElement("span");
+  word.id = "voice-word";
+  word.className = "t12";
+  mark.append(bars, word);
+  who.appendChild(mark);
+}
+
+function paintVoice(mode) {
+  voiceMode = mode || "";
+  ensureVoiceMark();
+  const mark = document.getElementById("voice-mark");
+  const who = document.getElementById("who");
+  if (!mark || !who) return;
+  mark.hidden = !voiceMode;
+  mark.classList.toggle("is-listening", voiceMode === "listening");
+  const word = document.getElementById("voice-word");
+  if (word) word.textContent = voiceMode === "listening" ? "Listening" : voiceMode === "speaking" ? "Speaking" : "";
+  const intro = phase === "intro";
+  who.hidden = intro && !voiceMode;
+  const name = who.querySelector(".who-name");
+  if (name) name.hidden = intro;
+  if (intro) {
+    document.getElementById("work-dot").hidden = true;
+    document.getElementById("secs").hidden = true;
+  }
+  requestAnimationFrame(sizeSheet);
+}
+
+function bindVoices() {
+  if (!window.speechSynthesis) return;
+  window.speechSynthesis.addEventListener("voiceschanged", function () { voicesReady = true; });
+}
+
+function applyVoice(utter) {
+  utter.rate = 1;
+  utter.lang = "en-US";
+  if (!voicesReady || !window.speechSynthesis) return;
+  const voices = window.speechSynthesis.getVoices();
+  let pick = null;
+  voices.forEach(function (voice) {
+    if (!pick && voice.name === "Samantha") pick = voice;
+  });
+  voices.forEach(function (voice) {
+    if (!pick && (voice.lang === "en-US" || voice.lang === "en_US")) pick = voice;
+  });
+  if (pick) utter.voice = pick;
+}
+
+function asks() {
+  if (searching) return true;
+  return phase === "where" || phase === "time" || phase === "mood" || phase === "talk" || phase === "ask" || phase === "intro" || phase === "choose";
+}
+
+function scheduleListen() {
+  clearTimeout(listenTimer);
+  if (!handsFree || !voiceOn || speaking || hearing || !asks()) return;
+  listenTimer = setTimeout(function () {
+    if (!handsFree || !voiceOn || speaking || hearing || sessionOpen || !asks()) return;
+    const field = activeField();
+    const button = field === startSay ? document.getElementById("start-mic") : field === destSay ? document.getElementById("dest-mic") : document.querySelector(".answer .mic");
+    startHearing(field, button);
+  }, 250);
+}
+
+function haltSpeech() {
+  speakToken += 1;
+  queuedLine = "";
+  liveUtter = "";
+  speaking = false;
+  clearTimeout(listenTimer);
+  if (window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (error) { /* already quiet */ }
+  }
+  cancelledAt = Date.now();
+  paintVoice(hearing ? "listening" : "");
+}
+
+function startUtterance(text) {
+  if (!text || !voiceOn || !window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") {
+    if (liveUtter === text) liveUtter = "";
+    return;
+  }
+  const token = ++speakToken;
+  liveUtter = text;
+  const wait = Math.max(0, 100 - (Date.now() - cancelledAt));
+  const run = function () {
+    if (token !== speakToken || !voiceOn) {
+      if (liveUtter === text) liveUtter = "";
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(text);
+    applyVoice(utter);
+    utter.onstart = function () {
+      if (token !== speakToken) return;
+      speaking = true;
+      paintVoice("speaking");
+    };
+    const done = function () {
+      if (token !== speakToken) return;
+      speaking = false;
+      if (liveUtter === text) liveUtter = "";
+      paintVoice(hearing ? "listening" : "");
+      if (!hearing) scheduleListen();
+    };
+    utter.onend = done;
+    utter.onerror = done;
+    try { window.speechSynthesis.speak(utter); }
+    catch (error) { done(); }
+  };
+  if (wait) setTimeout(run, wait);
+  else run();
+}
+
+function speakNow(text) {
+  clearTimeout(listenTimer);
+  if (!voiceOn) {
+    liveUtter = "";
+    return;
+  }
+  if (hearing || sessionOpen) {
+    queuedLine = text;
+    liveUtter = text;
+    dropOnEnd = true;
+    if (!isSafari() && recognition) {
+      try { recognition.stop(); } catch (error) { /* the end event still speaks the next line */ }
+    }
+    return;
+  }
+  if (speaking || (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending))) {
+    try { window.speechSynthesis.cancel(); } catch (error) { /* replaced below */ }
+    cancelledAt = Date.now();
+    speaking = false;
+  }
+  startUtterance(text);
+}
+
+function considerSpeech(text) {
+  const next = String(text || "").trim();
+  if (next === announced) return;
+  announced = next;
+  if (!next) return;
+  if (!unlocked || !voiceOn) {
+    pendingSpeak = next;
+    return;
+  }
+  pendingSpeak = "";
+  speakNow(next);
+}
+
+function prime(silent) {
+  if (unlocked) return;
+  unlocked = true;
+  if (typeof SpeechSynthesisUtterance !== "function") return;
+  const text = !silent && voiceOn ? pendingSpeak : "";
+  pendingSpeak = "";
+  if (!text) {
+    new SpeechSynthesisUtterance("");
+    return;
+  }
+  startUtterance(text);
+}
+
+function waitPitch(text, token) {
+  const line = String(text || "").trim();
+  return new Promise(function (resolve) {
+    const started = Date.now();
+    function check() {
+      if (token !== introToken || !line || !voiceOn || liveUtter !== line) { resolve(); return; }
+      if (Date.now() - started > 20000) { resolve(); return; }
+      setTimeout(check, 80);
+    }
+    check();
+  });
+}
+
+function heardBox(field) {
+  let box = field.parentElement.querySelector(".heard");
+  if (!box) {
+    box = document.createElement("span");
+    box.className = "heard";
+    box.hidden = true;
+    field.insertAdjacentElement("afterend", box);
+  }
+  return box;
+}
+
+function paintHeard(field) {
+  const box = heardBox(field);
+  box.hidden = false;
+  box.replaceChildren();
+  const solid = document.createElement("span");
+  solid.className = "settled";
+  solid.textContent = heardFinal;
+  const soft = document.createElement("span");
+  soft.className = "arriving";
+  if (heardFinal && heardInterim) soft.textContent = " " + heardInterim;
+  else soft.textContent = heardInterim;
+  box.append(solid, soft);
+  field.value = (heardFinal + " " + heardInterim).trim();
+  field.classList.add("is-hearing");
+}
+
+function hideHeard(field) {
+  if (!field) return;
+  const box = field.parentElement.querySelector(".heard");
+  if (box) box.hidden = true;
+  field.classList.remove("is-hearing");
+}
+
+function markMic(button, on) {
+  document.querySelectorAll(".mic").forEach(function (node) {
+    node.classList.toggle("listening", !!(on && node === button));
+  });
+}
+
+function activeField() {
+  if (!document.getElementById("search").hidden) return editing === "start" ? startSay : destSay;
+  return say;
+}
+
+function controlFor(text) {
+  const want = norm(text);
+  if (!want) return null;
+  const root = document.getElementById("search").hidden ? document.getElementById("sheet") : document.getElementById("search");
+  const nodes = root.querySelectorAll("button.chip, button.main-btn, button.list-row, .from-row button");
+  for (let i = 0; i < nodes.length; i += 1) {
+    const button = nodes[i];
+    if (button.hidden || button.closest("[hidden]")) continue;
+    const named = button.querySelector("b");
+    const label = button.classList.contains("list-row") && named ? named.textContent : button.textContent;
+    if (norm(label) === want) return button;
+  }
+  return null;
+}
+
+function hearFail() {
+  if (failedHear) return;
+  failedHear = true;
+  hearing = false;
+  clearTimeout(silenceTimer);
+  clearTimeout(sendTimer);
+  sendTimer = null;
+  fact = HEAR_LINE;
+  const node = document.getElementById("fact");
+  if (node) node.textContent = fact;
+  markMic(null, false);
+  hideHeard(activeField());
+  paintVoice(speaking ? "speaking" : "");
+  const field = activeField();
+  keepSheet = true;
+  if (field) field.focus();
+  keepSheet = false;
+  if (!isSafari() && recognition && sessionOpen) {
+    try { recognition.abort(); } catch (error) { /* the session is already closing */ }
+  }
+}
+
+function deliver(field, text) {
+  const words = String(text || "").trim();
+  if (!words || !field) return;
+  clearTimeout(sendTimer);
+  sendTimer = null;
+  field.value = words;
+  fromVoice = true;
+  if (field !== say) {
+    editing = field === startSay ? "start" : "dest";
+    paintEnds();
+    const hit = controlFor(words);
+    fromVoice = false;
+    if (hit) { hit.click(); return; }
+    commitSearch(words);
+    return;
+  }
+  const hit = controlFor(words);
+  if (hit) { say.value = ""; fromVoice = false; hit.click(); return; }
+  if (!rideId && phase === "where") {
+    fromVoice = false;
+    showSearch("dest");
+    destSay.value = words;
+    editing = "dest";
+    commitSearch(words);
+    return;
+  }
+  onSend({ preventDefault: function () {} });
+}
+
+function startHearing(field, button) {
+  const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Ctor) { hearFail(); return; }
+  if (sessionOpen && isSafari()) return;
+  if (speaking || liveUtter) haltSpeech();
+  clearTimeout(sendTimer);
+  sendTimer = null;
+  clearTimeout(listenTimer);
+  failedHear = false;
+  sendOnEnd = false;
+  dropOnEnd = false;
+  queuedLine = "";
+  heardFinal = "";
+  heardInterim = "";
+  liveMic = button;
+  let session;
+  try { session = new Ctor(); }
+  catch (error) { hearFail(); return; }
+  recognition = session;
+  session.lang = "en-US";
+  session.interimResults = true;
+  session.continuous = false;
+  session.onstart = function () {
+    if (recognition !== session) return;
+    sessionOpen = true;
+    hearing = true;
+    handsFree = true;
+    markMic(button, true);
+    paintVoice("listening");
+    paintHeard(field);
+  };
+  session.onresult = function (event) {
+    if (recognition !== session || failedHear || dropOnEnd) return;
+    heardFinal = "";
+    heardInterim = "";
+    for (let i = 0; i < event.results.length; i += 1) {
+      const piece = event.results[i][0] ? event.results[i][0].transcript : "";
+      if (event.results[i].isFinal) heardFinal = (heardFinal + " " + piece).trim();
+      else heardInterim = (heardInterim + " " + piece).trim();
+    }
+    if (heardFinal || heardInterim) clearTimeout(silenceTimer);
+    paintHeard(field);
+  };
+  session.onerror = function () {
+    if (recognition !== session || dropOnEnd) return;
+    hearFail();
+  };
+  session.onend = function () {
+    if (recognition !== session) return;
+    const text = (heardFinal + " " + heardInterim).trim();
+    sessionOpen = false;
+    hearing = false;
+    clearTimeout(silenceTimer);
+    markMic(null, false);
+    hideHeard(field);
+    const sendNow = sendOnEnd;
+    const dropped = dropOnEnd;
+    sendOnEnd = false;
+    dropOnEnd = false;
+    if (!dropped && !failedHear) field.value = text;
+    paintVoice(speaking ? "speaking" : "");
+    if (dropped) {
+      failedHear = false;
+      const next = queuedLine;
+      queuedLine = "";
+      if (next) startUtterance(next);
+      return;
+    }
+    if (failedHear) return;
+    if (!text) {
+      if (!sendNow) hearFail();
+      return;
+    }
+    sendTimer = setTimeout(function () { deliver(field, field.value.trim() || text); }, sendNow ? 0 : 1000);
+  };
+  silenceTimer = setTimeout(function () {
+    if (recognition !== session || dropOnEnd) return;
+    if (!heardFinal && !heardInterim) hearFail();
+  }, 8000);
+  try { session.start(); }
+  catch (error) { hearFail(); }
+}
+
+function onMic(event, field, button) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (sessionOpen && liveMic === button) {
+    if (isSafari()) return;
+    sendOnEnd = true;
+    dropOnEnd = false;
+    queuedLine = "";
+    try { recognition.stop(); }
+    catch (error) { hearFail(); }
+    return;
+  }
+  if (sessionOpen && isSafari()) return;
+  if (speaking || liveUtter) haltSpeech();
+  startHearing(field, button);
+}
+
+async function commitSearch(text) {
+  const token = ++searchGen;
+  clearTimeout(window._search);
+  const words = String(text || "").trim();
+  const field = editing === "start" ? startSay : destSay;
+  field.value = words;
+  let found = [];
+  if (words) {
+    try {
+      const body = await api("/api/places/search?q=" + encodeURIComponent(words));
+      found = body.places || [];
+    } catch (error) {
+      found = [];
+    }
+  }
+  if (token !== searchGen) return;
+  results = found;
+  paintResults();
+  const want = norm(words);
+  const rows = document.querySelectorAll("#search-results .list-row");
+  for (let i = 0; i < rows.length; i += 1) {
+    const named = rows[i].querySelector("b");
+    if (named && norm(named.textContent) === want) { rows[i].click(); return; }
+  }
+  if (results[0]) pickEnd(results[0]);
+}
 
 function riderKey() {
   const key = localStorage.getItem("longway-rider");
@@ -58,6 +533,8 @@ function address() {
   if (rideId) url.searchParams.set("ride", rideId);
   else url.searchParams.delete("ride");
   history.replaceState(null, "", url);
+  window.LongWayRideId = rideId || "";
+  if (document.body.classList.contains("phone-app") && rideId) localStorage.setItem("longway-ride", rideId);
   if (window.parent !== window) window.parent.postMessage({ type: "longway", rideId: rideId }, location.origin);
 }
 
@@ -422,11 +899,15 @@ function tripHead() {
 function paintWho(working) {
   const who = document.getElementById("who");
   const intro = phase === "intro";
-  who.hidden = intro;
+  who.hidden = intro && !voiceMode;
+  const name = who.querySelector(".who-name");
+  if (name) name.hidden = intro;
   document.getElementById("intro-title").hidden = !intro;
   document.getElementById("sentence").hidden = intro;
-  document.getElementById("work-dot").hidden = !working;
-  document.getElementById("secs").textContent = working && ride ? (ride.seconds || 0) + " s" : "";
+  document.getElementById("work-dot").hidden = intro || !working;
+  const secs = document.getElementById("secs");
+  secs.hidden = intro;
+  secs.textContent = !intro && working && ride ? (ride.seconds || 0) + " s" : "";
   const node = document.getElementById("sentence");
   node.textContent = current;
   node.classList.toggle("plain", phase === "choose");
@@ -436,6 +917,7 @@ function paintWho(working) {
   if (phase === "where" && !placing) say.placeholder = script.placeholderWhere;
   else if (phase === "choose") say.placeholder = script.placeholderRoute;
   else say.placeholder = script.placeholderSay;
+  considerSpeech(current);
 }
 
 function render() {
@@ -664,6 +1146,8 @@ function fresh() {
   quoteBody = null;
   phase = "where";
   current = "";
+  announced = "";
+  pendingSpeak = "";
   fact = "";
   results = [];
   startedIntro = false;
@@ -684,6 +1168,10 @@ function hold(ms) {
 
 function introSheet(option, countLabel) {
   phase = "intro";
+  const who = document.getElementById("who");
+  const name = who.querySelector(".who-name");
+  if (name) name.hidden = true;
+  who.hidden = !voiceMode;
   document.getElementById("route-name").textContent = option.name || "";
   document.getElementById("route-price").textContent = option.price != null ? "$" + option.price : "";
   const scenic = option.via && option.via.length;
@@ -703,6 +1191,7 @@ function introSheet(option, countLabel) {
   });
   viewChips(countLabel, "");
   requestAnimationFrame(sizeSheet);
+  considerSpeech(current);
 }
 
 function drawMini(path, at) {
@@ -802,6 +1291,8 @@ async function playIntro(onlyName) {
         if (token !== introToken) return;
       }
     }
+    await waitPitch(option.pitch || "", token);
+    if (token !== introToken) return;
     document.getElementById("minimap").hidden = true;
     document.getElementById("photo").hidden = true;
     document.getElementById("progress").style.width = "100%";
@@ -830,6 +1321,7 @@ async function playIntro(onlyName) {
       });
     }
     await hold(reduced ? 3000 : 0);
+    await waitPitch(current, token);
   }
   if (token !== introToken) return;
   finishIntro();
@@ -850,11 +1342,16 @@ function replay(name) {
   playIntro(name);
 }
 
+let pollBusy = false;
 async function poll() {
+  if (pollBusy || document.hidden) return;
+  if (window.LongWayPhone && !window.LongWayPhone.allows("rider")) return;
   if (!rideId) return;
+  pollBusy = true;
   try {
     ride = await api("/api/rides/" + rideId);
   } catch (error) {
+    pollBusy = false;
     return;
   }
   const status = ride.status;
@@ -917,18 +1414,24 @@ async function poll() {
     } else if ((ride.seconds || 0) >= limit) fact = script.slow;
     render();
   }
+  if (window.LongWayPhone && ride) window.LongWayPhone.note(ride);
+  pollBusy = false;
 }
 
 function onSend(event) {
   event.preventDefault();
   const text = say.value.trim();
   if (!text) return;
+  if (!fromVoice) handsFree = false;
+  fromVoice = false;
+  const hit = controlFor(text);
+  if (hit) { say.value = ""; hit.click(); return; }
   if (phase === "time") answerTime(text, true);
   else if (phase === "mood") answerMood(text, true);
   else if (phase === "talk") answerTalk(text, true);
   else if (phase === "ask") sendReply(text);
   else if (phase === "choose") {
-    const found = (ride.options || []).find(function (item) { return item.name.toLowerCase() === text.toLowerCase(); });
+    const found = (ride.options || []).find(function (item) { return norm(item.name) === norm(text); });
     if (found) { selected = found.name; say.value = ""; render(); }
   }
 }
@@ -1012,6 +1515,17 @@ function phaseFromRide() {
 async function boot() {
   const framed = params.get("frame");
   if (framed) document.getElementById("shell").classList.add("frame");
+  if (!rideId && document.body.classList.contains("phone-app")) {
+    try {
+      const listed = await api("/api/rides");
+      const key = riderKey();
+      const open = (listed.rides || []).find(function (item) { return item.riderKey === key && item.status !== "completed"; });
+      rideId = open ? open.id : (localStorage.getItem("longway-ride") || "");
+    } catch (error) {
+      rideId = localStorage.getItem("longway-ride") || "";
+    }
+  }
+  window.LongWayRideId = rideId || "";
   script = await api("/bot/script.json");
   config = await api("/api/config");
   document.getElementById("search-title").textContent = script.planTitle;
@@ -1037,6 +1551,11 @@ async function boot() {
   setInterval(poll, 1000);
 }
 
+window.LongWayPoll = poll;
+window.LongWayRepaint = function () {
+  drawMap(ride && ride.chosen ? "choose" : (destination ? "quote" : "where"));
+};
+
 document.getElementById("answer").addEventListener("submit", onSend);
 say.addEventListener("keydown", function (event) {
   if (event.key !== "Enter") return;
@@ -1044,15 +1563,17 @@ say.addEventListener("keydown", function (event) {
   onSend(event);
 });
 say.addEventListener("focus", function () {
+  if (keepSheet) return;
   if (!rideId && phase === "where") showSearch("dest");
 });
 say.addEventListener("input", function () {
+  if (!fromVoice) handsFree = false;
   if (!rideId && phase === "where") {
     showSearch("dest");
     destSay.value = say.value;
     searchNow();
   } else if (phase === "choose" && say.value.trim()) {
-    const found = (ride.options || []).find(function (item) { return item.name.toLowerCase() === say.value.trim().toLowerCase(); });
+    const found = (ride.options || []).find(function (item) { return norm(item.name) === norm(say.value); });
     if (found && found.name !== selected) { selected = found.name; render(); }
   }
 });
@@ -1062,15 +1583,55 @@ document.getElementById("trip").addEventListener("click", function () {
 document.getElementById("back").addEventListener("click", closeSearch);
 document.getElementById("end-start").addEventListener("click", function () { editing = "start"; paintEnds(); startSay.focus(); searchNow(); });
 document.getElementById("end-dest").addEventListener("click", function () { editing = "dest"; paintEnds(); destSay.focus(); searchNow(); });
-startSay.addEventListener("input", function () { editing = "start"; paintEnds(); searchNow(); });
-destSay.addEventListener("input", function () { editing = "dest"; paintEnds(); searchNow(); });
+startSay.addEventListener("input", function () { if (!fromVoice) handsFree = false; editing = "start"; paintEnds(); searchNow(); });
+destSay.addEventListener("input", function () { if (!fromVoice) handsFree = false; editing = "dest"; paintEnds(); searchNow(); });
 function searchEnter(event) {
   if (event.key !== "Enter") return;
   event.preventDefault();
+  if (!fromVoice) handsFree = false;
+  const hit = controlFor(event.target.value);
+  if (hit) { hit.click(); return; }
   if (results[0]) pickEnd(results[0]);
 }
+function watchField(field) {
+  field.addEventListener("pointerdown", function () {
+    if (!sendTimer) return;
+    clearTimeout(sendTimer);
+    sendTimer = null;
+  });
+  field.addEventListener("keydown", function (event) {
+    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
+    if (event.key.length === 1 || event.key === "Backspace") handsFree = false;
+  });
+}
+watchField(say);
+watchField(startSay);
+watchField(destSay);
 startSay.addEventListener("keydown", searchEnter);
 destSay.addEventListener("keydown", searchEnter);
+document.querySelector(".answer .mic").addEventListener("click", function (event) { onMic(event, say, event.currentTarget); });
+document.getElementById("start-mic").addEventListener("click", function (event) { onMic(event, startSay, event.currentTarget); });
+document.getElementById("dest-mic").addEventListener("click", function (event) { onMic(event, destSay, event.currentTarget); });
+document.getElementById("speaker").addEventListener("click", function () {
+  voiceOn = !voiceOn;
+  storeVoice(voiceOn);
+  paintSpeaker();
+  if (!voiceOn) {
+    handsFree = false;
+    haltSpeech();
+  }
+});
+document.addEventListener("pointerdown", function (event) {
+  const mic = event.target.closest && event.target.closest(".mic");
+  const speaker = event.target.closest && event.target.closest("#speaker");
+  prime(!!(mic || (speaker && voiceOn)));
+}, true);
+document.addEventListener("keydown", function () { prime(false); }, true);
+window.addEventListener("pagehide", haltSpeech);
+window.addEventListener("beforeunload", haltSpeech);
+ensureVoiceMark();
+bindVoices();
+paintSpeaker();
 document.getElementById("locate").addEventListener("click", function () {
   if (mapsOn && pickup && LongMap.draw) drawMap(destination ? "quote" : "where");
   if (!rideId && (phase === "where" || !destination)) useMyLocation();

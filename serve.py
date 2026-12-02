@@ -14,6 +14,7 @@ TYPES = {
     ".json": "application/json",
     ".jpg": "image/jpeg",
     ".png": "image/png",
+    ".webmanifest": "application/manifest+json",
 }
 ALLOWED = {
     "index.html",
@@ -26,6 +27,11 @@ ALLOWED = {
     "stage.js",
     "ui.js",
     "maps.js",
+    "phone.html",
+    "phone.js",
+    "phone.css",
+    "manifest.webmanifest",
+    "apple-touch-icon.png",
     "bot/script.json",
     "route.json",
     "photos/arboretum.jpg",

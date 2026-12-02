@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" class="phone-root">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>The Long Way</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="phone.css">
+</head>
+<body class="phone-app">
+  <div class="iphone" id="shell">
+    <div class="safe-band"></div>
+    <div class="iphone-main" id="iphone-main">
+      <div class="tab-panel" data-tab="rider">
+        <div class="screen rider-screen" id="screen">
+          <div class="stage-map" id="view">
+            <div id="gmap"></div>
+            <div id="pano" hidden></div>
+            <div id="plain" hidden></div>
+            <img id="photo" alt="" hidden>
+            <div class="progress" id="progress" hidden></div>
+            <button class="map-btn speaker" id="speaker" type="button" aria-label="Speaker">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+            <button class="map-btn locate" id="locate" type="button" aria-label="My location">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+            <span class="view-chip" id="view-chip" hidden></span>
+            <span class="place-chip" id="place-chip" hidden></span>
+            <svg class="minimap" id="minimap" viewBox="0 0 88 88" hidden></svg>
+          </div>
+          <section class="sheet" id="sheet">
+            <div class="grabber" aria-hidden="true"></div>
+            <div class="sheet-body" id="sheet-body">
+              <p class="t13 muted" id="map-key" hidden></p>
+              <button class="trip" id="trip" type="button" hidden>
+                <b id="trip-name"></b>
+                <span id="trip-meta"></span>
+              </button>
+              <div class="who" id="who">
+                <span class="work-dot" id="work-dot" hidden></span>
+                <span class="t12 who-name">Grok</span>
+                <span class="secs" id="secs"></span>
+              </div>
+              <div class="intro-title" id="intro-title" hidden>
+                <p class="sentence" id="route-name"></p>
+                <b class="t17" id="route-price"></b>
+              </div>
+              <p class="sentence" id="sentence"></p>
+              <p class="fact t13 muted" id="fact"></p>
+              <div id="replies"></div>
+            </div>
+            <form class="answer" id="answer">
+              <input id="say" autocomplete="off" enterkeyhint="send">
+              <button class="mic" type="button" aria-label="Microphone">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+              </button>
+            </form>
+          </section>
+          <section class="search-screen" id="search" hidden>
+            <header class="search-head">
+              <button class="back" id="back" type="button" aria-label="Back">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <h1 class="t17" id="search-title">Plan your ride</h1>
+            </header>
+            <div class="ends" id="ends">
+              <div class="end" id="end-start">
+                <i class="ring"></i>
+                <input id="start-say" autocomplete="off" enterkeyhint="search">
+                <button class="mic tiny" id="start-mic" type="button" aria-label="Microphone" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <div class="end" id="end-dest">
+                <i class="sq"></i>
+                <input id="dest-say" autocomplete="off" enterkeyhint="search">
+                <button class="mic tiny" id="dest-mic" type="button" aria-label="Microphone" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="search-results"></div>
+          </section>
+        </div>
+      </div>
+      <div class="tab-panel" data-tab="grok" hidden>
+        <div class="phone-grok" id="phone-grok">
+          <header class="grok-head">
+            <h1 class="t22">Grok</h1>
+            <span class="pill idle" id="pg-pill">Idle</span>
+          </header>
+          <div class="diagram-card">
+            <div class="diagram" id="pg-diagram">
+              <div class="cols"><span>Customer app</span><span>Grok Bot</span><span>Crew app</span></div>
+              <div class="arrow to-grok" data-arrow="booking"><i></i><b>ride request</b></div>
+              <div class="arrow from-grok" data-arrow="drive"><i></i><b>route options</b></div>
+              <div class="arrow from-crew" data-arrow="roster"><i></i><b>job and roster</b></div>
+              <div class="arrow to-crew" data-arrow="pickup"><i></i><b>driver, time and brief</b></div>
+            </div>
+          </div>
+          <article class="flow-card idle" id="card-intake" data-kind="intake"></article>
+          <article class="flow-card idle" id="card-dispatch" data-kind="dispatch"></article>
+        </div>
+      </div>
+      <div class="tab-panel" data-tab="crew" hidden>
+        <iframe id="crew-frame" title="Crew"></iframe>
+      </div>
+    </div>
+    <nav class="tabbar" id="tabbar">
+      <button type="button" class="tab on" data-tab="rider">
+        <span class="tab-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6-6.2 6-10a6 6 0 1 0-12 0c0 3.8 6 10 6 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/></svg>
+        </span>
+        <span class="t12">Rider</span>
+      </button>
+      <button type="button" class="tab" data-tab="grok">
+        <span class="tab-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.5 6.1L19.8 11 13.5 12.5 12 18.8 10.5 12.5 4.2 11l6.3-1.7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <i class="tab-dot signal" id="dot-grok" hidden></i>
+        </span>
+        <span class="t12">Grok</span>
+      </button>
+      <button type="button" class="tab" data-tab="crew">
+        <span class="tab-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9.8V4.2M7.1 15.4l3.4-2M16.9 15.4l-3.4-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <i class="tab-dot crew" id="dot-crew" hidden></i>
+        </span>
+        <span class="t12">Crew</span>
+      </button>
+    </nav>
+  </div>
+  <script src="ui.js"></script>
+  <script src="phone.js"></script>
+  <script src="maps.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -5,9 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Long Way crew</title>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="phone.css">
 </head>
 <body>
   <main class="alone" id="shell">
+    <div class="seg phone-switch" id="phone-switch" hidden>
+      <button type="button" data-view="driver" aria-pressed="true">Driver</button>
+      <button type="button" data-view="office">Office</button>
+    </div>
+    <div class="driver-picks" id="driver-picks" hidden></div>
     <div class="crew-row">
       <div class="board">
         <div class="board-head"><h1 class="t22">Jobs</h1><span class="t13 muted" id="job-count"></span></div>
@@ -24,7 +30,10 @@
             <p class="serif t22" id="dtime"></p>
             <p class="t13 muted" id="dsub"></p>
             <div id="dstrip"></div>
-            <div class="words" id="dwords"><b>From the office</b><p id="dbrief"></p></div>
+            <div class="words" id="dwords">
+              <div class="words-top"><b>From the office</b><button class="card-speaker" id="office-speaker" type="button" aria-label="Speaker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+              <p id="dbrief"></p>
+            </div>
             <p class="t13" id="dmark"></p>
             <p class="problem" id="derror" role="alert"></p>
             <button class="btn block" id="dact" type="button">Accept the job</button>

@@ -901,6 +901,7 @@ def present(ride, now=None, crew=False):
         )
     return {
         "id": ride["id"],
+        "riderKey": ride.get("rider_key") or "",
         "status": status,
         "step": step,
         "seconds": seconds,

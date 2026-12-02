@@ -33,6 +33,23 @@
     ready = new Promise((resolve) => {
       window.gm_authFailure = function () {
         failed = true;
+        const gmap = document.getElementById("gmap");
+        const panoNode = document.getElementById("pano");
+        const plain = document.getElementById("plain");
+        if (gmap) gmap.hidden = true;
+        if (panoNode) panoNode.hidden = true;
+        if (plain) {
+          plain.hidden = false;
+          if (!plain.childElementCount) {
+            plain.innerHTML = '<svg viewBox="0 0 390 700"><line x1="80" y1="220" x2="300" y2="120" stroke="#12251f" stroke-width="3" stroke-linecap="round"/><circle cx="80" cy="220" r="8" fill="#fff" stroke="#12251f" stroke-width="3"/><circle cx="300" cy="120" r="8" fill="#1f6f62" stroke="#fff" stroke-width="3"/></svg>';
+          }
+        }
+        const line = document.getElementById("map-key");
+        if (line) {
+          line.hidden = false;
+          line.textContent = "The map key does not allow this address yet. Add https://" + location.hostname + "/* to it.";
+        }
+        if (window.LongWayRepaint) window.LongWayRepaint();
         resolve(false);
       };
       const loader = function (g) {
@@ -212,6 +229,7 @@
   }
 
   function showMap() {
+    if (failed) return;
     document.getElementById("gmap").hidden = false;
     document.getElementById("pano").hidden = true;
     document.getElementById("plain").hidden = true;
@@ -565,7 +583,7 @@
     },
     showMap: showMap,
     draw: function (spec) {
-      if (!map) return false;
+      if (failed || !map) return false;
       bindLabel();
       showMap();
       clear();

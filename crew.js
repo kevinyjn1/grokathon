@@ -1,6 +1,14 @@
 const params = new URLSearchParams(location.search);
 const framed = params.get("frame") === "1";
+const phone = params.get("phone") === "1";
+let crewShown = !phone;
+let refreshBusy = false;
 if (framed) document.getElementById("shell").classList.add("frame", "crew");
+if (phone) {
+  document.documentElement.classList.add("as-phone", "view-driver");
+  document.getElementById("phone-switch").hidden = false;
+  document.getElementById("driver-picks").hidden = false;
+}
 
 let jobs = [];
 let drivers = [];
@@ -22,6 +30,7 @@ function remember() {
   if (selected) url.searchParams.set("driver", selected);
   else url.searchParams.delete("driver");
   if (framed) url.searchParams.set("frame", "1");
+  if (phone) url.searchParams.set("phone", "1");
   history.replaceState(null, "", url);
 }
 
@@ -114,7 +123,8 @@ function syncJobs() {
       done.innerHTML = '<i class="bar"></i><span class="job-main"><span class="t17">Finished tonight</span><span class="t13 muted" data-count></span></span>';
       box.appendChild(done);
     }
-    done.querySelector("[data-count]").textContent = finished.length === 1 ? "1 ride" : `${finished.length} rides`;
+    if (phone) done.querySelector(".t17").textContent = `Finished tonight: ${finished.length}`;
+    done.querySelector("[data-count]").textContent = phone ? "" : (finished.length === 1 ? "1 ride" : `${finished.length} rides`);
   }
   box.querySelectorAll(".job").forEach((row) => {
     if (!keep.has(row.dataset.id)) row.remove();
@@ -161,7 +171,77 @@ function shownJob() {
   return jobs.find((job) => job.driverName === selected && job.status === "completed") || null;
 }
 
+let briefToken = 0;
+let briefLive = false;
+let briefCancelledAt = 0;
+let crewVoicesReady = false;
+
+if (window.speechSynthesis) {
+  speechSynthesis.addEventListener("voiceschanged", () => { crewVoicesReady = true; });
+}
+
+function crewVoice(utter) {
+  utter.rate = 1;
+  utter.lang = "en-US";
+  if (!crewVoicesReady || !window.speechSynthesis) return;
+  const voices = speechSynthesis.getVoices();
+  const voice = voices.find((item) => item.name === "Samantha") || voices.find((item) => item.lang === "en-US");
+  if (voice) utter.voice = voice;
+}
+
+function stopBrief() {
+  briefToken += 1;
+  briefLive = false;
+  briefCancelledAt = Date.now();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const button = document.querySelector(".brief-speaker");
+  if (button) button.classList.remove("is-reading");
+}
+
+function ensureBriefSpeaker() {
+  const words = document.getElementById("dwords");
+  if (!words || words.querySelector(".brief-speaker")) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "brief-speaker";
+  button.setAttribute("aria-label", "Speaker");
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  words.appendChild(button);
+  button.addEventListener("click", () => {
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") return;
+    if (briefLive) {
+      stopBrief();
+      return;
+    }
+    const brief = (document.getElementById("dbrief").textContent || "").trim();
+    if (!brief) return;
+    const token = ++briefToken;
+    const utter = new SpeechSynthesisUtterance(brief);
+    crewVoice(utter);
+    utter.onstart = () => {
+      if (token !== briefToken) return;
+      briefLive = true;
+      button.classList.add("is-reading");
+    };
+    const done = () => {
+      if (token !== briefToken) return;
+      briefLive = false;
+      button.classList.remove("is-reading");
+    };
+    utter.onend = done;
+    utter.onerror = done;
+    const wait = Math.max(0, 100 - (Date.now() - briefCancelledAt));
+    const run = () => {
+      if (token !== briefToken) return;
+      speechSynthesis.speak(utter);
+    };
+    if (wait) setTimeout(run, wait);
+    else run();
+  });
+}
+
 function paintPhone() {
+  ensureBriefSpeaker();
   const job = shownJob();
   const screen = document.getElementById("dscreen");
   const driver = drivers.find((item) => item.name === selected);
@@ -221,6 +301,7 @@ function drawDriver(job) {
     holder.innerHTML = "";
     return;
   }
+  if (driverFailed) { plainDriver(holder, job); return; }
   const key = `${job.id}|${(job.path || []).length}`;
   if (driverMap && mapKey === key) return;
   mapKey = key;
@@ -285,7 +366,11 @@ function plainDriver(holder, job) {
 function loadDriverMap(key, holder) {
   if (driverReady) return driverReady;
   driverReady = new Promise((resolve) => {
-    window.gm_authFailure = function () { driverFailed = true; resolve(false); };
+    window.gm_authFailure = function () {
+      driverFailed = true;
+      plainDriver(holder, null);
+      resolve(false);
+    };
     const start = function (g) {
       var h, a, k, p = "The Google Maps JavaScript API", c = "google", l = "importLibrary", q = "__ib__", m = document, b = window;
       b = b[c] || (b[c] = {});
@@ -326,28 +411,66 @@ function jobCenter() {
   return { lat: 42.28, lng: -83.74 };
 }
 
+function syncPicks() {
+  const box = document.getElementById("driver-picks");
+  if (!box || !phone) return;
+  box.replaceChildren();
+  ["Maya", "Jonah", "Priya"].forEach((name) => {
+    const driver = drivers.find((item) => item.name === name);
+    if (!driver) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pick" + (name === selected ? " on" : "");
+    button.innerHTML = `<span class="avatar">${name.slice(0, 1)}</span><span>${name}</span>`;
+    button.addEventListener("click", () => {
+      selected = name;
+      remember();
+      syncJobs();
+      syncDrivers();
+      syncPicks();
+      paintPhone();
+    });
+    box.appendChild(button);
+  });
+}
+
+function tellParent() {
+  if (!phone || window.parent === window || !customerBase) return;
+  const waiting = jobs.some((job) => ["assigned", "accepted", "started"].includes(job.status));
+  window.parent.postMessage({ type: "longway-crew", waiting }, new URL(customerBase).origin);
+}
+
 async function refresh() {
-  const response = await fetch("/api/jobs");
-  if (!response.ok) return;
-  const body = await response.json();
-  jobs = body.jobs || [];
-  drivers = body.drivers || [];
-  const order = ["Maya", "Jonah", "Priya"];
-  drivers.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-  if (!selected || !drivers.some((driver) => driver.name === selected)) {
-    const assigned = newestAssigned();
-    selected = assigned ? assigned.driverName : (drivers[0] ? drivers[0].name : "");
+  if (refreshBusy || document.hidden) return;
+  if (phone && !crewShown) return;
+  refreshBusy = true;
+  try {
+    const response = await fetch("/api/jobs");
+    if (!response.ok) return;
+    const body = await response.json();
+    jobs = body.jobs || [];
+    drivers = body.drivers || [];
+    const order = ["Maya", "Jonah", "Priya"];
+    drivers.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+    if (!selected || !drivers.some((driver) => driver.name === selected)) {
+      const assigned = newestAssigned();
+      selected = assigned ? assigned.driverName : (drivers[0] ? drivers[0].name : "");
+    }
+    remember();
+    syncJobs();
+    syncDrivers();
+    syncPicks();
+    tellParent();
+    const current = shownJob();
+    if (!current || current.id !== shownId || (current && waitingBoard(current))) {
+      shownId = current ? current.id : "";
+      tickBase = current ? current.seconds : 0;
+      tickAt = Date.now();
+    }
+    paintPhone();
+  } finally {
+    refreshBusy = false;
   }
-  remember();
-  syncJobs();
-  syncDrivers();
-  const current = shownJob();
-  if (!current || current.id !== shownId || (current && waitingBoard(current))) {
-    shownId = current ? current.id : "";
-    tickBase = current ? current.seconds : 0;
-    tickAt = Date.now();
-  }
-  paintPhone();
 }
 
 function waitingBoard(job) {
@@ -451,12 +574,49 @@ document.getElementById("drivers").addEventListener("click", (event) => {
 });
 
 document.getElementById("dact").addEventListener("click", act);
+window.addEventListener("pagehide", stopBrief);
+window.addEventListener("beforeunload", stopBrief);
+
+window.addEventListener("message", (event) => {
+  if (!phone || !event.data || event.data.type !== "longway-visible") return;
+  if (customerBase) {
+    try {
+      if (event.origin !== new URL(customerBase).origin) return;
+    } catch (error) {
+      return;
+    }
+  }
+  crewShown = !!event.data.visible && !document.hidden;
+  if (crewShown) refresh();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!phone || document.hidden || !crewShown) return;
+  refresh();
+});
+
+const switcher = document.getElementById("phone-switch");
+if (switcher) {
+  switcher.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-view]");
+    if (!button) return;
+    const view = button.dataset.view;
+    document.documentElement.classList.toggle("view-office", view === "office");
+    document.documentElement.classList.toggle("view-driver", view === "driver");
+    switcher.querySelectorAll("button").forEach((item) => {
+      item.setAttribute("aria-pressed", item === button ? "true" : "false");
+    });
+  });
+}
 
 async function boot() {
-  document.getElementById("dclock").textContent = Desk.clockNow();
-  setInterval(() => { document.getElementById("dclock").textContent = Desk.clockNow(); }, 1000);
+  if (!phone) {
+    document.getElementById("dclock").textContent = Desk.clockNow();
+    setInterval(() => { document.getElementById("dclock").textContent = Desk.clockNow(); }, 1000);
+  }
   const health = await fetch("/api/health").then((response) => response.json());
   customerBase = health.customer || "";
+  if (!phone) crewShown = true;
   await refresh();
   setInterval(refresh, 2000);
 }
