@@ -155,15 +155,18 @@ export default function RideMapInner({
   function fitRoute(map: L.Map) {
     if (!isMapAlive(map, mountedRef.current)) return;
     const bounds = boundsRef.current;
-    const bottom = Math.max(EDGE_PAD, padBottomRef.current);
+    const size = map.getSize();
+    const bottom = Math.min(Math.max(EDGE_PAD, padBottomRef.current), Math.max(EDGE_PAD, size.y - 96));
     if (bounds.length > 1) {
       map.fitBounds(L.latLngBounds(bounds), {
         paddingTopLeft: [EDGE_PAD, 72],
         paddingBottomRight: [EDGE_PAD, bottom],
-        maxZoom: 14,
+        maxZoom: 15,
       });
     } else if (bounds.length === 1) {
-      map.setView(bounds[0], 14);
+      const zoom = 14;
+      const point = map.project(bounds[0], zoom);
+      map.setView(map.unproject(point.add([0, bottom / 2]), zoom), zoom, { animate: false });
     }
   }
 
@@ -325,7 +328,8 @@ export default function RideMapInner({
       scheduleFit(lineChanged);
     } else if (bounds.length === 1) {
       safeMapCall(map, mountedRef.current, (alive) => {
-        (alive as L.Map).setView(bounds[0], 14);
+        (alive as L.Map).invalidateSize();
+        fitRoute(alive as L.Map);
         drawPins();
       });
     } else if (bounds.length === 0) {

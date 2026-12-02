@@ -36,7 +36,7 @@ export function BackButton({
 }) {
   const place =
     anchor === "sheet"
-      ? "relative mb-3"
+      ? "relative self-start"
       : `fixed left-4 top-[max(16px,env(safe-area-inset-top))] ${layer === "player" ? "z-[1400]" : "z-[1100]"}`;
   const className = `${backClass} ${place}`;
   const content = (

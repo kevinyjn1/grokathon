@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { BackButton } from "@/components/back-button";
+import { GrokWait } from "@/components/grok-wait";
 import { SayField } from "@/components/voice/say-field";
 import { SpeakerToggle } from "@/components/voice/speaker-toggle";
 import { useSpeaker } from "@/components/voice/use-speaker";
@@ -11,7 +11,7 @@ import { campusPlaceByName } from "@/lib/campus-places";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
 import { nowPlaying, offerSong, prefetchWow, songWaiting, startSong, stopSong, subscribeNowPlaying, wowHit } from "@/lib/now-playing";
-import { stageAllowsCancel, stageAllowsTalk, stageCopy } from "@/lib/ride-stage";
+import { customerStage, stageAllowsCancel, stageAllowsTalk, stageCopy } from "@/lib/ride-stage";
 import { songRequest, stopRequest, type SongHit } from "@/lib/song";
 import { wantsCelebration } from "@/lib/celebration";
 import type { Ride } from "@/lib/types";
@@ -35,7 +35,6 @@ function trimGrok(text: string) {
 export function RideScreen({
   rideId,
   embed = false,
-  onBack,
 }: {
   rideId: string;
   embed?: boolean;
@@ -54,6 +53,17 @@ export function RideScreen({
   const { on: speakerOn, toggle: toggleSpeaker, speak } = useSpeaker();
   const spoken = useRef("");
   const speakerWasOn = useRef(false);
+  const [findingStarted, setFindingStarted] = useState<number | null>(null);
+  const [foundIn, setFoundIn] = useState<number | null>(null);
+  const stageName = ride ? customerStage(ride, now) : null;
+  if (stageName === "finding" && findingStarted == null) {
+    setFindingStarted(now);
+  } else if (stageName && stageName !== "finding" && findingStarted != null && foundIn == null) {
+    const latency = ride?.decision.dispatch?.latencyMs;
+    setFoundIn(
+      latency != null ? Math.max(1, Math.round(latency / 1000)) : Math.max(1, Math.round((now - findingStarted) / 1000)),
+    );
+  }
   const latestGrok = ride?.messages.filter((message) => message.from === "grok").at(-1)?.text ?? "";
   const grokLine = trimGrok(latestGrok || ride?.scenic?.changeLine || "");
 
@@ -106,7 +116,21 @@ export function RideScreen({
 
   const routeId = ride?.scenic?.routeId || ride?.plan?.routeId || null;
   const route = routeId ? getRoute(routeId) : null;
-  const stops = useMemo(() => (ride?.scenic?.stops ?? []).slice(0, 3), [ride?.scenic?.stops]);
+  const stops = useMemo(() => {
+    const fromPlace = campusPlaceByName(ride?.scenic?.pickupName ?? ride?.pickup);
+    const toPlace = campusPlaceByName(ride?.scenic?.destinationName ?? ride?.destination);
+    if (!fromPlace || !toPlace) return (ride?.scenic?.stops ?? []).slice(0, 2);
+    return [fromPlace, toPlace].map((place) => ({
+      id: place.id,
+      name: place.name,
+      short: place.name,
+      lat: place.lat,
+      lng: place.lng,
+      tags: [] as string[],
+      blurb: "",
+      photo: { kind: "gradient" as const, from: "#161618", to: "#1f1f22" },
+    }));
+  }, [ride]);
   const polyline = ride?.scenic?.polyline ?? route?.coordinates ?? null;
   const moving = ride ? rideIsMoving(ride) : false;
 
@@ -166,14 +190,9 @@ export function RideScreen({
     }
   }
 
-  function leave() {
-    if (onBack) onBack();
-  }
-
   if (error) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black px-5 text-ink">
-        {onBack ? <BackButton onClick={leave} /> : embed ? null : <BackButton href="/" />}
         <p>{error}</p>
         <ButtonLink href="/ride?new=1">Plan a ride</ButtonLink>
       </div>
@@ -183,7 +202,6 @@ export function RideScreen({
   if (!ride) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-black px-5 text-[15px] text-muted" aria-busy="true">
-        {onBack ? <BackButton onClick={leave} /> : embed ? null : <BackButton href="/" />}
         Loading your ride
       </div>
     );
@@ -199,34 +217,76 @@ export function RideScreen({
   const film = playableRouteId(ride.scenic?.routeId || ride.plan?.routeId);
 
   return (
-    <div className="night-stage rider-voice flex h-dvh flex-col bg-black text-ink">
-      {onBack ? <BackButton onClick={leave} /> : embed ? null : <BackButton href="/" />}
+    <div className="night-stage rider-voice relative h-dvh overflow-hidden bg-black text-ink" data-embed={embed ? "1" : "0"}>
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
-      <div className="relative min-h-0 flex-1 basis-0">
-        <div className="absolute inset-0">
-          <RideMap
-            routeId={routeId}
-            polyline={polyline}
-            stops={stops}
-            className="h-full w-full rounded-none"
-            testId="ride-map"
-            fitPadBottom={composerOpen ? 320 : 220}
-            moving={moving}
-            ends={fromPlace && toPlace ? [fromPlace, toPlace] : null}
-          />
-        </div>
+      <div className="absolute inset-0">
+        <RideMap
+          routeId={routeId}
+          polyline={polyline}
+          stops={stops}
+          className="h-full w-full rounded-none"
+          testId="ride-map"
+          fitPadBottom={400}
+          moving={moving}
+          ends={fromPlace && toPlace ? [fromPlace, toPlace] : null}
+          pinEnds
+        />
       </div>
 
       <section
         data-testid="ride-stage"
         data-stage={stage.stage}
-        className="z-20 shrink-0 overflow-hidden rounded-t-[28px] bg-[#0b0b0c] px-5 pt-5 pb-[max(16px,env(safe-area-inset-bottom))]"
+        className="sheet-rest absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden rounded-t-[28px] bg-[#0b0b0c] px-5 pb-[max(16px,env(safe-area-inset-bottom))]"
       >
+        {canCancel ? (
+          <div className="flex h-12 shrink-0 items-center gap-3">
+            {confirmCancel ? (
+              <>
+                <button
+                  type="button"
+                  className="text-[15px] font-semibold"
+                  disabled={sending}
+                  data-testid="cancel-ride"
+                  onClick={() => void cancelRide()}
+                >
+                  Cancel ride
+                </button>
+                <button
+                  type="button"
+                  className="text-[15px] font-semibold text-muted"
+                  onClick={() => setConfirmCancel(false)}
+                >
+                  Keep it
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="text-[15px] font-semibold"
+                data-testid="cancel-ride-ask"
+                onClick={() => setConfirmCancel(true)}
+              >
+                Cancel ride
+              </button>
+            )}
+          </div>
+        ) : null}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <p className="text-[13px] font-semibold tracking-[0.04em] text-muted uppercase">{stage.kicker}</p>
         <h1 data-testid="ride-status" aria-live="polite" className="mt-2 text-[32px] leading-[36px] font-semibold tracking-[-0.03em]">
           {stage.title}
         </h1>
-        <p className="mt-2 text-[17px] leading-snug text-[#d1d1d6]">{stage.line}</p>
+        {stage.stage === "finding" ? (
+          <div className="mt-3">
+            <GrokWait startedAt={findingStarted ?? now} answeredSeconds={null} />
+          </div>
+        ) : foundIn != null && stage.stage === "coming" ? (
+          <p className="mt-2 text-[17px] leading-6" data-testid="grok-wait">
+            Grok answered in {foundIn} s
+          </p>
+        ) : (
+          <p className="mt-2 text-[17px] leading-snug text-[#d1d1d6]">{stage.line}</p>
+        )}
         {grokLine ? (
           <p className="mt-3 text-[15px] leading-snug text-[#d1d1d6]" data-testid="grok-line">
             {grokLine}
@@ -276,38 +336,7 @@ export function RideScreen({
             Plan another ride
           </ButtonLink>
         ) : null}
-        {canCancel && !embed ? (
-          confirmCancel ? (
-            <div className="mt-3 flex gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-w-0 flex-1"
-                disabled={sending}
-                data-testid="cancel-ride"
-                onClick={() => void cancelRide()}
-              >
-                Cancel ride
-              </Button>
-              <button
-                type="button"
-                className="inline-flex h-12 shrink-0 items-center px-3 text-[15px] font-semibold text-muted"
-                onClick={() => setConfirmCancel(false)}
-              >
-                Keep it
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="mt-3 h-11 w-full text-[15px] font-semibold text-muted"
-              data-testid="cancel-ride-ask"
-              onClick={() => setConfirmCancel(true)}
-            >
-              Cancel ride
-            </button>
-          )
-        ) : null}
+        </div>
         {composerOpen ? (
           <form
             className="mt-3"

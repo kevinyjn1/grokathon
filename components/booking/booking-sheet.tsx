@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { BackButton } from "@/components/back-button";
+import { GrokWait } from "@/components/grok-wait";
 import { SayField } from "@/components/voice/say-field";
 import { SpeakerToggle } from "@/components/voice/speaker-toggle";
 import { useSpeaker } from "@/components/voice/use-speaker";
@@ -16,6 +17,7 @@ import { fareParts } from "@/lib/interpret";
 import { pickupEtaLabel } from "@/lib/pickup-eta";
 import type { RouteOption } from "@/lib/route-option-types";
 import { parseFeeling, parseSpareMinutes, type Feeling, type SpareLevel } from "@/lib/spare";
+import { agreedMinutes } from "@/lib/trip-minutes";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -129,7 +131,6 @@ export function BookingSheet({
   const [options, setOptions] = useState<RouteOption[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [tick, setTick] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [heldRideId, setHeldRideId] = useState<string | null>(null);
@@ -142,6 +143,17 @@ export function BookingSheet({
   const speakerWasOn = useRef(false);
   const [tourStep, setTourStep] = useState(0);
   const [locating, setLocating] = useState(false);
+  const [picker, setPicker] = useState<"from" | "to" | null>(null);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [waitStarted, setWaitStarted] = useState<number | null>(null);
+  const [answeredSeconds, setAnsweredSeconds] = useState<number | null>(null);
+  const roadCache = useRef(
+    new Map<string, { options: RouteOption[]; selectedId: string; roadMark: "grok" | "fallback" | null; heldRideId: string; seconds: number }>(),
+  );
+  const askGen = useRef(0);
+  const askKey = useRef("");
+  const askStarted = useRef(0);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -277,14 +289,6 @@ export function BookingSheet({
     };
   }, [from.id, to]);
 
-  const places = useMemo(() => {
-    const typed = draft.pickingFrom ? "" : draft.toQuery.trim().toLowerCase();
-    return filterCampusPlaces(draft.pickingFrom ? "" : draft.toQuery, CAMPUS_PLACES.length)
-      .filter((place) => (draft.pickingFrom ? true : place.id !== from.id))
-      .filter((place) => (to ? place.id !== to.id || !draft.pickingFrom : true))
-      .filter((place) => !typed || place.name.toLowerCase() !== typed);
-  }, [draft.pickingFrom, draft.toQuery, from.id, to]);
-
   const recommended = options.find((option) => option.id === selectedId) ?? options[0] ?? null;
 
   useEffect(() => {
@@ -301,23 +305,31 @@ export function BookingSheet({
         const ride = body.ride;
         if (stop || !ride?.scenic?.routeId || !ride.scenic.polyline) return;
         const option = optionFromRide(ride);
+        const mark = ride.decision?.road?.source ?? "grok";
+        const seconds = Math.max(1, Math.round((Date.now() - askStarted.current) / 1000));
         setOptions([option]);
         setSelectedId(option.id);
-        setRoadMark(ride.decision?.road?.source ?? "grok");
+        setRoadMark(mark);
+        setAnsweredSeconds(seconds);
         setPicking(false);
+        if (askKey.current) {
+          roadCache.current.set(askKey.current, {
+            options: [option],
+            selectedId: option.id,
+            roadMark: mark,
+            heldRideId,
+            seconds,
+          });
+        }
       } catch {
         if (!stop) setError("Could not load the road.");
       }
     };
     void pull();
     const timer = window.setInterval(() => void pull(), 700);
-    const moodTimer = window.setTimeout(() => setTick(1), 500);
-    const roadTimer = window.setTimeout(() => setTick(2), 1000);
     return () => {
       stop = true;
       window.clearInterval(timer);
-      window.clearTimeout(moodTimer);
-      window.clearTimeout(roadTimer);
     };
   }, [heldRideId, picking]);
 
@@ -325,21 +337,35 @@ export function BookingSheet({
     setDraft((current) => ({ ...current, ...next }));
   }
 
+  function answerKey(next: { spare: SpareLevel; feeling: Feeling | null; said: string | null }) {
+    return [from.id, to?.id ?? "", next.spare, next.feeling ?? "", (next.said ?? "").trim()].join("|");
+  }
+
   function onBack() {
-    if (draft.pickingFrom) {
+    if (picker) {
+      setPicker(null);
       patch({ pickingFrom: false });
       return;
     }
     if (draft.step === 1) {
+      if (embed) return;
       if (window.history.length > 1) router.back();
       else router.push("/");
+      return;
+    }
+    if (draft.step === 4 && picking) {
+      askGen.current += 1;
+      setPicking(false);
+      setHeldRideId(null);
+      setWaitStarted(null);
+      patch({ step: 3 });
       return;
     }
     if (draft.step === 4) setPicking(false);
     patch({ step: (draft.step - 1) as Step });
   }
 
-  function useCurrentLocation() {
+  function locatePickup() {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setError("This phone can't share its location.");
       return;
@@ -354,6 +380,7 @@ export function BookingSheet({
           setError("No stop near you. Pick one from the list.");
           return;
         }
+        setPicker(null);
         patch({
           fromId: nearest.id,
           pickingFrom: false,
@@ -371,7 +398,8 @@ export function BookingSheet({
 
   function choosePlace(place: CampusPlace) {
     setError(null);
-    if (draft.pickingFrom) {
+    setPicker(null);
+    if (picker === "from" || draft.pickingFrom) {
       patch({
         fromId: place.id,
         pickingFrom: false,
@@ -380,18 +408,43 @@ export function BookingSheet({
       });
       return;
     }
-    patch({ toId: place.id, toQuery: place.name, step: 2, pickingFrom: false, spare: null, feeling: null });
+    const same = draft.toId === place.id;
+    patch({
+      toId: place.id,
+      toQuery: place.name,
+      step: 2,
+      pickingFrom: false,
+      spare: same ? draft.spare : null,
+      feeling: same ? draft.feeling : null,
+    });
   }
 
   async function openReveal(next: { spare: SpareLevel; feeling: Feeling | null; said: string | null }) {
+    const key = answerKey(next);
+    const cached = roadCache.current.get(key);
+    setPicker(null);
+    setError(null);
+    patch({ spare: next.spare, feeling: next.feeling, said: next.said ?? "", step: 4, pickingFrom: false });
+    if (cached) {
+      setOptions(cached.options);
+      setSelectedId(cached.selectedId);
+      setRoadMark(cached.roadMark);
+      setHeldRideId(cached.heldRideId);
+      setAnsweredSeconds(cached.seconds);
+      setPicking(false);
+      return;
+    }
+    askGen.current += 1;
+    const gen = askGen.current;
+    askKey.current = key;
+    askStarted.current = Date.now();
+    setWaitStarted(askStarted.current);
+    setAnsweredSeconds(null);
     setOptions([]);
     setSelectedId(null);
-    setTick(0);
-    setError(null);
     setRoadMark(null);
     setHeldRideId(null);
     setPicking(true);
-    patch({ spare: next.spare, feeling: next.feeling, said: next.said ?? "", step: 4 });
     if (!to) {
       setPicking(false);
       setError("Choose a destination first.");
@@ -410,6 +463,7 @@ export function BookingSheet({
         }),
       });
       const body = (await response.json()) as { ride?: { rideId: string }; error?: string };
+      if (gen !== askGen.current) return;
       if (!response.ok || !body.ride) {
         setError(body.error ?? "Could not ask Grok.");
         setPicking(false);
@@ -417,6 +471,7 @@ export function BookingSheet({
       }
       setHeldRideId(body.ride.rideId);
     } catch {
+      if (gen !== askGen.current) return;
       setError("Could not ask Grok.");
       setPicking(false);
     }
@@ -538,11 +593,59 @@ export function BookingSheet({
   }, [speakerOn, speak, grokLine]);
 
   const showRoute = draft.step === 4 && !picking && Boolean(recommended);
-  const straightMinutes =
-    directMinutes ??
-    (recommended ? Math.max(1, recommended.durationMinutes - recommended.extraMinutes) : null);
-  const pad = draft.step === 4 ? 520 : draft.step === 1 ? 460 : 520;
-  const directLine = useRoadLine(null, to ? from : null, to);
+  const agreed = recommended
+    ? agreedMinutes(
+        Math.max(1, recommended.durationMinutes - recommended.extraMinutes),
+        recommended.routeId === "direct" ? 0 : recommended.extraMinutes,
+      )
+    : null;
+  const straightMinutes = agreed?.direct ?? directMinutes;
+  const pad = picker ? 700 : 400;
+  const showDirect = Boolean(to) && draft.step >= 2;
+  const directLine = useRoadLine(null, showDirect ? from : null, showDirect ? to : null);
+  const suggestions = CAMPUS_PLACES.filter((place) => place.id !== from.id).slice(0, 4);
+  const query = placeQuery.trim().toLowerCase();
+  const pickerPlaces = CAMPUS_PLACES.filter((place) => {
+    if (picker === "to" && place.id === from.id) return false;
+    if (picker === "from" && to && place.id === to.id) return false;
+    if (!query) return true;
+    return place.name.toLowerCase().includes(query) || place.id.includes(query);
+  });
+
+  useEffect(() => {
+    if (!picker) return;
+    const frame = window.requestAnimationFrame(() => searchRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [picker]);
+
+  function onHandlePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (draft.step !== 1) return;
+    const startY = event.clientY;
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    let moved = 0;
+    const move = (ev: PointerEvent) => {
+      moved = startY - ev.clientY;
+      if (moved > 28) {
+        setPlaceQuery("");
+        setPicker((current) => current ?? "to");
+      }
+      if (moved < -28) {
+        setPlaceQuery("");
+        setPicker(null);
+      }
+    };
+    const up = () => {
+      if (Math.abs(moved) < 8) {
+        setPlaceQuery("");
+        setPicker((current) => (current ? null : "to"));
+      }
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+  }
   const mapStops = [from, to].filter((place): place is CampusPlace => Boolean(place)).map(
     (place) => ({
       id: place.id,
@@ -564,33 +667,56 @@ export function BookingSheet({
       )}
       style={embed ? undefined : { top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}
     >
-      <BackButton onClick={onBack} />
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
+      {picker ? (
+        <button
+          type="button"
+          data-testid="map-collapse"
+          aria-label="Close the list"
+          className="absolute inset-x-0 top-0 z-30 h-[88px]"
+          onClick={() => {
+            setPlaceQuery("");
+            setPicker(null);
+          }}
+        />
+      ) : null}
       <div className="absolute inset-0">
         <div className="skeleton absolute inset-0" aria-hidden />
         <RideMap
           routeId={showRoute && recommended?.routeId !== "direct" ? recommended?.routeId : null}
-          polyline={showRoute ? recommended?.polyline ?? null : null}
+          polyline={showRoute ? recommended?.polyline ?? null : showDirect ? directLine : null}
           className="relative z-[1] h-full w-full rounded-none bg-transparent"
           testId="ride-map"
           fitPadBottom={pad}
           moving={false}
           pinEnds
-          stops={mapStops}
-          ends={to ? [from, to] : null}
+          stops={showDirect ? mapStops : mapStops.filter((stop) => stop.id === from.id)}
+          ends={showDirect ? [from, to!] : null}
           alts={showRoute && directLine ? [{ id: "direct", line: directLine }] : []}
         />
       </div>
 
       <section
-        className="sheet sheet-solid absolute inset-x-0 z-20 flex flex-col overflow-hidden px-4 pt-4 pb-[max(12px,env(safe-area-inset-bottom))]"
-        style={{
-          bottom: 0,
-          maxHeight: "calc(var(--vvh, 100dvh) - max(72px, env(safe-area-inset-top) + 56px))",
-        }}
+        className="sheet sheet-solid sheet-rest absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden px-4 pb-[max(12px,env(safe-area-inset-bottom))]"
+        data-expanded={picker && draft.step === 1 ? "1" : "0"}
         data-testid="booking-sheet"
         data-step={draft.step}
       >
+        <button
+          type="button"
+          data-testid="sheet-handle"
+          aria-expanded={Boolean(picker)}
+          aria-label={picker ? "Collapse the list" : "Expand the list"}
+          className="flex h-7 w-full shrink-0 items-center justify-center"
+          onPointerDown={onHandlePointerDown}
+        >
+          <span className="sheet-handle !m-0" />
+        </button>
+        {!(embed && draft.step === 1) ? (
+          <div className="mb-2 flex h-12 shrink-0 items-center">
+            <BackButton anchor="sheet" onClick={onBack} />
+          </div>
+        ) : null}
         {!ready ? (
           <div className="space-y-2" aria-busy="true" aria-label="Loading booking">
             <div className="skeleton h-7 w-40 rounded-[8px]" />
@@ -598,23 +724,68 @@ export function BookingSheet({
             <div className="skeleton h-11 w-full rounded-[12px]" />
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div key={draft.step} className="step-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {draft.step === 1 ? (
               <div className="space-y-1.5">
-                <h1 className="text-[22px] leading-7 font-medium">{draft.pickingFrom ? "Where from?" : "Where to?"}</h1>
-                <button
-                  type="button"
-                  data-testid="from-input"
-                  data-tap="1"
-                  className={choiceClass}
-                  aria-pressed={draft.pickingFrom}
-                  aria-expanded={draft.pickingFrom}
-                  onClick={() => patch({ pickingFrom: !draft.pickingFrom })}
-                >
-                  <span className="w-12 shrink-0 text-[15px] font-medium text-muted">From</span>
-                  <span className="min-w-0 truncate">{from.name}</span>
-                </button>
-                {draft.pickingFrom ? (
+                {picker === "from" ? (
+                  <label className="flex h-11 items-center rounded-[12px] border border-line bg-raised px-4">
+                    <span className="w-12 shrink-0 text-[15px] font-medium text-muted">From</span>
+                    <input
+                      ref={searchRef}
+                      data-testid="from-search"
+                      value={placeQuery}
+                      onChange={(event) => setPlaceQuery(event.target.value)}
+                      className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
+                      placeholder="Search a pickup"
+                      aria-label="Where from?"
+                    />
+                  </label>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="from-input"
+                    data-tap="1"
+                    className={choiceClass}
+                    aria-expanded={false}
+                    onClick={() => {
+                      setPlaceQuery("");
+                      setPicker("from");
+                    }}
+                  >
+                    <span className="w-12 shrink-0 text-[15px] font-medium text-muted">From</span>
+                    <span className="min-w-0 truncate">{from.name}</span>
+                  </button>
+                )}
+                {picker === "to" ? (
+                  <label className="flex h-11 items-center rounded-[12px] border border-line bg-raised px-4">
+                    <span className="w-12 shrink-0 text-[15px] font-medium text-muted">To</span>
+                    <input
+                      ref={searchRef}
+                      data-testid="to-input"
+                      value={placeQuery}
+                      onChange={(event) => setPlaceQuery(event.target.value)}
+                      className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
+                      placeholder="Search a place"
+                      aria-label="Where to?"
+                    />
+                  </label>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="to-input"
+                    data-tap="1"
+                    className={choiceClass}
+                    aria-expanded={false}
+                    onClick={() => {
+                      setPlaceQuery("");
+                      setPicker("to");
+                    }}
+                  >
+                    <span className="w-12 shrink-0 text-[15px] font-medium text-muted">To</span>
+                    <span className={cn("min-w-0 truncate", !to && "text-[#6e6e73]")}>{to?.name || "Search a place"}</span>
+                  </button>
+                )}
+                {picker === "from" ? (
                   <ul className="space-y-1.5" aria-label="Pickup">
                     <li>
                       <button
@@ -623,12 +794,12 @@ export function BookingSheet({
                         data-tap="1"
                         className={choiceClass}
                         disabled={locating}
-                        onClick={() => useCurrentLocation()}
+                        onClick={() => locatePickup()}
                       >
                         <span className="min-w-0 truncate">{locating ? "Finding you…" : "Current location"}</span>
                       </button>
                     </li>
-                    {places.map((place) => (
+                    {pickerPlaces.map((place) => (
                       <li key={place.id}>
                         <button
                           type="button"
@@ -645,40 +816,26 @@ export function BookingSheet({
                     ))}
                   </ul>
                 ) : (
-                  <>
-                    <label className="flex h-11 items-center rounded-[12px] border border-line bg-raised px-4">
-                      <span className="w-12 shrink-0 text-[15px] font-medium text-muted">To</span>
-                      <input
-                        data-testid="to-input"
-                        value={draft.toQuery}
-                        onChange={(event) => patch({ toQuery: event.target.value, toId: null, pickingFrom: false })}
-                        onFocus={() => patch({ pickingFrom: false })}
-                        className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
-                        placeholder="Search a place"
-                        aria-label="Where to?"
-                      />
-                    </label>
-                    <ul className="space-y-1.5" aria-label="Destination">
-                      {places.map((place) => (
-                        <li key={place.id}>
-                          <button
-                            type="button"
-                            data-testid="place-option"
-                            data-tap="1"
-                            data-place-id={place.id}
-                            className={choiceClass}
-                            onClick={() => choosePlace(place)}
-                          >
-                            <span className="min-w-0 truncate">{place.name}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    {draft.toQuery.trim() && places.length === 0 ? (
-                      <p className="text-[15px] text-muted">No matching stop.</p>
-                    ) : null}
-                  </>
+                  <ul className="space-y-1.5" aria-label="Destination">
+                    {(picker === "to" ? pickerPlaces : suggestions).map((place) => (
+                      <li key={place.id}>
+                        <button
+                          type="button"
+                          data-testid="place-option"
+                          data-tap="1"
+                          data-place-id={place.id}
+                          className={choiceClass}
+                          onClick={() => choosePlace(place)}
+                        >
+                          <span className="min-w-0 truncate">{place.name}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
+                {picker && query && pickerPlaces.length === 0 ? (
+                  <p className="text-[15px] text-muted">No matching stop.</p>
+                ) : null}
               </div>
             ) : null}
 
@@ -697,7 +854,8 @@ export function BookingSheet({
                     data-testid="spare-chip"
                     data-tap="1"
                     data-spare={item.id}
-                    className={choiceClass}
+                    aria-pressed={draft.spare === item.id}
+                    className={cn(choiceClass, draft.spare === item.id && "border-white")}
                     disabled={directMinutes == null}
                     onClick={() => {
                       setError(null);
@@ -721,7 +879,8 @@ export function BookingSheet({
                     data-testid="feeling-chip"
                     data-tap="1"
                     data-feeling={item.id}
-                    className={choiceClass}
+                    aria-pressed={draft.feeling === item.id}
+                    className={cn(choiceClass, draft.feeling === item.id && "border-white")}
                     onClick={() => {
                       if (draft.spare == null) return;
                       void openReveal({ spare: draft.spare, feeling: item.id, said: draft.said || null });
@@ -748,21 +907,15 @@ export function BookingSheet({
             {draft.step === 4 && (picking || !recommended) ? (
               <div className="space-y-3" aria-busy={picking} data-testid="picking-road">
                 <h1 className="text-[22px] leading-7 font-medium">Grok is picking your road</h1>
-                {["Reading your mood", "Checking roads", "Pricing"].map((label, index) => (
-                  <p key={label} className="flex items-center gap-3 text-[17px]">
-                    <span
-                      className={cn("inline-block h-2.5 w-2.5 rounded-full", tick >= index ? "bg-white" : "skeleton")}
-                      aria-hidden
-                    />
-                    <span className={tick >= index ? "text-ink" : "text-muted"}>{label}</span>
-                  </p>
-                ))}
+                <GrokWait startedAt={waitStarted ?? Date.now()} answeredSeconds={null} />
               </div>
             ) : null}
 
             {draft.step === 4 && !picking && recommended ? (
               <div className="space-y-2" data-testid="road-reveal">
-                <p className="text-[13px] font-medium text-muted">{roadMark === "fallback" ? "Fallback" : "Grok"}</p>
+                <p className="text-[13px] font-medium text-muted">
+                  {answeredSeconds != null ? `Grok answered in ${answeredSeconds} s` : roadMark === "fallback" ? "Fallback" : "Grok"}
+                </p>
                 <h1 className="text-[28px] leading-8 font-medium" data-testid="road-name">
                   {roadName(recommended)}
                 </h1>
@@ -770,7 +923,7 @@ export function BookingSheet({
                   {recommended.reason}
                 </p>
                 <p className="text-[17px] font-semibold tabular-nums" data-testid="road-minutes">
-                  {recommended.durationMinutes} min
+                  {agreed?.total ?? recommended.durationMinutes} min
                 </p>
                 <Price option={recommended} />
                 {pickupReady ? (
