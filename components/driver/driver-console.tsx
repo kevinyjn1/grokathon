@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/back-button";
 import { CrewRoster } from "@/components/driver/crew-roster";
 import { useDriverBoard } from "@/components/driver/use-driver-board";
@@ -111,7 +111,15 @@ function PickupEta({ ride }: { ride: Ride }) {
   );
 }
 
-export function DriverConsole({ embed = false, rideId = null }: { embed?: boolean; rideId?: string | null }) {
+export function DriverConsole({
+  embed = false,
+  rideId = null,
+  auto = false,
+}: {
+  embed?: boolean;
+  rideId?: string | null;
+  auto?: boolean;
+}) {
   const { board, open, openId, setOpenId, error, setError, pending, run } = useDriverBoard(rideId);
   const [robotaxi, setRobotaxi] = useState(false);
   const [keptSuggestionId, setKeptSuggestionId] = useState<string | null>(null);
@@ -119,6 +127,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
   const [arrivedLocal, setArrivedLocal] = useState(false);
   const [startedLocal, setStartedLocal] = useState(false);
   const [routeUpdated, setRouteUpdated] = useState(false);
+  const [manual, setManual] = useState(false);
 
   const queue = useMemo(
     () => (board?.rides ?? []).filter((ride) => ride.status !== "talking"),
@@ -192,6 +201,23 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
     : arrived
       ? "Start when the rider is in. The car stays until then."
       : "Drive to the pickup.";
+  const autoAction = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    autoAction.current = () => {
+      if (!open || pending || open.status === "done") return;
+      if (open.status === "assigned" && !open.accepted) void acceptRide();
+      else if (!arrived) void markArrived();
+      else if (!tripStarted) void startRide();
+      else void finishRide();
+    };
+  });
+
+  useEffect(() => {
+    if (!auto || manual) return;
+    const timer = window.setInterval(() => autoAction.current(), 3000);
+    return () => window.clearInterval(timer);
+  }, [auto, manual]);
 
   return (
     <div className={cn("driver-shell relative", embed ? "flex h-full min-h-0 flex-col" : "min-h-dvh")} data-testid="driver-console">
@@ -271,6 +297,11 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               <div className="flex items-center justify-between gap-3 px-5 pt-4">
                 <p className="min-w-0 truncate text-[14px] text-[var(--driver-text-2)]" data-testid="driver-identity">
                   {youAre}
+                  {auto && !manual ? (
+                    <span className="ml-2 text-[13px] font-semibold text-[#f5b544]" data-testid="driver-auto">
+                      Auto
+                    </span>
+                  ) : null}
                 </p>
                 <p className="shrink-0 text-[13px] text-[var(--driver-text-2)]" data-testid="driver-today">
                   Today ${todayEarnings}
@@ -465,7 +496,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
 
               {showQueue && open ? (
                 <div className="mt-3 shrink-0 border-t border-[var(--driver-line)] pt-3">
-                  <button type="button" className="driver-cta" disabled={pending} onClick={() => void acceptRide()} data-testid="accept-ride">
+                  <button type="button" className="driver-cta" disabled={pending} onClick={() => { setManual(true); void acceptRide(); }} data-testid="accept-ride">
                     Accept
                   </button>
                 </div>
@@ -474,15 +505,15 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               {showInRide && open ? (
                 <div className="mt-3 shrink-0 border-t border-[var(--driver-line)] pt-3">
                   {!arrived ? (
-                    <button type="button" className="driver-cta" disabled={pending} onClick={() => void markArrived()} data-testid="arrived">
+                    <button type="button" className="driver-cta" disabled={pending} onClick={() => { setManual(true); void markArrived(); }} data-testid="arrived">
                       Arrived
                     </button>
                   ) : !tripStarted ? (
-                    <button type="button" className="driver-cta" disabled={pending} onClick={() => void startRide()} data-testid="start-ride">
+                    <button type="button" className="driver-cta" disabled={pending} onClick={() => { setManual(true); void startRide(); }} data-testid="start-ride">
                       Start ride
                     </button>
                   ) : (
-                    <button type="button" className="driver-cta" disabled={pending} onClick={() => void finishRide()} data-testid="finish-ride">
+                    <button type="button" className="driver-cta" disabled={pending} onClick={() => { setManual(true); void finishRide(); }} data-testid="finish-ride">
                       Finish ride
                     </button>
                   )}

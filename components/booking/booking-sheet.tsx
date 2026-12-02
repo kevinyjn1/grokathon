@@ -116,6 +116,7 @@ const choiceClass =
 
 export function BookingSheet({
   embed = false,
+  tour = false,
   onBooked,
 }: {
   embed?: boolean;
@@ -140,6 +141,7 @@ export function BookingSheet({
   const { on: speakerOn, toggle: toggleSpeaker, speak } = useSpeaker();
   const spoken = useRef("");
   const speakerWasOn = useRef(false);
+  const [tourStep, setTourStep] = useState(0);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -162,6 +164,36 @@ export function BookingSheet({
     if (new URLSearchParams(window.location.search).get("embed") === "1") return;
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [draft, ready]);
+
+  useEffect(() => {
+    if (!tour || !ready || tourStep > 2) return;
+    const place = CAMPUS_PLACES.find((item) => item.id === "pierpont");
+    const timer = window.setTimeout(() => {
+      if (tourStep === 0 && place) {
+        setDraft((current) => ({
+          ...current,
+          toId: place.id,
+          toQuery: place.name,
+          step: 2,
+          pickingFrom: false,
+          spare: null,
+          feeling: null,
+        }));
+        setTourStep(1);
+        return;
+      }
+      if (tourStep === 1) {
+        setDraft((current) => ({ ...current, spare: 20, step: 3 }));
+        setTourStep(2);
+        return;
+      }
+      setTourStep(3);
+      void openReveal({ spare: 20, feeling: "tired", said: "I am tired" });
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // The tour advances one step per tick. openReveal reads the latest destination on the last tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tour, ready, tourStep]);
 
   useEffect(() => {
     if (embed) return;

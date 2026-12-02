@@ -11,9 +11,10 @@ import "@/components/demo/demo.css";
 import "./story-board.css";
 
 export function StoryBoard() {
-  const { state, setState, busy, clock, run, reset } = useDemoState();
+  const { state, setState, ready, busy, clock, reset } = useDemoState();
   const [crewName, setCrewName] = useState("");
   const [crewCar, setCrewCar] = useState("");
+  const [touring, setTouring] = useState(false);
 
   async function addDriver(event: FormEvent) {
     event.preventDefault();
@@ -52,16 +53,19 @@ export function StoryBoard() {
     }
   }
 
+  if (touring && ready && state.rideId && !state.riderBooking) setTouring(false);
   const riderSrc = useMemo(
     () =>
-      state.rideId && !state.riderBooking
-        ? `/ride?id=${state.rideId}&embed=1&shoot=1`
-        : "/ride?new=1&embed=1&shoot=1",
-    [state.rideId, state.riderBooking],
+      touring
+        ? "/ride?new=1&embed=1&tour=1&shoot=1"
+        : state.rideId && !state.riderBooking
+          ? `/ride?id=${state.rideId}&embed=1&shoot=1`
+          : "/ride?new=1&embed=1&shoot=1",
+    [state.rideId, state.riderBooking, touring],
   );
   const driverSrc = useMemo(() => {
     const held = state.rideId && state.ridePhase && state.ridePhase !== "requested";
-    return held ? `/driver?id=${state.rideId}&embed=1&shoot=1` : "/driver?embed=1&shoot=1";
+    return held ? `/driver?id=${state.rideId}&embed=1&shoot=1&auto=1` : "/driver?embed=1&shoot=1&auto=1";
   }, [state.rideId, state.ridePhase]);
 
   const status = state.rideStatus.filter((item) =>
@@ -74,6 +78,14 @@ export function StoryBoard() {
       ? minutesAsDriverMoves(state.pickupMinutes, state.pickupEtaAt, clock)
       : null;
   const pickupCopy = showPickup ? pickupEtaLabel(pickupLeft) : null;
+
+  if (!ready) {
+    return (
+      <div className="board">
+        <p className="p-8 text-[16px] text-white">Loading</p>
+      </div>
+    );
+  }
 
   return (
     <div className="board">
@@ -89,8 +101,17 @@ export function StoryBoard() {
           <button type="button" className="board-btn board-btn-ghost" data-testid="demo-reset" disabled={busy !== null} onClick={() => void reset()}>
             Reset
           </button>
-          <button type="button" className="board-btn board-btn-solid" data-testid="demo-run" disabled={busy !== null} onClick={() => void run()}>
-            {busy === "run" ? "Running…" : "Run a ride"}
+          <button
+            type="button"
+            className="board-btn board-btn-solid"
+            data-testid="demo-run"
+            disabled={busy !== null || touring}
+            onClick={() => {
+              setTouring(true);
+              void reset();
+            }}
+          >
+            {touring ? "Running…" : "Run a ride"}
           </button>
         </div>
       </header>
