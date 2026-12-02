@@ -138,6 +138,10 @@ export function BookingSheet({
   const [pickupMinutes, setPickupMinutes] = useState<number | null>(null);
   const [pickupReady, setPickupReady] = useState(false);
   const [directMinutes, setDirectMinutes] = useState<number | null>(null);
+  const [directPair, setDirectPair] = useState("");
+  const [directLate, setDirectLate] = useState(false);
+  const [directTry, setDirectTry] = useState(0);
+  const directCache = useRef(new Map<string, number>());
   const { on: speakerOn, toggle: toggleSpeaker, speak } = useSpeaker();
   const spoken = useRef("");
   const speakerWasOn = useRef(false);
@@ -244,6 +248,12 @@ export function BookingSheet({
     () => (draft.toId ? CAMPUS_PLACES.find((place) => place.id === draft.toId) ?? null : null),
     [draft.toId],
   );
+  const directKey = to?.id ? `${from.id}|${to.id}` : "";
+  if (directKey !== directPair) {
+    setDirectPair(directKey);
+    setDirectLate(false);
+    setDirectMinutes(directKey ? (directCache.current.get(directKey) ?? null) : null);
+  }
 
   useEffect(() => {
     let stop = false;
@@ -269,25 +279,33 @@ export function BookingSheet({
   }, [from.id]);
 
   useEffect(() => {
-    if (!to) return;
+    if (!to?.id) return;
+    const key = `${from.id}|${to.id}`;
+    if (directCache.current.has(key)) return;
     let stop = false;
-    const frame = window.requestAnimationFrame(() => {
-      if (!stop) setDirectMinutes(null);
-    });
+    const timer = window.setTimeout(() => {
+      if (!stop) setDirectLate(true);
+    }, 5000);
     void fetch(`/api/direct-minutes?pickupId=${from.id}&destinationId=${to.id}`, { cache: "no-store" })
       .then((response) => response.json())
       .then((body: { minutes?: number }) => {
         if (stop) return;
-        setDirectMinutes(typeof body.minutes === "number" ? body.minutes : null);
+        if (typeof body.minutes !== "number") {
+          setDirectLate(true);
+          return;
+        }
+        directCache.current.set(key, body.minutes);
+        setDirectMinutes(body.minutes);
+        setDirectLate(false);
       })
       .catch(() => {
-        if (!stop) setDirectMinutes(null);
+        if (!stop) setDirectLate(true);
       });
     return () => {
       stop = true;
-      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
     };
-  }, [from.id, to]);
+  }, [from.id, to?.id, directTry]);
 
   const recommended = options.find((option) => option.id === selectedId) ?? options[0] ?? null;
 
@@ -847,6 +865,22 @@ export function BookingSheet({
                     ? "Checking the direct drive."
                     : `Straight there is ${directMinutes} minutes. How much time can you spare for a nicer drive?`}
                 </h1>
+                {directMinutes == null && directLate ? (
+                  <button
+                    type="button"
+                    data-testid="direct-retry"
+                    data-tap="1"
+                    className="flex h-11 w-full items-center justify-center text-[17px] font-medium"
+                    onClick={() => {
+                      if (directKey) directCache.current.delete(directKey);
+                      setDirectMinutes(null);
+                      setDirectLate(false);
+                      setDirectTry((count) => count + 1);
+                    }}
+                  >
+                    Try again
+                  </button>
+                ) : null}
                 {SPARE_CHIPS.map((item) => (
                   <button
                     key={item.id}
