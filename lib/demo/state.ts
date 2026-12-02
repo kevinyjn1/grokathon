@@ -27,12 +27,16 @@ function approvedRoutes(): ApprovedRoute[] {
 }
 
 function latestRideId(metaRideId: string | null): string | null {
-  if (metaRideId) {
-    const hit = getDb().prepare("SELECT id FROM rides WHERE id = ?").get(metaRideId) as { id?: string } | undefined;
-    if (hit?.id) return hit.id;
+  if (!metaRideId) return null;
+  const hit = getDb().prepare("SELECT id, status, updated_at FROM rides WHERE id = ?").get(metaRideId) as
+    | { id?: string; status?: string; updated_at?: string }
+    | undefined;
+  if (!hit?.id) return null;
+  if (hit.status === "done") {
+    const updated = Date.parse(hit.updated_at ?? "");
+    if (!Number.isFinite(updated) || Date.now() - updated > 2 * 60 * 1000) return null;
   }
-  const row = getDb().prepare("SELECT id FROM rides ORDER BY created_at DESC LIMIT 1").get() as { id?: string } | undefined;
-  return row?.id ?? null;
+  return hit.id;
 }
 
 type ActivityRow = ReturnType<typeof listActivityRows>[number];
@@ -75,9 +79,7 @@ function sourceMark(source: "grok" | "fallback" | null, latencyMs: number | null
 }
 
 function clip(text: string) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= 110) return clean;
-  return `${clean.slice(0, 109)}…`;
+  return text.replace(/\s+/g, " ").trim();
 }
 
 function idleWorkflow(id: "intake" | "dispatch", title: string, labels: string[]): DemoWorkflow {
@@ -223,6 +225,7 @@ function buildDispatch(input: {
 /** Mirror the live ride row. Never advance on the wall clock alone. */
 function phaseFromRide(ride: Ride | null): RideStatusKey | null {
   if (!ride) return null;
+  if (ride.status === "awaiting_road") return "choosing";
   if (ride.status === "done") return "done";
   if (ride.status === "en_route") {
     const started = Date.parse(ride.updatedAt);
@@ -265,18 +268,19 @@ function buildRideStatus(ride: Ride | null, running: boolean): DemoRideStatus[] 
 }
 
 function buildReasoning(ride: Ride | null, running: boolean): DemoReasoning | null {
-  if (!running || !ride) return null;
+  if (!running || !ride || ride.status === "awaiting_road") return null;
   const routes = approvedRoutes();
   const river = routes.find((route) => route.id === "huron-river-drive") ?? null;
   const arb = routes.find((route) => route.id === "arb-and-river") ?? null;
-  const chosenId = ride.scenic?.routeId ?? ride.plan?.routeId ?? river?.id ?? null;
-  const chosen = chosenId ? routes.find((route) => route.id === chosenId) : river;
+  const chosenId = ride.scenic?.routeId ?? ride.plan?.routeId ?? null;
+  if (!chosenId) return null;
+  const chosen = routes.find((route) => route.id === chosenId) ?? null;
   const fastestMin =
     ride.scenic?.directMinutes ??
     (ride.scenic?.scenicMinutes != null && ride.scenic?.deltaMinutes != null
       ? Math.max(1, ride.scenic.scenicMinutes - ride.scenic.deltaMinutes)
       : 11);
-  const polyline = (chosen?.coordinates ?? river?.coordinates ?? ride.scenic?.polyline ?? []) as [number, number][];
+  const polyline = (chosen?.coordinates ?? ride.scenic?.polyline ?? []) as [number, number][];
 
   const known = chosenId ? routes.find((route) => route.id === chosenId) ?? null : null;
   const why = !known
