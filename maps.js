@@ -219,17 +219,27 @@
     if (map) google.maps.event.trigger(map, "resize");
   }
 
+  let cover = { top: 60, right: 24, bottom: 280, left: 24 };
+  let motionToken = 0;
+  let car = null;
+  let hybridTimer = 0;
+
+  function padding() {
+    return { top: cover.top, right: cover.right, bottom: cover.bottom, left: cover.left };
+  }
+
   function fit(points, zoom) {
     if (!map) return;
     google.maps.event.trigger(map, "resize");
-    if (zoom) {
+    if (zoom && points[0]) {
       map.setZoom(zoom);
-      if (points[0]) map.setCenter(points[0]);
+      map.setCenter(points[0]);
+      map.panBy(0, (cover.bottom - cover.top) / 2);
       return;
     }
     const bounds = new google.maps.LatLngBounds();
     points.forEach(function (point) { if (point) bounds.extend(point); });
-    if (!bounds.isEmpty()) map.fitBounds(bounds, 18);
+    if (!bounds.isEmpty()) map.fitBounds(bounds, padding());
   }
 
   function heading(from, to) {
@@ -256,6 +266,293 @@
       if (t < 1) requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
+  }
+
+  function stopMotion() {
+    motionToken += 1;
+    turnToken += 1;
+    if (hybridTimer) { clearTimeout(hybridTimer); hybridTimer = 0; }
+    if (car) { car.setMap(null); car = null; }
+  }
+
+  function roadMap() {
+    if (map) map.setMapTypeId("roadmap");
+  }
+
+  function hybridMap() {
+    if (!map) return;
+    map.setMapTypeId("hybrid");
+    let arrived = false;
+    const listen = map.addListener("tilesloaded", function () { arrived = true; });
+    hybridTimer = setTimeout(function () {
+      google.maps.event.removeListener(listen);
+      if (!arrived) roadMap();
+    }, 2500);
+  }
+
+  function measurePath(path) {
+    const out = [];
+    let dist = 0;
+    path.forEach(function (point, index) {
+      if (index) dist += havMeters(path[index - 1], point);
+      out.push({ point: point, dist: dist });
+    });
+    return out;
+  }
+
+  function havMeters(a, b) {
+    const r = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * r;
+    const dLng = (b.lng - a.lng) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+    return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  function pointAt(samples, dist) {
+    if (!samples.length) return null;
+    if (dist <= 0) return samples[0].point;
+    for (let i = 1; i < samples.length; i += 1) {
+      if (samples[i].dist >= dist) {
+        const prev = samples[i - 1];
+        const span = samples[i].dist - prev.dist || 1;
+        const t = (dist - prev.dist) / span;
+        return {
+          lat: prev.point.lat + (samples[i].point.lat - prev.point.lat) * t,
+          lng: prev.point.lng + (samples[i].point.lng - prev.point.lng) * t,
+        };
+      }
+    }
+    return samples[samples.length - 1].point;
+  }
+
+  function sliceTo(samples, dist) {
+    const out = [];
+    samples.forEach(function (item) {
+      if (item.dist <= dist) out.push(item.point);
+    });
+    const head = pointAt(samples, dist);
+    if (head) out.push(head);
+    return out.length > 1 ? out : samples.slice(0, 2).map(function (item) { return item.point; });
+  }
+
+  function nearestAlong(samples, place) {
+    let best = 0;
+    let bestDist = Infinity;
+    samples.forEach(function (item) {
+      const dist = havMeters(item.point, place);
+      if (dist < bestDist) { best = item.dist; bestDist = dist; }
+    });
+    return best;
+  }
+
+  function CarOverlay() {}
+
+  function bindCar() {
+    if (bindCar.done || !google.maps.OverlayView) return;
+    bindCar.done = true;
+    CarOverlay.prototype = new google.maps.OverlayView();
+    CarOverlay.prototype.onAdd = function () {
+      this.el = document.createElement("div");
+      this.el.className = "car-pin";
+      this.el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15v2h2v-2H5zm12 0v2h2v-2h-2zM6.2 11l1.2-3.2A2 2 0 0 1 9.3 6.5h5.4a2 2 0 0 1 1.9 1.3L18 11v4H6v-4z" fill="#1f6f62"/></svg>';
+      this.getPanes().overlayMouseTarget.appendChild(this.el);
+    };
+    CarOverlay.prototype.draw = function () {
+      if (!this.pos || !this.el) return;
+      const point = this.getProjection().fromLatLngToDivPixel(this.pos);
+      if (!point) return;
+      this.el.style.left = (point.x - 14) + "px";
+      this.el.style.top = (point.y - 14) + "px";
+    };
+    CarOverlay.prototype.move = function (pos) {
+      this.pos = new google.maps.LatLng(pos.lat, pos.lng);
+      this.draw();
+    };
+    CarOverlay.prototype.onRemove = function () {
+      if (this.el) this.el.remove();
+    };
+  }
+
+  function placeCar(pos) {
+    bindCar();
+    if (!car) {
+      car = new CarOverlay();
+      car.setMap(map);
+    }
+    car.move(pos);
+  }
+
+  function dotIcon(color, scale, opacity) {
+    return {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: scale,
+      fillColor: color,
+      fillOpacity: opacity,
+      strokeWeight: 0,
+    };
+  }
+
+  function driveRoute(spec) {
+    if (!map || !spec.path || spec.path.length < 2) return Promise.resolve(false);
+    const token = ++motionToken;
+    showMap();
+    clear();
+    if (spec.hybrid) hybridMap();
+    else roadMap();
+    if (spec.pickup) pin(spec.pickup, "pickup", spec.pickupName || "");
+    if (spec.destination) pin(spec.destination, "destination", spec.destinationName || "");
+    (spec.places || []).forEach(function (place) {
+      markers.push(new google.maps.Marker({
+        map: map,
+        position: place,
+        clickable: false,
+        icon: dotIcon(GREEN, 5, 1),
+        zIndex: 2,
+      }));
+      if (place.name) {
+        const label = new Label(new google.maps.LatLng(place.lat, place.lng), place.name);
+        label.setMap(map);
+        labels.push(label);
+      }
+    });
+    const samples = measurePath(spec.path);
+    const total = samples[samples.length - 1].dist || 1;
+    lines.push(new google.maps.Polyline({
+      map: map,
+      path: spec.path,
+      strokeOpacity: 0,
+      icons: [{ icon: dotIcon("#ffffff", 3.2, spec.hybrid ? 0.7 : 0.45), offset: "0", repeat: "16px" }],
+      zIndex: 1,
+    }));
+    const driven = new google.maps.Polyline({
+      map: map,
+      path: [spec.path[0]],
+      strokeColor: "#ffffff",
+      strokeOpacity: 1,
+      strokeWeight: 9,
+      icons: [{ icon: dotIcon(GREEN, 3.2, 1), offset: "0", repeat: "16px" }],
+      zIndex: 2,
+    });
+    lines.push(driven);
+    fit(spec.path, 0);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const ms = reduced ? 0 : (spec.ms || 4000);
+    return new Promise(function (resolve) {
+      if (!ms) {
+        driven.setPath(spec.path);
+        placeCar(spec.path[spec.path.length - 1]);
+        resolve(true);
+        return;
+      }
+      const started = performance.now();
+      function frame(now) {
+        if (token !== motionToken) { resolve(false); return; }
+        const t = Math.min(1, (now - started) / ms);
+        const dist = total * t;
+        driven.setPath(sliceTo(samples, dist));
+        placeCar(pointAt(samples, dist));
+        if (t < 1) requestAnimationFrame(frame);
+        else resolve(true);
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  function angDiff(a, b) {
+    return Math.abs((((a - b) % 360) + 540) % 360 - 180);
+  }
+
+  function signedDiff(from, to) {
+    return ((((to - from) % 360) + 540) % 360) - 180;
+  }
+
+  function holdPano() {
+    return new Promise(function (resolve) {
+      let statusOk = pano.getStatus && pano.getStatus() === google.maps.StreetViewStatus.OK;
+      let links = (pano.getLinks() || []).length > 0;
+      let finished = false;
+      function finish() {
+        if (finished) return;
+        finished = true;
+        google.maps.event.removeListener(statusListen);
+        google.maps.event.removeListener(linkListen);
+        setTimeout(resolve, 1500);
+      }
+      const statusListen = pano.addListener("status_changed", function () {
+        if (pano.getStatus() === google.maps.StreetViewStatus.OK) statusOk = true;
+        if (statusOk && links) finish();
+      });
+      const linkListen = pano.addListener("links_changed", function () {
+        links = true;
+        if (statusOk && links) finish();
+      });
+      if (statusOk && links) finish();
+      setTimeout(finish, 1500);
+    });
+  }
+
+  async function firstPano(point) {
+    const result = await service.getPanorama({ location: point, radius: 30, sources: ["outdoor"] });
+    const data = result.data || result;
+    const id = data.location && data.location.pano;
+    if (!id) return null;
+    pano.setPano(id);
+    pano.setVisible(true);
+    return data;
+  }
+
+  async function driveStreet(spec) {
+    if (!service || !pano || !spec.places || !spec.places.length) return false;
+    const token = ++motionToken;
+    document.getElementById("gmap").hidden = true;
+    document.getElementById("plain").hidden = true;
+    document.getElementById("photo").hidden = true;
+    document.getElementById("pano").hidden = false;
+    google.maps.event.trigger(pano, "resize");
+    const samples = measurePath(spec.path || []);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (let placeIndex = 0; placeIndex < spec.places.length; placeIndex += 1) {
+      if (token !== motionToken) return false;
+      const place = spec.places[placeIndex];
+      const along = samples.length ? nearestAlong(samples, place) : 0;
+      const startDist = Math.max(0, along - 120);
+      const start = samples.length ? pointAt(samples, startDist) : place;
+      let data = null;
+      try { data = await firstPano(start); } catch (error) { data = null; }
+      if (!data) return placeIndex === 0 ? false : true;
+      if (spec.onPlace) spec.onPlace(place, 0);
+      const steps = reduced ? 1 : 10;
+      for (let step = 0; step < steps; step += 1) {
+        if (token !== motionToken) return false;
+        const walked = startDist + (along + 80 - startDist) * (step / Math.max(1, steps - 1));
+        const here = samples.length ? pointAt(samples, walked) : place;
+        const ahead = samples.length ? pointAt(samples, walked + 30) : place;
+        let face = heading(here, ahead);
+        const toward = heading(here, place.lookAt || place);
+        if (havMeters(here, place) < 80) {
+          face += Math.max(-40, Math.min(40, signedDiff(face, toward)));
+        }
+        pano.setPov({ heading: face, pitch: 0 });
+        if (spec.onPlace) spec.onPlace(place, step / steps);
+        await holdPano();
+        if (reduced) break;
+        if (step % 4 === 3) {
+          const next = samples.length ? pointAt(samples, walked + 40) : ahead;
+          try { await firstPano(next); } catch (error) { break; }
+        } else {
+          const links = pano.getLinks() || [];
+          if (!links.length) break;
+          let best = links[0];
+          let bestDiff = 999;
+          links.forEach(function (link) {
+            const diff = angDiff(link.heading || 0, face);
+            if (diff < bestDiff) { best = link; bestDiff = diff; }
+          });
+          if (best && best.pano) pano.setPano(best.pano);
+        }
+      }
+    }
+    return true;
   }
 
   window.LongMap = {
@@ -337,6 +634,10 @@
         });
       }).catch(function () { return false; });
     },
-    stopTurn: function () { turnToken += 1; },
+    stopTurn: stopMotion,
+    cover: function (bottom) { cover.bottom = Math.max(24, bottom + 24); },
+    road: roadMap,
+    driveRoute: driveRoute,
+    driveStreet: driveStreet,
   };
 })();
