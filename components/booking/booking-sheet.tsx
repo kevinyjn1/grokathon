@@ -156,6 +156,34 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [draft, ready]);
 
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    let frame = 0;
+    const sync = () => {
+      const height = Math.round(viewport.height);
+      const offset = Math.round(viewport.offsetTop);
+      root.style.setProperty("--vvh", `${height}px`);
+      root.style.setProperty("--vv-top", `${offset}px`);
+      if (offset > 0 || window.innerHeight - height > 80) window.scrollTo(0, 0);
+    };
+    const onChange = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(sync);
+    };
+    sync();
+    viewport.addEventListener("resize", onChange);
+    viewport.addEventListener("scroll", onChange);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", onChange);
+      viewport.removeEventListener("scroll", onChange);
+      root.style.removeProperty("--vvh");
+      root.style.removeProperty("--vv-top");
+    };
+  }, []);
+
   const from = useMemo(
     () => CAMPUS_PLACES.find((place) => place.id === (draft.fromId || DEFAULT_FROM.id)) ?? DEFAULT_FROM,
     [draft.fromId],
@@ -454,7 +482,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   );
 
   return (
-    <div className="night-stage rider-voice relative h-dvh overflow-hidden bg-[#161618] text-ink">
+    <div className="night-stage rider-voice fixed inset-x-0 overflow-hidden bg-[#161618] text-ink" style={{ top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}>
       {embed ? null : <BackButton onClick={onBack} />}
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="absolute inset-0">
@@ -474,7 +502,11 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
       </div>
 
       <section
-        className="sheet sheet-solid absolute inset-x-0 bottom-0 z-20 flex max-h-[calc(100dvh-12px)] flex-col overflow-hidden px-4 pt-4 pb-[max(12px,env(safe-area-inset-bottom))]"
+        className="sheet sheet-solid absolute inset-x-0 z-20 flex flex-col overflow-hidden px-4 pt-4 pb-[max(12px,env(safe-area-inset-bottom))]"
+        style={{
+          bottom: 0,
+          maxHeight: "calc(var(--vvh, 100dvh) - max(72px, env(safe-area-inset-top) + 56px))",
+        }}
         data-testid="booking-sheet"
         data-step={draft.step}
       >
@@ -485,7 +517,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
             <div className="skeleton h-11 w-full rounded-[12px]" />
           </div>
         ) : (
-          <div className="min-h-0 overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {draft.step === 1 ? (
               <div className="space-y-1.5">
                 <h1 className="text-[22px] leading-7 font-medium">Where to?</h1>
