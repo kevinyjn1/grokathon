@@ -299,7 +299,7 @@ function speakNow(text) {
 
 function considerSpeech(text) {
   const next = String(text || "").trim();
-  if (!next || saidLines.has(next)) return;
+  if (!next || next === script.lost || saidLines.has(next)) return;
   saidLines.add(next);
   announced = next;
   if (!unlocked || !voiceOn) {
@@ -1663,9 +1663,6 @@ function render() {
   } else if (phase === "mood") {
     mode = "quote";
     chips(script.moodChips, function (label) { answerMood(label, false); });
-  } else if (phase === "talk") {
-    mode = "quote";
-    chips(script.talkChips, function (label) { answerTalk(label, false); });
   } else if (phase === "looking" || phase === "finding") {
     mode = phase === "finding" ? "chosen" : "quote";
     if (current !== script.another) {
@@ -1696,6 +1693,7 @@ function render() {
     });
   }
   if (["looking", "ask", "choose", "finding", "holding", "assigned", "accepted"].indexOf(phase) >= 0 && rideId) cancelControl();
+  resetControl();
   remember();
   sizeSheet();
   if (phase !== "intro") drawMap(mode);
@@ -1735,11 +1733,14 @@ function chooser() {
     row.addEventListener("click", function () {
       if (item.name === selected) return;
       selected = item.name;
+      if (item.path) drawMini(item.path, 1);
       render();
     });
     card.appendChild(row);
   });
   replies.appendChild(card);
+  const shown = options.find(function (option) { return option.name === selected; });
+  if (shown && shown.path) drawMini(shown.path, 1);
   if (selected) chooseActions();
 }
 
@@ -1834,23 +1835,54 @@ function answerTime(label, typed) {
   render();
 }
 
-function answerMood(label, typed) {
-  quoteBody.mood = typed ? "" : label;
-  quoteBody.saidMood = typed ? label : "";
-  setSentence(script.talk, "");
-  phase = "talk";
-  say.value = "";
-  render();
+function empathyLine(feeling) {
+  const key = String(feeling || "").trim().toLowerCase();
+  const lines = {
+    tired: script.empathyTired,
+    calm: script.empathyCalm,
+    glad: script.empathyGlad,
+    restless: script.empathyRestless,
+    quiet: script.empathyQuiet,
+  };
+  return lines[key] || script.empathyElse || "I hear you. I'll shape the ride around that.";
 }
 
-function answerTalk(label, typed) {
-  quoteBody.talk = typed ? "" : label;
-  quoteBody.saidTalk = typed ? label : "";
-  setSentence(script.looking, "");
-  fact = "";
+function whenSpoken(line) {
+  return new Promise(function (resolve) {
+    const started = Date.now();
+    let heard = false;
+    function tick() {
+      const active = speaking || !!currentPlayback || liveUtter === line || speechBusy;
+      if (active) heard = true;
+      const elapsed = Date.now() - started;
+      if (heard && !active) resolve();
+      else if (!voiceOn && elapsed > 700) resolve();
+      else if (!heard && elapsed > 1500) resolve();
+      else if (elapsed > 5000) resolve();
+      else setTimeout(tick, 120);
+    }
+    setTimeout(tick, 200);
+  });
+}
+
+function answerMood(label, typed) {
+  if (quoteBody.mood || quoteBody.saidMood) return;
+  quoteBody.mood = typed ? "" : label;
+  quoteBody.saidMood = typed ? label : "";
+  quoteBody.talk = "Silence";
+  quoteBody.saidTalk = "";
+  const line = empathyLine(label);
+  setSentence(line, "");
   phase = "looking";
   say.value = "";
-  once(function () { return bookRide(); });
+  render();
+  whenSpoken(line).then(function () {
+    if (rideId) return;
+    setSentence(script.looking, "");
+    fact = "";
+    phase = "looking";
+    once(function () { return bookRide(); });
+  });
 }
 
 async function bookRide() {
@@ -1876,7 +1908,17 @@ async function bookRide() {
   rideId = body.id;
   address();
   render();
-  poll();
+  followRide = true;
+  const id = rideId;
+  try {
+    while (pollOn && rideId === id) {
+      if (!pollBusy) await poll();
+      if (ride && ride.id === id && ride.status !== "planning" && ride.status !== "asking") break;
+      await pause(1000);
+    }
+  } finally {
+    followRide = false;
+  }
 }
 
 async function sendReply(text) {
@@ -1930,7 +1972,7 @@ async function doCancel() {
   phase = "where";
   cancelAsk = false;
   address();
-  current = lost ? script.lost : helloLine();
+  current = helloLine();
   render();
 }
 
@@ -1962,23 +2004,68 @@ async function book(name) {
 }
 
 function fresh() {
+  introToken += 1;
+  haltSpeech();
+  followRide = false;
+  pollOn = true;
+  cancelAsk = false;
+  searching = false;
+  placing = "";
+  centerPick = false;
   rideId = "";
   ride = null;
   destination = null;
   quoteBody = null;
+  pickup = null;
   phase = "where";
   current = "";
   announced = "";
   pendingSpeak = "";
   fact = "";
   results = [];
+  selected = "";
   startedIntro = false;
   drove = false;
+  approachFor = "";
+  try { localStorage.removeItem("longway-ride"); } catch (error) { /* the next load starts clean */ }
+  const screen = document.getElementById("search");
+  if (screen) { screen.classList.remove("open"); screen.hidden = true; }
+  const sheet = document.getElementById("sheet");
+  if (sheet) sheet.hidden = false;
   address();
+  pickup = { lat: 42.27274, lng: -83.73754, name: "Ross School of Business", pin: "Ross" };
+  current = helloLine();
+  render();
   locate().then(function () {
-    current = lost ? script.lost : helloLine();
+    current = helloLine();
     render();
   });
+}
+
+async function resetDemo() {
+  const id = rideId;
+  introToken += 1;
+  haltSpeech();
+  followRide = false;
+  if (id) {
+    try {
+      await api("/api/rides/" + id + "/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    } catch (error) { /* the screen still starts over */ }
+    try { sessionStorage.removeItem("longway-step-" + id); } catch (error) { /* a new ride */ }
+  }
+  fresh();
+}
+
+function resetControl() {
+  if (!document.body.classList.contains("phone-app")) return;
+  if (document.getElementById("demo-reset")) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "demo-reset";
+  button.className = "demo-reset";
+  button.textContent = (script && script.reset) || "Reset";
+  button.addEventListener("click", function () { resetDemo(); });
+  document.body.appendChild(button);
 }
 
 let introSignal = null;
@@ -2057,7 +2144,7 @@ function drawMini(path, at) {
   function xy(point) {
     return [(point.lng - minLng) / dx * 64 + 12, (maxLat - point.lat) / dy * 64 + 12];
   }
-  const key = pts.length + ":" + pts[0].lat.toFixed(5) + ":" + pts[pts.length - 1].lng.toFixed(5);
+  const key = pts.length + ":" + pts[0].lat.toFixed(5) + ":" + pts[0].lng.toFixed(5) + ":" + pts[pts.length - 1].lat.toFixed(5) + ":" + pts[pts.length - 1].lng.toFixed(5) + ":" + pts[Math.floor(pts.length / 2)].lat.toFixed(4);
   if (miniKey !== key || !svg.querySelector("circle")) {
     miniKey = key;
     const d = pts.map(function (point, index) {
@@ -2286,7 +2373,6 @@ function finishIntro(ms) {
   setSentence(ride.reason || ride.riderLine || "", checkedLine(ride.checked));
   const done = function () {
     document.getElementById("progress").hidden = true;
-    document.getElementById("minimap").hidden = true;
     miniKey = "";
     if (mapsOn && LongMap.road) LongMap.road();
     render();
@@ -2305,36 +2391,43 @@ function replay(name) {
 let pollBusy = false;
 let pollFails = 0;
 let pollOn = true;
+let followRide = false;
 let cancelAsk = false;
 let autoRetried = false;
+function pause(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
 async function poll() {
-  if (!pollOn || pollBusy || document.hidden) return;
-  if (window.LongWayPhone && !window.LongWayPhone.allows("rider")) return;
+  if (!pollOn || pollBusy) return;
+  if (!followRide && window.LongWayPhone && !window.LongWayPhone.allows("rider")) return;
   if (!rideId) return;
   pollBusy = true;
+  const id = rideId;
   try {
-    ride = await api("/api/rides/" + rideId);
-  } catch (error) {
-    pollFails += 1;
-    if (pollFails >= 2 && current !== script.failed) {
-      current = script.offline;
-      fact = "";
-      const node = document.getElementById("sentence");
-      if (node) node.textContent = current;
-    }
-    pollBusy = false;
-    return;
-  }
-  if (pollFails || current === script.offline) {
-    const wasOffline = current === script.offline;
-    pollFails = 0;
-    if (wasOffline) {
-      phaseFromRide();
-      render();
-      pollBusy = false;
+    let next;
+    try {
+      next = await api("/api/rides/" + id);
+    } catch (error) {
+      pollFails += 1;
+      if (pollFails >= 2 && current !== script.failed) {
+        current = script.offline;
+        fact = "";
+        const node = document.getElementById("sentence");
+        if (node) node.textContent = current;
+      }
       return;
     }
-  }
+    if (id !== rideId || !next) return;
+    ride = next;
+    if (pollFails || current === script.offline) {
+      const wasOffline = current === script.offline;
+      pollFails = 0;
+      if (wasOffline) {
+        phaseFromRide();
+        render();
+        return;
+      }
+    }
   const status = ride.status;
   if (status === "asking" && phase !== "ask") {
     current = ride.question || "";
@@ -2413,10 +2506,12 @@ async function poll() {
     } else if ((ride.seconds || 0) >= limit) fact = script.slow;
     render();
   }
-  if (status === "completed" || status === "cancelled") pollOn = false;
-  if (window.LongWayPhone && ride) window.LongWayPhone.note(ride);
-  syncApproach();
-  pollBusy = false;
+    if (status === "completed" || status === "cancelled") pollOn = false;
+    if (window.LongWayPhone && ride) window.LongWayPhone.note(ride);
+    syncApproach();
+  } finally {
+    pollBusy = false;
+  }
 }
 
 function syncApproach() {
@@ -2516,7 +2611,6 @@ function onSend(event) {
   if (hit) { say.value = ""; hit.click(); return; }
   if (phase === "time") answerTime(text, true);
   else if (phase === "mood") answerMood(text, true);
-  else if (phase === "talk") answerTalk(text, true);
   else if (phase === "ask") once(function () { return sendReply(text); });
   else if (phase === "choose") {
     const found = (ride.options || []).find(function (item) { return norm(item.name) === norm(text); });
@@ -2589,7 +2683,7 @@ async function onMap(lat, lng) {
   fact = "";
   if (pickup && destination && !rideId) await once(function () { return quoteBoth(); });
   else {
-    current = lost && !destination ? script.lost : helloLine();
+    current = helloLine();
     render();
   }
 }
@@ -2604,7 +2698,18 @@ function phaseFromRide() {
   else if (status === "assigned") { phase = "assigned"; current = ride.riderLine || ""; }
   else if (status === "accepted") { phase = "accepted"; current = fill(script.accepted, { driver: ride.driverName }); }
   else if (status === "started") { phase = "started"; current = goingLine(ride.chosen); }
-  else if (status === "cancelled") { phase = "cancelled"; current = script.cancelAsk; }
+  else if (status === "cancelled") {
+    if ((ride.options || []).some(function (item) { return item.path && item.path.length > 1; })) {
+      phase = "choose";
+      startedIntro = true;
+      selected = ride.recommend || ride.options[0].name || "";
+      current = ride.reason || script.cancelledWatch;
+      fact = checkedLine(ride.checked);
+    } else {
+      phase = "cancelled";
+      current = script.cancelledWatch;
+    }
+  }
   else if (status === "completed") {
     phase = "done";
     const chosen = optionNamed(ride.chosen) || {};
@@ -2618,15 +2723,16 @@ async function boot() {
   const framed = params.get("frame");
   if (framed) document.getElementById("shell").classList.add("frame");
   if (!rideId && document.body.classList.contains("phone-app")) {
-    try {
-      const listed = await api("/api/rides?riderKey=" + encodeURIComponent(riderKey()));
-      const open = (listed.rides || []).find(function (item) {
-        return item.status !== "completed" && item.status !== "cancelled";
-      });
-      rideId = open ? open.id : "";
-      if (!open) { try { localStorage.removeItem("longway-ride"); } catch (error) { /* a new ride */ } }
-    } catch (error) {
-      rideId = localStorage.getItem("longway-ride") || "";
+    let stored = "";
+    try { stored = localStorage.getItem("longway-ride") || ""; } catch (error) { stored = ""; }
+    if (stored) {
+      try {
+        const saved = await api("/api/rides/" + stored);
+        if (saved && saved.status !== "completed" && saved.status !== "cancelled") rideId = stored;
+        else localStorage.removeItem("longway-ride");
+      } catch (error) {
+        try { localStorage.removeItem("longway-ride"); } catch (ignore) { /* start with no ride */ }
+      }
     }
   }
   window.LongWayRideId = rideId || "";
@@ -2656,7 +2762,7 @@ async function boot() {
     poll();
   } else {
     await locate();
-    current = lost ? script.lost : helloLine();
+    current = helloLine();
     render();
   }
   startSay.placeholder = script.fromPrompt;

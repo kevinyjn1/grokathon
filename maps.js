@@ -930,11 +930,16 @@
   function routeHeading(samples, dist) {
     const total = samples.length ? samples[samples.length - 1].dist : 0;
     const here = pointAt(samples, dist);
-    const ahead = pointAt(samples, Math.min(total, dist + 80));
-    if (here && ahead && havMeters(here, ahead) >= 1) return heading(here, ahead);
+    const ahead = pointAt(samples, Math.min(total, dist + 150));
+    if (here && ahead && havMeters(here, ahead) >= 12) return heading(here, ahead);
     const back = pointAt(samples, Math.max(0, dist - 80));
-    if (back && here && havMeters(back, here) >= 1) return heading(back, here);
+    if (back && here && havMeters(back, here) >= 8) return heading(back, here);
     return 0;
+  }
+
+  function nearHeading(from, to) {
+    const delta = ((((to - from) % 360) + 540) % 360) - 180;
+    return from + delta;
   }
 
   let map3dRefused = false;
@@ -960,9 +965,9 @@
       try {
         map3d = new lib.Map3DElement({
           mode: "HYBRID",
-          center: { lat: start.lat, lng: start.lng },
-          range: 650,
-          tilt: 62,
+          center: { lat: start.lat, lng: start.lng, altitude: 0 },
+          range: 22,
+          tilt: 63,
           heading: face,
           defaultUIHidden: true,
           gestureHandling: "COOPERATIVE",
@@ -981,9 +986,9 @@
       counts.map3d += 1;
     }
     map3d.mode = "HYBRID";
-    map3d.center = { lat: start.lat, lng: start.lng };
-    map3d.range = 650;
-    map3d.tilt = 62;
+    map3d.center = { lat: start.lat, lng: start.lng, altitude: 0 };
+    map3d.range = 22;
+    map3d.tilt = 63;
     map3d.heading = face;
     if (map3d.roll != null) map3d.roll = 0;
     return map3d;
@@ -1051,9 +1056,36 @@
     });
     if (map3dBox) map3dBox.style.zIndex = "5";
     const marks = flightClock(samples, total, straight ? [] : (spec.places || []), flightMs(total, straight));
-    let head = face;
-    let last = performance.now();
+    const hopMs = 500;
+    let nextFly = 0;
+    let lastPoint = pointAt(samples, 0);
     const flyStart = performance.now();
+    function flyTo(dist, ms) {
+      const here = pointAt(samples, dist);
+      if (!here) return;
+      const aim = lastPoint && havMeters(lastPoint, here) >= 6 ? heading(lastPoint, here) : face;
+      lastPoint = here;
+      const endCamera = {
+        center: { lat: here.lat, lng: here.lng, altitude: 0 },
+        range: 22,
+        tilt: 63,
+        heading: aim,
+        roll: 0,
+        altitudeMode: "RELATIVE_TO_GROUND",
+      };
+      if (typeof el.flyCameraTo === "function") {
+        try {
+          el.flyCameraTo({ endCamera: endCamera, durationMillis: ms });
+          return;
+        } catch (error) { /* set the camera directly */ }
+      }
+      el.center = endCamera.center;
+      el.range = endCamera.range;
+      el.tilt = endCamera.tilt;
+      el.heading = endCamera.heading;
+    }
+    flyTo(0, 0);
+    nextFly = performance.now() + hopMs;
     let fpsFrames = 0;
     let fpsBucket = flyStart;
     let fpsValue = null;
@@ -1080,21 +1112,11 @@
           fpsBucket = now;
           if (flightForce !== "3d" && fpsValue < 24) { finish("fps"); return; }
         }
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
         const dist = distAtTime(marks, now - flyStart);
-        const centre = pointAt(samples, dist);
-        if (centre) {
-          const target = routeHeading(samples, dist);
-          let delta = signedDiff(head, target);
-          const cap = 90 * dt;
-          if (delta > cap) delta = cap;
-          if (delta < -cap) delta = -cap;
-          head = (head + delta + 360) % 360;
-          el.center = { lat: centre.lat, lng: centre.lng };
-          el.heading = head;
-          el.tilt = 62;
-          el.range = 650;
+        if (now >= nextFly) {
+          const aheadTime = Math.min(marks[marks.length - 1].t, (now - flyStart) + hopMs);
+          flyTo(distAtTime(marks, aheadTime), hopMs);
+          nextFly = now + hopMs;
         }
         if (spec.onProgress) spec.onProgress(dist / total);
         if (dist >= total - 0.5) finish("done");
@@ -1195,15 +1217,9 @@
     const elapsed = now - motion.started;
     const u = ease01(Math.min(1, elapsed / 3500));
     let offset = motion.turn * u;
-    if (elapsed > 3500) {
-      offset += Math.sin((elapsed - 3500) / 700) * 4;
-      if (offset > 50) offset = 50;
-      if (offset < -50) offset = -50;
-    }
-    let zoom = 0.6 * u;
-    if (elapsed > 3500) zoom += Math.sin((elapsed - 3500) / 900) * 0.04;
-    if (zoom < 0) zoom = 0;
-    if (zoom > 0.6) zoom = 0.6;
+    if (offset > 50) offset = 50;
+    if (offset < -50) offset = -50;
+    const zoom = 0.35 * u;
     motion.viewer.setPov({ heading: motion.heading + offset, pitch: 0 });
     motion.viewer.setZoom(zoom);
   }
@@ -1407,6 +1423,7 @@
     requestAnimationFrame(frame);
   }
 
+  let drawnKey = "";
   window.LongMap = {
     counts: counts,
     failed: function () { return failed || !map; },
@@ -1435,6 +1452,19 @@
     showMap: showMap,
     draw: function (spec) {
       if (failed || !map) return false;
+      const signature = JSON.stringify({
+        pickup: spec.pickup && spec.pickup.lat,
+        destination: spec.destination && spec.destination.lat,
+        routes: (spec.routes || []).map(function (route) {
+          const path = route.path || [];
+          const last = path[path.length - 1] || {};
+          return [route.style, route.selected ? 1 : 0, path.length, last.lat, last.lng];
+        }),
+      });
+      if (signature === drawnKey && markers.length) return true;
+      drawnKey = signature;
+      if (map.getTilt && map.getTilt()) map.setTilt(0);
+      if (map.getHeading && map.getHeading()) map.setHeading(0);
       parkFilm();
       bindLabel();
       showMap();

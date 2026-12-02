@@ -232,6 +232,80 @@ def _fit_places(ride, place_ids, origin, dest):
     return kept, chosen, removed
 
 
+def _offered_ids(ride):
+    raw = ride.get("places_json")
+    try:
+        places = json.loads(raw) if raw else []
+    except (TypeError, json.JSONDecodeError):
+        places = []
+    found = []
+    for place in places:
+        if isinstance(place, dict) and place.get("id"):
+            found.append(place["id"])
+    return found
+
+
+def _option_from_place(ride, place_id, origin, dest, direct_minutes, used_names):
+    via, points, _removed = _fit_places(ride, [place_id], origin, dest)
+    if not via:
+        return None
+    routed = route_via(origin, points, dest)
+    if not routed or routed["doubled"] > TURN:
+        return None
+    extra = routed["minutes"] - direct_minutes
+    if extra < 2:
+        return None
+    place = place_by_id(place_id)
+    name = (place or {}).get("name") or place_id
+    if len(name) > 28:
+        name = name[:28].rstrip()
+    if name in used_names:
+        return None
+    return {
+        "name": name,
+        "pitch": _pitch_from(via),
+        "via": via,
+        "points": [{"lat": lat, "lng": lng} for lat, lng in points],
+        "places": [place["name"] if place else place_id],
+        "minutes": routed["minutes"],
+        "extraMinutes": extra,
+        "kilometres": routed["kilometres"],
+        "price": fare(direct_minutes, extra),
+        "line": f"{routed['minutes']} minutes, {extra} more than the direct drive",
+    }
+
+
+def _distinct_routes(ride, kept, origin, dest, direct_minutes):
+    """Two scenic options that visit the same places are one route. Fill the spare slot with a different road."""
+    prefer = ["gallup", "huron-parkway", "geddes-river", "geddes", "arb", "fuller"]
+    pool = []
+    for place_id in prefer + _offered_ids(ride):
+        if place_id not in pool:
+            pool.append(place_id)
+    seen = set()
+    used_names = {item["name"] for item in kept}
+    distinct = []
+    for item in kept:
+        signature = tuple(item.get("via") or [])
+        if signature and signature in seen:
+            replacement = None
+            for place_id in pool:
+                if place_id in signature or any(place_id in option.get("via") or [] for option in distinct):
+                    continue
+                replacement = _option_from_place(ride, place_id, origin, dest, direct_minutes, used_names)
+                if replacement:
+                    break
+            if replacement:
+                distinct.append(replacement)
+                seen.add(tuple(replacement["via"]))
+                used_names.add(replacement["name"])
+            continue
+        distinct.append(item)
+        if signature:
+            seen.add(signature)
+    return distinct
+
+
 def route_points(option):
     """The road points the repair kept. The catalog point is the fallback."""
     if not isinstance(option, dict):
@@ -312,6 +386,7 @@ def _route(ride, body):
         )
     if not kept:
         return "fail", MAP_DOWN
+    kept = _distinct_routes(ride, kept, origin, dest, direct_minutes)
     names = [item["name"] for item in kept]
     recommend = body["recommend"] if body["recommend"] in names else ""
     if not recommend:

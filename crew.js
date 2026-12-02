@@ -21,7 +21,7 @@ let customerBase = "";
 
 function text(id, value) {
   const node = document.getElementById(id);
-  const next = Desk.clean(value);
+  const next = Desk.plain ? Desk.plain(value) : String(value == null ? "" : value);
   if (node.textContent !== next) node.textContent = next;
 }
 
@@ -272,6 +272,13 @@ function ensureBriefSpeaker() {
   });
 }
 
+function pickupLine(name) {
+  const trimmed = String(name || "").trim();
+  if (!trimmed) return "";
+  if (/^near\b/i.test(trimmed)) return `Pickup ${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
+  return `Pickup at ${trimmed}`;
+}
+
 function paintPhone() {
   ensureBriefSpeaker();
   const job = shownJob();
@@ -302,8 +309,8 @@ function paintPhone() {
   const scenic = job.routeChoice === "scenic";
   text("dtitle", job.chosen || job.destination || "");
   text("dmins", Desk.duration(scenic ? job.scenicMinutes : job.directMinutes));
-  text("dtime", job.pickupTime || "");
-  text("dsub", job.pickupName ? `Pickup at ${job.pickupName}` : "");
+  text("dtime", Desk.clockNow());
+  text("dsub", pickupLine(job.pickupName));
   const strip = document.getElementById("dstrip");
   const signature = `${job.id}|${job.routeChoice}`;
   if (strip.dataset.signature !== signature) {
@@ -653,7 +660,10 @@ window.addEventListener("message", (event) => {
     }
   }
   crewShown = !!event.data.visible && !document.hidden;
-  if (crewShown) refresh();
+  if (crewShown) {
+    refresh();
+    if (driverMap && window.google) google.maps.event.trigger(driverMap, "resize");
+  }
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -678,7 +688,13 @@ if (switcher) {
 async function boot() {
   if (!phone) {
     document.getElementById("dclock").textContent = Desk.clockNow();
-    setInterval(() => { document.getElementById("dclock").textContent = Desk.clockNow(); }, 1000);
+    setInterval(() => {
+      const now = Desk.clockNow();
+      document.getElementById("dclock").textContent = now;
+      const screen = document.getElementById("dscreen");
+      const time = document.getElementById("dtime");
+      if (time && screen && !screen.classList.contains("is-empty")) time.textContent = now;
+    }, 1000);
   }
   const health = await fetch("/api/health").then((response) => response.json());
   customerBase = health.customer || "";

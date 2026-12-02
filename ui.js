@@ -1,10 +1,14 @@
 /* Shared drawing for the phones, the board, and the parts page. */
 (function () {
-  function clean(value) {
+  function plain(value) {
     if (value == null || value !== value) return "";
     const text = String(value).replace(/<[^>]*>/g, "");
     if (text === "undefined" || text === "null" || text === "NaN") return "";
-    return text.replace(/[&<>"']/g, (ch) => ({
+    return text;
+  }
+
+  function clean(value) {
+    return plain(value).replace(/[&<>"']/g, (ch) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
     }[ch]));
   }
@@ -94,7 +98,7 @@
       stop.className = "stop";
       const mark = document.createElement("i");
       const label = document.createElement("span");
-      label.textContent = clean(name);
+      label.textContent = plain(name);
       stop.append(mark, label);
       node.appendChild(stop);
     });
@@ -532,7 +536,7 @@
   }
 
   window.Desk = {
-    clean, money, age, clockNow, runId, reduced, strip, duration, extraTime, placeLabel,
+    clean, plain, money, age, clockNow, runId, reduced, strip, duration, extraTime, placeLabel,
     prepareSpeech, speechParts, speechLines, fetchClip, unlockAudio, playBlob, fallbackUtterance,
     mountLaunch, launchReady, launchFail,
   };

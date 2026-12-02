@@ -887,6 +887,13 @@ html.as-phone .phone.crew-phone {
   background: transparent; box-shadow: none;
 }
 .alone:not(.frame) .phone.crew-phone { width: 296px; height: 722px; flex: none; }
+html.as-phone .alone:not(.frame) .phone.crew-phone {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .alone:not(.frame) .crew-row { width: auto; max-width: 100%; overflow: visible; }
 .alone:not(.frame) .screen { height: 100dvh; border-radius: 0; }
 .stage-map { position: absolute; inset: 0; background: #e7eee6; }
@@ -1024,7 +1031,27 @@ button:disabled, .chip:disabled, .main-btn:disabled { opacity: 0.4; }
   min-height: 44px; margin: 0; padding: 0; border: 0; background: transparent;
   color: var(--muted); font-size: 13px; font-weight: 400;
 }
-.cancel-ride:hover, .cancel-ride:active { background: transparent; color: var(--muted); }
+.demo-reset {
+  position: fixed;
+  z-index: 30;
+  top: env(safe-area-inset-top);
+  left: 0;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0 0 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+.demo-reset:hover, .demo-reset:focus, .demo-reset:focus-visible {
+  background: transparent;
+  color: var(--muted);
+}
 .sentence { margin: 2px 0 0; line-height: 1.25; font-family: var(--serif); font-size: 22px; font-weight: 600; }
 .sentence.plain { font-family: var(--sans); font-size: 15px; font-weight: 400; letter-spacing: 0; line-height: 1.45; }
 .pitch { margin: 8px 0 0; font-size: 15px; }

@@ -7,7 +7,7 @@
   let shownRide = null;
 
   function allows(name) {
-    return tab === name && !document.hidden;
+    return tab === name;
   }
 
   function rideId() {
