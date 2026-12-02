@@ -5,7 +5,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
-from office import ROOT, env
+from office import ROOT, env, fetch_speech, tts_request
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -134,3 +134,41 @@ class Desk(BaseHTTPRequestHandler):
 
     def url_path(self):
         return urllib.parse.urlparse(self.path).path
+
+    def send_audio(self, data, content_type):
+        kind = (content_type or "").split(";", 1)[0].strip().lower()
+        if not kind.startswith("audio/"):
+            kind = "audio/mpeg"
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.cors()
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_tts(self, body):
+        """Proxy one clip. The browser sends text; the key never leaves this process."""
+        parsed, problem = tts_request(body)
+        if problem:
+            self.send_json(*problem)
+            return
+        try:
+            self.connection.settimeout(25)
+        except OSError:
+            pass
+        status, content_type, audio = fetch_speech(*parsed)
+        if status == 200 and audio:
+            self.send_audio(audio, content_type)
+            return
+        if status is None:
+            self.send_json(503, {"error": "Voice is not configured."})
+            return
+        if status == 404:
+            self.send_json(404, {"error": "unknown voice"})
+            return
+        if status == 401:
+            self.send_json(401, {"error": "Voice is not configured."})
+            return
+        code = status if isinstance(status, int) and 400 <= status <= 599 else 502
+        self.send_json(code, {"error": f"TTS {code}"})

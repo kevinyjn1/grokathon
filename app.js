@@ -33,12 +33,12 @@ const HEAR_LINE = "I couldn't hear you. Type it, or use the microphone on the ke
 let voiceOn = true;
 let voiceMode = "";
 let unlocked = false;
-let voicesReady = false;
 let announced = "";
 let pendingSpeak = "";
 let speakToken = 0;
 let liveUtter = "";
 let speaking = false;
+let currentPlayback = null;
 let cancelledAt = 0;
 let handsFree = false;
 let fromVoice = false;
@@ -119,26 +119,6 @@ function paintVoice(mode) {
   requestAnimationFrame(sizeSheet);
 }
 
-function bindVoices() {
-  if (!window.speechSynthesis) return;
-  window.speechSynthesis.addEventListener("voiceschanged", function () { voicesReady = true; });
-}
-
-function applyVoice(utter) {
-  utter.rate = 1;
-  utter.lang = "en-US";
-  if (!voicesReady || !window.speechSynthesis) return;
-  const voices = window.speechSynthesis.getVoices();
-  let pick = null;
-  voices.forEach(function (voice) {
-    if (!pick && voice.name === "Samantha") pick = voice;
-  });
-  voices.forEach(function (voice) {
-    if (!pick && (voice.lang === "en-US" || voice.lang === "en_US")) pick = voice;
-  });
-  if (pick) utter.voice = pick;
-}
-
 function asks() {
   if (searching) return true;
   return phase === "where" || phase === "time" || phase === "mood" || phase === "talk" || phase === "ask" || phase === "intro" || phase === "choose";
@@ -155,50 +135,85 @@ function scheduleListen() {
   }, 250);
 }
 
+function stopSpoken() {
+  const playback = currentPlayback;
+  currentPlayback = null;
+  if (playback) playback.stop();
+}
+
 function haltSpeech() {
   speakToken += 1;
   queuedLine = "";
   liveUtter = "";
   speaking = false;
   clearTimeout(listenTimer);
-  if (window.speechSynthesis) {
-    try { window.speechSynthesis.cancel(); } catch (error) { /* already quiet */ }
-  }
+  stopSpoken();
   cancelledAt = Date.now();
   paintVoice(hearing ? "listening" : "");
 }
 
+function quietLine(text) {
+  speaking = false;
+  if (liveUtter === text) liveUtter = "";
+  paintVoice(hearing ? "listening" : "");
+}
+
+async function playParts(parts, index, token, text) {
+  if (token !== speakToken || !voiceOn) {
+    if (token === speakToken) quietLine(text);
+    return;
+  }
+  if (index >= parts.length) {
+    quietLine(text);
+    if (!hearing) scheduleListen();
+    return;
+  }
+  if (parts[index + 1]) Desk.fetchClip(parts[index + 1]);
+  speaking = true;
+  paintVoice("speaking");
+  let playback;
+  try {
+    const blob = await Desk.fetchClip(parts[index]);
+    if (token !== speakToken || !voiceOn) return;
+    playback = await Desk.playBlob(blob);
+  } catch (error) {
+    if (token === speakToken) quietLine(text);
+    return;
+  }
+  if (token !== speakToken || !voiceOn) {
+    playback.stop();
+    return;
+  }
+  currentPlayback = playback;
+  playback.start();
+  const reason = await playback.done;
+  if (currentPlayback === playback) currentPlayback = null;
+  if (token !== speakToken || !voiceOn || reason !== "ended") {
+    if (token === speakToken) quietLine(text);
+    return;
+  }
+  playParts(parts, index + 1, token, text);
+}
+
 function startUtterance(text) {
-  if (!text || !voiceOn || !window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") {
+  if (!text || !voiceOn) {
     if (liveUtter === text) liveUtter = "";
     return;
   }
   const token = ++speakToken;
   liveUtter = text;
+  const parts = Desk.speechParts(text);
   const wait = Math.max(0, 100 - (Date.now() - cancelledAt));
   const run = function () {
     if (token !== speakToken || !voiceOn) {
       if (liveUtter === text) liveUtter = "";
       return;
     }
-    const utter = new SpeechSynthesisUtterance(text);
-    applyVoice(utter);
-    utter.onstart = function () {
-      if (token !== speakToken) return;
-      speaking = true;
-      paintVoice("speaking");
-    };
-    const done = function () {
-      if (token !== speakToken) return;
-      speaking = false;
-      if (liveUtter === text) liveUtter = "";
-      paintVoice(hearing ? "listening" : "");
-      if (!hearing) scheduleListen();
-    };
-    utter.onend = done;
-    utter.onerror = done;
-    try { window.speechSynthesis.speak(utter); }
-    catch (error) { done(); }
+    if (!parts.length) {
+      quietLine(text);
+      return;
+    }
+    playParts(parts, 0, token, text);
   };
   if (wait) setTimeout(run, wait);
   else run();
@@ -219,8 +234,8 @@ function speakNow(text) {
     }
     return;
   }
-  if (speaking || (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending))) {
-    try { window.speechSynthesis.cancel(); } catch (error) { /* replaced below */ }
+  if (speaking || currentPlayback) {
+    stopSpoken();
     cancelledAt = Date.now();
     speaking = false;
   }
@@ -241,16 +256,12 @@ function considerSpeech(text) {
 }
 
 function prime(silent) {
+  Desk.unlockAudio();
   if (unlocked) return;
   unlocked = true;
-  if (typeof SpeechSynthesisUtterance !== "function") return;
   const text = !silent && voiceOn ? pendingSpeak : "";
   pendingSpeak = "";
-  if (!text) {
-    new SpeechSynthesisUtterance("");
-    return;
-  }
-  startUtterance(text);
+  if (text) startUtterance(text);
 }
 
 function waitPitch(text, token) {
@@ -2182,7 +2193,6 @@ document.addEventListener("keydown", function () { prime(false); }, true);
 window.addEventListener("pagehide", haltSpeech);
 window.addEventListener("beforeunload", haltSpeech);
 ensureVoiceMark();
-bindVoices();
 paintSpeaker();
 document.getElementById("locate").addEventListener("click", function () {
   if (mapsOn && pickup && LongMap.draw) drawMap(destination ? "quote" : "where");

@@ -173,6 +173,68 @@ def post_webhook(url, token, payload):
     return box["result"]
 
 
+VOICE_ID = re.compile(r"^[a-z0-9-]{1,64}$")
+TTS_LANG = re.compile(r"^(auto|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2})$")
+
+
+def tts_request(body):
+    """The spoken voice is chosen by the caller. This only checks the shape."""
+    if not isinstance(body, dict):
+        return None, (400, {"error": "Expected a JSON object"})
+    text = body.get("text")
+    if not isinstance(text, str):
+        return None, (400, {"error": "TTS text must be 1–15,000 chars"})
+    text = text.strip()
+    if not text or len(text) > 15_000:
+        return None, (400, {"error": "TTS text must be 1–15,000 chars"})
+    voice = body.get("voice_id", "ara")
+    if voice == "":
+        voice = "ara"
+    if not isinstance(voice, str) or VOICE_ID.fullmatch(voice) is None:
+        return None, (400, {"error": "voice_id is invalid"})
+    language = body.get("language", "en")
+    if language == "":
+        language = "en"
+    if not isinstance(language, str) or TTS_LANG.fullmatch(language) is None:
+        return None, (400, {"error": "language is invalid"})
+    return (text, voice, language), None
+
+
+def fetch_speech(text, voice_id, language):
+    """MP3 bytes from xAI. The key stays in this process. None means it is not configured."""
+    key = env("XAI_API_KEY")
+    if not key:
+        return None, "", b""
+    payload = json.dumps({"text": text, "voice_id": voice_id, "language": language}).encode()
+    request = urllib.request.Request("https://api.x.ai/v1/tts", data=payload, method="POST")
+    request.add_header("Content-Type", "application/json")
+    request.add_header("Authorization", f"Bearer {key}")
+    request.add_header("User-Agent", "the-long-way/1.0")
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(request, timeout=20) as response:
+            kind = response.headers.get("Content-Type", "audio/mpeg")
+            chunks = []
+            total = 0
+            while True:
+                piece = response.read(65536)
+                if not piece:
+                    break
+                total += len(piece)
+                if total > 2_000_000:
+                    return 502, "", b""
+                chunks.append(piece)
+            return response.status, kind, b"".join(chunks)
+    except urllib.error.HTTPError as err:
+        try:
+            err.read(2048)
+        except Exception:
+            pass
+        return err.code, "", b""
+    except Exception:
+        return 502, "", b""
+
+
 def post_once(url, token, payload):
     body = json.dumps(payload).encode()
     request = urllib.request.Request(url, data=body, method="POST")

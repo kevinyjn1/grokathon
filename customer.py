@@ -90,6 +90,9 @@ class Customer(Desk):
         if problem:
             self.send_json(*problem)
             return
+        if path == "/api/tts":
+            self.handle_tts(body)
+            return
         if path == "/api/quote":
             self.send_json(*quote(body))
             return

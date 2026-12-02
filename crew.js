@@ -173,29 +173,61 @@ function shownJob() {
 
 let briefToken = 0;
 let briefLive = false;
+let briefText = "";
 let briefCancelledAt = 0;
-let crewVoicesReady = false;
+let briefPlayback = null;
 
-if (window.speechSynthesis) {
-  speechSynthesis.addEventListener("voiceschanged", () => { crewVoicesReady = true; });
-}
-
-function crewVoice(utter) {
-  utter.rate = 1;
-  utter.lang = "en-US";
-  if (!crewVoicesReady || !window.speechSynthesis) return;
-  const voices = speechSynthesis.getVoices();
-  const voice = voices.find((item) => item.name === "Samantha") || voices.find((item) => item.lang === "en-US");
-  if (voice) utter.voice = voice;
+function stopBriefAudio() {
+  const playback = briefPlayback;
+  briefPlayback = null;
+  if (playback) playback.stop();
 }
 
 function stopBrief() {
   briefToken += 1;
   briefLive = false;
+  briefText = "";
   briefCancelledAt = Date.now();
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  stopBriefAudio();
   const button = document.getElementById("office-speaker");
   if (button) button.classList.remove("is-reading");
+}
+
+async function playBrief(parts, index, token, button) {
+  if (token !== briefToken) return;
+  if (index >= parts.length) {
+    briefLive = false;
+    button.classList.remove("is-reading");
+    return;
+  }
+  if (parts[index + 1]) Desk.fetchClip(parts[index + 1]);
+  let playback;
+  try {
+    const blob = await Desk.fetchClip(parts[index]);
+    if (token !== briefToken) return;
+    playback = await Desk.playBlob(blob);
+  } catch (error) {
+    if (token !== briefToken) return;
+    briefLive = false;
+    button.classList.remove("is-reading");
+    return;
+  }
+  if (token !== briefToken) {
+    playback.stop();
+    return;
+  }
+  briefPlayback = playback;
+  playback.start();
+  const reason = await playback.done;
+  if (briefPlayback === playback) briefPlayback = null;
+  if (token !== briefToken || reason !== "ended") {
+    if (token === briefToken) {
+      briefLive = false;
+      button.classList.remove("is-reading");
+    }
+    return;
+  }
+  playBrief(parts, index + 1, token, button);
 }
 
 function ensureBriefSpeaker() {
@@ -203,32 +235,22 @@ function ensureBriefSpeaker() {
   if (!button || button.dataset.bound) return;
   button.dataset.bound = "1";
   button.addEventListener("click", () => {
-    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") return;
+    Desk.unlockAudio();
     if (briefLive) {
       stopBrief();
       return;
     }
     const brief = (document.getElementById("dbrief").textContent || "").trim();
-    if (!brief) return;
+    const parts = Desk.speechParts(brief);
+    if (!parts.length) return;
     const token = ++briefToken;
-    const utter = new SpeechSynthesisUtterance(brief);
-    crewVoice(utter);
-    utter.onstart = () => {
-      if (token !== briefToken) return;
-      briefLive = true;
-      button.classList.add("is-reading");
-    };
-    const done = () => {
-      if (token !== briefToken) return;
-      briefLive = false;
-      button.classList.remove("is-reading");
-    };
-    utter.onend = done;
-    utter.onerror = done;
+    briefLive = true;
+    briefText = brief;
+    button.classList.add("is-reading");
     const wait = Math.max(0, 100 - (Date.now() - briefCancelledAt));
     const run = () => {
       if (token !== briefToken) return;
-      speechSynthesis.speak(utter);
+      playBrief(parts, 0, token, button);
     };
     if (wait) setTimeout(run, wait);
     else run();
@@ -245,6 +267,7 @@ function paintPhone() {
   if (!job) drawDriver(null);
   const button = document.getElementById("dact");
   if (!job) {
+    if (briefLive) stopBrief();
     text("dtitle", "No job on your phone");
     text("dmins", "");
     text("dtime", "");
@@ -257,8 +280,10 @@ function paintPhone() {
     document.getElementById("ddone").hidden = true;
     return;
   }
-  document.getElementById("dwords").hidden = !job.driverBrief;
-  text("dbrief", job.driverBrief || "");
+  const nextBrief = job.driverBrief || "";
+  if (briefLive && nextBrief.trim() !== briefText) stopBrief();
+  document.getElementById("dwords").hidden = !nextBrief;
+  text("dbrief", nextBrief);
   const scenic = job.routeChoice === "scenic";
   text("dtitle", job.chosen || job.destination || "");
   text("dmins", scenic ? `${job.scenicMinutes} min` : `${job.directMinutes} min`);

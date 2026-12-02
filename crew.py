@@ -138,6 +138,9 @@ class Crew(Desk):
         if problem:
             self.send_json(*problem)
             return
+        if path == "/api/tts":
+            self.handle_tts(body)
+            return
         if path.startswith("/api/drivers/"):
             self.send_json(*shift(path[len("/api/drivers/") :], body))
             return
