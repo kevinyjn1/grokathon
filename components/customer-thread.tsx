@@ -9,6 +9,7 @@ import { StatusTimeline } from "@/components/status-timeline";
 import { Button, ButtonLink, TextLink } from "@/components/ui/button";
 import { getRoute, listScenicRoutes } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
+import { drawableRoadLine } from "@/lib/road-line";
 import type { Ride, ScenicPrompt } from "@/lib/types";
 
 const STARTERS = [
@@ -225,7 +226,8 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
         : "Stops pinned. The line waits for a real road.";
   const lastGrok = ride?.messages.filter((message) => message.from === "grok").at(-1)?.text;
   const mapPolyline = ride?.scenic?.polyline ?? route?.coordinates ?? null;
-  const previewRouteId = playableRouteId(ride?.scenic?.routeId || ride?.plan?.routeId) || null;
+  const previewLine = drawableRoadLine(ride?.scenic?.polyline ?? null);
+  const previewRouteId = previewLine ? playableRouteId(ride?.scenic?.routeId || ride?.plan?.routeId) || null : null;
   const homeMapRoute = listScenicRoutes().find((item) => item.routeId === "arb-and-river") ?? listScenicRoutes()[0];
 
   return (
@@ -315,7 +317,9 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
                     className="w-full"
                     size="lg"
                     data-testid="play-drive"
-                    onClick={() => openDrivePreview(previewRouteId)}
+                    onClick={() => {
+                      if (previewRouteId && previewLine) openDrivePreview(previewRouteId, previewLine);
+                    }}
                   >
                     Play the drive
                   </Button>

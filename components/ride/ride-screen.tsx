@@ -11,6 +11,7 @@ import { campusPlaceByName } from "@/lib/campus-places";
 import { SLOW_PICK } from "@/lib/fallback-copy";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
+import { drawableRoadLine } from "@/lib/road-line";
 import { nowPlaying, offerSong, prefetchWow, songWaiting, startSong, stopSong, subscribeNowPlaying, wowHit } from "@/lib/now-playing";
 import { customerStage, stageAllowsCancel, stageAllowsTalk, stageCopy } from "@/lib/ride-stage";
 import { songRequest, stopRequest, type SongHit } from "@/lib/song";
@@ -215,7 +216,8 @@ export function RideScreen({
   const composerOpen = talk && (composing || canCancel);
   const fromPlace = campusPlaceByName(ride.scenic?.pickupName ?? ride.pickup);
   const toPlace = campusPlaceByName(ride.scenic?.destinationName ?? ride.destination);
-  const film = playableRouteId(ride.scenic?.routeId || ride.plan?.routeId);
+  const filmLine = drawableRoadLine(ride.scenic?.polyline ?? null);
+  const film = filmLine ? playableRouteId(ride.scenic?.routeId || ride.plan?.routeId) : "";
 
   return (
     <div className="night-stage rider-voice relative h-dvh overflow-hidden bg-black text-ink" data-embed={embed ? "1" : "0"}>
@@ -317,7 +319,15 @@ export function RideScreen({
           </button>
         ) : null}
         {film ? (
-          <Button type="button" size="lg" className="mt-4 w-full" data-testid="play-drive" onClick={() => openDrivePreview(film)}>
+          <Button
+            type="button"
+            size="lg"
+            className="mt-4 w-full"
+            data-testid="play-drive"
+            onClick={() => {
+              if (filmLine) openDrivePreview(film, filmLine);
+            }}
+          >
             Play the drive
           </Button>
         ) : null}

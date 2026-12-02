@@ -10,7 +10,7 @@ import {
 } from "@/lib/drive-preview";
 import { getRoute } from "@/lib/catalog";
 
-type PreviewProps = { routeId: string; onClose?: () => void };
+type PreviewProps = { routeId: string; line?: [number, number][] | null; onClose?: () => void };
 
 const RouteGlideLazy = dynamic(
   () => import("@/components/glide/route-glide").then((mod) => mod.RouteGlide),
@@ -20,7 +20,7 @@ const RouteGlideLazy = dynamic(
   },
 );
 
-function GlideFallback({ routeId, onClose }: PreviewProps) {
+function GlideFallback({ routeId, line = null, onClose }: PreviewProps) {
   return (
     <>
       {onClose ? (
@@ -33,7 +33,7 @@ function GlideFallback({ routeId, onClose }: PreviewProps) {
           Close
         </button>
       ) : null}
-      <RouteGlideLazy routeId={routeId} autoplay onClose={onClose} />
+      <RouteGlideLazy routeId={routeId} coordinates={line} autoplay onClose={onClose} />
     </>
   );
 }
@@ -53,7 +53,7 @@ const DriveFlythroughLazy = dynamic(
 );
 
 class PreviewBoundary extends Component<
-  { routeId: string; children: ReactNode },
+  { routeId: string; line: [number, number][] | null; children: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -66,15 +66,15 @@ class PreviewBoundary extends Component<
     // Fall back to RouteGlide; never 500 the host page.
   }
 
-  componentDidUpdate(prevProps: { routeId: string }) {
-    if (prevProps.routeId !== this.props.routeId && this.state.failed) {
+  componentDidUpdate(prevProps: { routeId: string; line: [number, number][] | null }) {
+    if ((prevProps.routeId !== this.props.routeId || prevProps.line !== this.props.line) && this.state.failed) {
       this.setState({ failed: false });
     }
   }
 
   render() {
     if (this.state.failed) {
-      return <GlideFallback routeId={this.props.routeId} onClose={closeDrivePreview} />;
+      return <GlideFallback routeId={this.props.routeId} line={this.props.line} onClose={closeDrivePreview} />;
     }
     return this.props.children;
   }
@@ -94,7 +94,7 @@ function useIsClient() {
 
 /** Mount once in root layout. Every "Play the drive" button calls openDrivePreview(). */
 export function DrivePreviewHost() {
-  const { active, warm } = useDrivePreviewState();
+  const { active, warm, line } = useDrivePreviewState();
   const mounted = useIsClient();
   const routeId = active ?? warm;
   const visible = Boolean(active);
@@ -137,9 +137,9 @@ export function DrivePreviewHost() {
           : "pointer-events-none fixed top-0 left-[-2000px] z-0 h-[844px] w-[390px] overflow-hidden opacity-0"
       }
     >
-      <PreviewBoundary routeId={routeId}>
+      <PreviewBoundary routeId={routeId} line={line}>
         {/* capture hides Close while warming; effect ignores capture so tiles stay warm. */}
-        <DriveFlythroughLazy routeId={routeId} onClose={closeDrivePreview} capture={!visible} />
+        <DriveFlythroughLazy routeId={routeId} line={line} onClose={closeDrivePreview} capture={!visible} />
       </PreviewBoundary>
     </div>
   );

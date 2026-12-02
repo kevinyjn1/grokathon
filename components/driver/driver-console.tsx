@@ -12,7 +12,6 @@ import { fareParts } from "@/lib/interpret";
 import { useRoadLine } from "@/components/use-road-line";
 import { campusPlaceByName } from "@/lib/campus-places";
 import { openDrivePreview, playableRouteId, warmDrivePreview } from "@/lib/drive-preview";
-import { getFleetRoute } from "@/lib/fleet-sim";
 import { drawableRoadLine } from "@/lib/road-line";
 import { assignedPickupLabel } from "@/lib/pickup-eta";
 import { friendlyRideLabel, routeDisplayName, scenicDeltaLabel, shortDriverBrief } from "@/lib/ride-label";
@@ -33,9 +32,7 @@ function curatedIdFor(ride: Ride, override?: string | null) {
   return playableRouteId(ride.scenic?.routeId ?? ride.plan?.routeId) || null;
 }
 
-function polylineFor(ride: Ride, override?: string | null) {
-  const filmed = getFleetRoute(curatedIdFor(ride, override))?.polyline ?? null;
-  if (filmed) return filmed;
+function polylineFor(ride: Ride) {
   return drawableRoadLine(ride.scenic?.polyline ?? null);
 }
 
@@ -136,15 +133,16 @@ export function DriverConsole({
 
   const openSuggestion = open?.suggestions.find((item) => item.status === "open" && item.id !== keptSuggestionId);
   const thumbs = open ? stopThumbs(open) : [];
-  const playId = open ? curatedIdFor(open, routeOverride) : null;
-  const storedLine = open ? polylineFor(open, routeOverride) : null;
+  const playLine = open ? polylineFor(open) : null;
+  const playId = open && playLine ? curatedIdFor(open, routeOverride) : null;
+  const storedLine = playLine;
   const fromPlace = campusPlaceByName(open?.scenic?.pickupName ?? open?.pickup);
   const toPlace = campusPlaceByName(open?.scenic?.destinationName ?? open?.destination);
   const roadLine = useRoadLine(storedLine, fromPlace, toPlace);
 
   useEffect(() => {
-    if (playId) warmDrivePreview(playId);
-  }, [playId]);
+    if (playId && playLine) warmDrivePreview(playId, playLine);
+  }, [playId, playLine]);
 
   const driverProfile = getDriver(open?.plan?.driverName) ?? getDriver("Alex");
   const youAre = driverProfile
@@ -402,7 +400,9 @@ export function DriverConsole({
                         type="button"
                         className="driver-ghost mt-4"
                         data-testid="play-drive"
-                        onClick={() => openDrivePreview(playId)}
+                        onClick={() => {
+                          if (playLine) openDrivePreview(playId, playLine);
+                        }}
                       >
                         Play the drive
                       </button>

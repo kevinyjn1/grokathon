@@ -54,6 +54,7 @@ declare global {
 
 export type DriveFlythroughProps = {
   routeId: string;
+  line?: [number, number][] | null;
   onClose: () => void;
   capture?: boolean;
 };
@@ -66,15 +67,17 @@ function applyCamera(map: Map3D, pose: SmoothedPose, rangeM: number) {
   map.roll = 0;
 }
 
-export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlythroughProps) {
+export function DriveFlythrough({ routeId, line = null, onClose, capture = false }: DriveFlythroughProps) {
   const glideId = useMemo(() => playableRouteId(routeId), [routeId]);
   const route = useMemo(() => getGlideRoute(glideId), [glideId]);
-  const path = useMemo(
-    () => (route ? buildFlythroughPath(route.coordinates, glideId, route.sights) : null),
-    [route, glideId],
-  );
+  const driveLine = line && line.length >= 2 ? line : null;
+  const path = useMemo(() => {
+    if (!route) return null;
+    if (driveLine) return buildFlythroughPath(driveLine);
+    return buildFlythroughPath(route.coordinates, glideId, route.sights);
+  }, [route, glideId, driveLine]);
   const sights = useMemo(() => {
-    if (!route || !path) return [] as Array<{ name: string; distance: number }>;
+    if (!route || !path || driveLine) return [] as Array<{ name: string; distance: number }>;
     const placed = sightDistances(route.coordinates, route.sights);
     if (placed.length > 0) return placed.map((s) => ({ name: s.name, distance: s.distance }));
     return route.sights.map((sight) => {
@@ -86,7 +89,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
       }
       return { name: sight.name, distance: best.distance };
     });
-  }, [route, path]);
+  }, [route, path, driveLine]);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map3D | null>(null);
@@ -130,7 +133,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
 
   useEffect(() => {
     if (!route || !path) return;
-    const activeRoute = route;
+    const drawn = driveLine ?? route.coordinates;
     const activePath = path;
 
     let cancelled = false;
@@ -292,7 +295,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
         applyCamera(map, startPose, rangeM);
 
         const Polyline = maps3d.Polyline3DElement as (new (options?: object) => HTMLElement) | undefined;
-        if (Polyline && activeRoute.coordinates.length > 1) {
+        if (Polyline && drawn.length > 1) {
           const appendGlowLine = (
             linePath: Array<{ lat: number; lng: number; altitude?: number }>,
             altitudeMode: string,
@@ -316,13 +319,13 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
           };
           try {
             appendGlowLine(
-              activeRoute.coordinates.map(([lat, lng]) => ({ lat, lng })),
+              drawn.map(([lat, lng]) => ({ lat, lng })),
               "CLAMP_TO_GROUND",
             );
           } catch {
             try {
               appendGlowLine(
-                activeRoute.coordinates.map(([lat, lng]) => ({ lat, lng, altitude: 2 })),
+                drawn.map(([lat, lng]) => ({ lat, lng, altitude: 2 })),
                 "RELATIVE_TO_GROUND",
               );
             } catch {
@@ -458,7 +461,7 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
       if (window.__flythrough === api) delete window.__flythrough;
     };
     // capture only toggles chrome; keep it out of deps so warm→open does not reload tiles.
-  }, [route, path, sights]);
+  }, [route, path, sights, driveLine]);
 
   function replay() {
     const current = pathRef.current;
@@ -502,6 +505,12 @@ export function DriveFlythrough({ routeId, onClose, capture = false }: DriveFlyt
       aria-modal="true"
       aria-label={`Drive flythrough: ${route.name}`}
       data-testid="drive-flythrough"
+      data-path-start={path ? `${path.samples[0]?.lat.toFixed(5)},${path.samples[0]?.lng.toFixed(5)}` : ""}
+      data-path-end={
+        path && path.samples.length
+          ? `${path.samples[path.samples.length - 1]?.lat.toFixed(5)},${path.samples[path.samples.length - 1]?.lng.toFixed(5)}`
+          : ""
+      }
     >
       <div className="flythrough__progress-track" aria-hidden>
         <div ref={progressFillRef} className="flythrough__progress-fill" />

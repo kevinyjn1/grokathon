@@ -9,7 +9,8 @@ import { SiteHeader } from "@/components/site-header";
 import { StatusPill } from "@/components/status-pill";
 import { Button, TextLink } from "@/components/ui/button";
 import { getRoute } from "@/lib/catalog";
-import { openDrivePreview } from "@/lib/drive-preview";
+import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
+import { drawableRoadLine } from "@/lib/road-line";
 import { formatClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ActivityItem, Ride } from "@/lib/types";
@@ -63,7 +64,8 @@ export function DriverBoard() {
 
   const open = board?.rides.find((ride) => ride.rideId === openId) ?? null;
   const route = getRoute(open?.scenic?.routeId || open?.plan?.routeId);
-  const glideRouteId = open?.scenic?.routeId || route?.routeId || null;
+  const previewLine = drawableRoadLine(open?.scenic?.polyline ?? null);
+  const glideRouteId = previewLine ? playableRouteId(open?.scenic?.routeId || route?.routeId) || null : null;
   const scenicTitle = open?.scenic?.title;
   const waiting = Boolean(open && open.status === "filed" && !open.plan);
   const urgent = Boolean(open && open.urgent && open.status !== "done");
@@ -204,7 +206,13 @@ export function DriverBoard() {
                 {route ? (
                   <div className="mt-4">
                     {glideRouteId ? (
-                      <Button variant="secondary" data-testid="play-drive" onClick={() => openDrivePreview(glideRouteId)}>
+                      <Button
+                        variant="secondary"
+                        data-testid="play-drive"
+                        onClick={() => {
+                          if (glideRouteId && previewLine) openDrivePreview(glideRouteId, previewLine);
+                        }}
+                      >
                         Play the drive
                       </Button>
                     ) : null}

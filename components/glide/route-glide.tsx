@@ -22,16 +22,26 @@ const RoutePreview = dynamic(() => import("@/components/route-preview").then((mo
 /** Reusable scenic glide for R4 / X3. Loads only the five approved routes. */
 export function RouteGlide({
   routeId,
+  coordinates = null,
   autoplay = false,
   onClose,
   force2d = false,
 }: {
   routeId: string;
+  coordinates?: [number, number][] | null;
   autoplay?: boolean;
   onClose?: () => void;
   force2d?: boolean;
 }) {
-  return <RoutePreview routeId={routeId} recording={autoplay} onClose={onClose} force2d={force2d} />;
+  return (
+    <RoutePreview
+      routeId={routeId}
+      coordinates={coordinates}
+      recording={autoplay}
+      onClose={onClose}
+      force2d={force2d}
+    />
+  );
 }
 
 export default RouteGlide;

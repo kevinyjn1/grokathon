@@ -18,6 +18,7 @@ import { pickupEtaLabel } from "@/lib/pickup-eta";
 import type { RouteOption } from "@/lib/route-option-types";
 import { parseFeeling, parseSpareMinutes, type Feeling, type SpareLevel } from "@/lib/spare";
 import { SLOW_PICK } from "@/lib/fallback-copy";
+import { drawableRoadLine } from "@/lib/road-line";
 import { agreedMinutes } from "@/lib/trip-minutes";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -311,8 +312,9 @@ export function BookingSheet({
   const recommended = options.find((option) => option.id === selectedId) ?? options[0] ?? null;
 
   useEffect(() => {
-    if (recommended?.routeId && getRoute(recommended.routeId)) warmDrivePreview(recommended.routeId);
-  }, [recommended?.routeId]);
+    const line = drawableRoadLine(recommended?.polyline ?? null);
+    if (recommended?.routeId && line) warmDrivePreview(recommended.routeId, line);
+  }, [recommended?.routeId, recommended?.polyline]);
 
   useEffect(() => {
     if (!heldRideId || !picking) return;
@@ -991,14 +993,15 @@ export function BookingSheet({
                 >
                   Confirm ride
                 </Button>
-                {playableRouteId(recommended.routeId) ? (
+                {recommended.routeId && playableRouteId(recommended.routeId) && drawableRoadLine(recommended.polyline) ? (
                   <button
                     type="button"
                     data-testid="play-drive"
                     data-tap="1"
                     className="flex min-h-11 w-full items-center justify-center text-[17px] font-medium"
                     onClick={() => {
-                      if (recommended.routeId) openDrivePreview(recommended.routeId);
+                      const line = drawableRoadLine(recommended.polyline);
+                      if (recommended.routeId && line) openDrivePreview(recommended.routeId, line);
                     }}
                   >
                     Preview the drive

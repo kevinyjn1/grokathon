@@ -42,18 +42,30 @@ function wantsMotion(recording: boolean) {
 
 export function RoutePreview({
   routeId,
+  coordinates = null,
   onClose,
   recording = false,
   force2d = false,
 }: {
   routeId: string;
+  coordinates?: [number, number][] | null;
   onClose?: () => void;
   recording?: boolean;
   force2d?: boolean;
 }) {
-  const route = getGlideRoute(routeId);
-  if (!route) return <MissingRoute routeId={routeId} onClose={onClose} recording={recording} />;
-  return <RoutePlayer key={route.routeId} route={route} onClose={onClose} recording={recording} force2d={force2d} />;
+  const filmed = getGlideRoute(routeId);
+  if (!filmed) return <MissingRoute routeId={routeId} onClose={onClose} recording={recording} />;
+  const route =
+    coordinates && coordinates.length >= 2 ? { ...filmed, coordinates, sights: [] } : filmed;
+  return (
+    <RoutePlayer
+      key={`${route.routeId}:${coordinates?.length ?? 0}`}
+      route={route}
+      onClose={onClose}
+      recording={recording}
+      force2d={force2d}
+    />
+  );
 }
 
 function MissingRoute({
