@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { isMicDenied, showMicButton } from "@/lib/voice";
+import { isMicDenied, micHint } from "@/lib/voice";
 
 type Result = { isFinal: boolean; 0?: { transcript?: string } };
 
@@ -25,14 +25,15 @@ function recognitionCtor(): RecognitionCtor | null {
   return host.SpeechRecognition || host.webkitSpeechRecognition || null;
 }
 
-function subscribeSupport() {
+function subscribe() {
   return () => {};
 }
 
 /** Live transcript while listening. The final text is handed back when listening stops. */
 export function useMic(onText: (text: string, isFinal: boolean) => void) {
-  const supported = useSyncExternalStore(subscribeSupport, () => Boolean(recognitionCtor()), () => false);
-  const [denied, setDenied] = useState(false);
+  const supported = useSyncExternalStore(subscribe, () => Boolean(recognitionCtor()), () => false);
+  const insecure = useSyncExternalStore(subscribe, () => !window.isSecureContext, () => false);
+  const [hint, setHint] = useState("");
   const [listening, setListening] = useState(false);
   const recRef = useRef<Recognition | null>(null);
   const finalRef = useRef("");
@@ -44,24 +45,7 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
   }, [onText]);
 
   useEffect(() => {
-    const permissions = navigator.permissions;
-    if (!permissions?.query) return;
-    let status: PermissionStatus | null = null;
-    let stop = false;
-    permissions
-      .query({ name: "microphone" as PermissionName })
-      .then((next) => {
-        status = next;
-        if (stop) return;
-        if (next.state === "denied") setDenied(true);
-        next.onchange = () => {
-          if (next.state === "denied") setDenied(true);
-        };
-      })
-      .catch(() => {});
     return () => {
-      stop = true;
-      if (status) status.onchange = null;
       sendOnEnd.current = false;
       recRef.current?.abort();
     };
@@ -73,12 +57,17 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
       recRef.current.stop();
       return;
     }
+    const blocked = micHint({ supported: Boolean(recognitionCtor()), denied: false, insecure: !window.isSecureContext });
+    if (blocked) {
+      setHint(blocked);
+      return;
+    }
     const Ctor = recognitionCtor();
     if (!Ctor) return;
     const rec = new Ctor();
     rec.lang = "en-US";
     rec.interimResults = true;
-    rec.continuous = true;
+    rec.continuous = false;
     finalRef.current = "";
     sendOnEnd.current = true;
     rec.onresult = (event) => {
@@ -90,13 +79,21 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
         if (result?.isFinal) finalText = `${finalText} ${piece}`.trim();
         else interim = `${interim} ${piece}`.trim();
       }
-      finalRef.current = finalText;
+      finalRef.current = finalText || interim;
       onTextRef.current(`${finalText} ${interim}`.trim(), false);
     };
     rec.onerror = (event) => {
-      if (isMicDenied(event.error)) setDenied(true);
       sendOnEnd.current = false;
       setListening(false);
+      if (isMicDenied(event.error)) {
+        setHint(micHint({ supported: true, denied: true, insecure: false }));
+        return;
+      }
+      if (event.error === "no-speech") {
+        setHint("Didn't hear anything. Tap the mic and try again.");
+        return;
+      }
+      setHint("The microphone didn't start. Tap it and try again.");
     };
     rec.onend = () => {
       setListening(false);
@@ -108,10 +105,12 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
     recRef.current = rec;
     try {
       rec.start();
+      setHint("");
       setListening(true);
     } catch {
       recRef.current = null;
       setListening(false);
+      setHint("The microphone didn't start. Tap it and try again.");
     }
   }, []);
 
@@ -121,5 +120,6 @@ export function useMic(onText: (text: string, isFinal: boolean) => void) {
     setListening(false);
   }, []);
 
-  return { showMic: showMicButton(supported, denied), listening, toggle, cancel };
+  const shown = hint || micHint({ supported, denied: false, insecure });
+  return { listening, hint: shown, toggle, cancel };
 }

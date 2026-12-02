@@ -44,6 +44,15 @@ test("a live ride answers the rider instead of staying silent", () => {
   assert.match(heard.reply ?? "", /Arb & River/);
 });
 
+test("a song request is not a new booking", () => {
+  const song = companionTurn(ride, "play Wow by Post Malone");
+  assert.equal(song.song?.query, "Wow Post Malone");
+  assert.equal(song.reply, null);
+  const off = companionTurn(ride, "stop the music");
+  assert.match(off.reply ?? "", /off/i);
+  assert.equal(off.song, null);
+});
+
 test("asking for a different road is a mood change, not a new booking", () => {
   const nature = companionTurn(ride, "more nature please");
   assert.equal(nature.mood, "nature");

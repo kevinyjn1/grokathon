@@ -1,18 +1,18 @@
-import { resolveScenicRouteId } from "@/lib/fleet-sim";
 import { getGlideRoute, listGlideRoutes } from "@/lib/polyline";
 
 type DrivePreviewListener = () => void;
 type DrivePreviewState = { active: string | null; warm: string | null };
 
-/** Map a ride id, a legacy sketch, or a road name onto one of the five filmed roads. */
+/**
+ * The filmed drive for this route, or nothing.
+ * A direct trip, or a place we never filmed, must not open a different road's video.
+ */
 export function playableRouteId(routeId: string | null | undefined) {
   const id = (routeId ?? "").trim();
-  if (!id) return "";
+  if (!id || id === "direct") return "";
   if (getGlideRoute(id)) return id;
   const named = listGlideRoutes().find((route) => route.name.toLowerCase() === id.toLowerCase());
-  if (named) return named.routeId;
-  const resolved = resolveScenicRouteId(id, id);
-  return getGlideRoute(resolved) ? resolved : "";
+  return named?.routeId ?? "";
 }
 
 let activeRouteId: string | null = null;

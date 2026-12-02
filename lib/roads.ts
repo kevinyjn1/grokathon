@@ -17,8 +17,39 @@ function minutesOf(duration: string | undefined) {
   return Math.max(1, Math.round(Number(match[1]) / 60));
 }
 
-/** Real driving geometry from the Routes API. Returns null instead of a straight line. */
+const roadCache = new Map<string, { polyline: [number, number][]; minutes: number } | null>();
+
+function cacheKey(input: { origin: LatLng; destination: LatLng }) {
+  const r = (n: number) => n.toFixed(5);
+  return `${r(input.origin.lat)},${r(input.origin.lng)}>${r(input.destination.lat)},${r(input.destination.lng)}`;
+}
+
+async function osrmDrive(input: { origin: LatLng; destination: LatLng }) {
+  const url = `https://router.project-osrm.org/route/v1/driving/${input.origin.lng},${input.origin.lat};${input.destination.lng},${input.destination.lat}?overview=full&geometries=geojson`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (!response.ok) return null;
+  const body = (await response.json()) as {
+    routes?: { duration?: number; geometry?: { coordinates?: [number, number][] } }[];
+  };
+  const route = body.routes?.[0];
+  const coordinates = route?.geometry?.coordinates;
+  if (!coordinates || coordinates.length < 2) return null;
+  const polyline = drawableRoadLine(coordinates.map(([lng, lat]) => [lat, lng]));
+  if (!polyline || route?.duration == null) return null;
+  return { polyline, minutes: Math.max(1, Math.round(route.duration / 60)) };
+}
+
+/** Real driving geometry. A straight cut is never returned. */
 export async function driveBetween(input: { origin: LatLng; destination: LatLng; via?: LatLng[] }) {
+  const key = cacheKey(input);
+  if (roadCache.has(key) && !(input.via?.length)) return roadCache.get(key) ?? null;
+  const google = await googleDrive(input);
+  const driven = google ?? (input.via?.length ? null : await osrmDrive(input).catch(() => null));
+  if (!input.via?.length) roadCache.set(key, driven);
+  return driven;
+}
+
+async function googleDrive(input: { origin: LatLng; destination: LatLng; via?: LatLng[] }) {
   const key = mapsServerKey();
   if (!key || process.env.LONG_WAY_SKIP_REMOTE === "1") return null;
   const via = (input.via ?? []).filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lng));

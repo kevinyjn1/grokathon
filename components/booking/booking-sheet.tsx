@@ -10,7 +10,8 @@ import { RideMap } from "@/components/ride-map";
 import { Button } from "@/components/ui/button";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
 import { getRoute } from "@/lib/catalog";
-import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
+import { openDrivePreview, playableRouteId, warmDrivePreview } from "@/lib/drive-preview";
+import { startSong, wowHit } from "@/lib/now-playing";
 import { fareParts } from "@/lib/interpret";
 import { pickupEtaLabel } from "@/lib/pickup-eta";
 import type { RouteOption } from "@/lib/route-option-types";
@@ -269,6 +270,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   }
 
   function choosePlace(place: CampusPlace) {
+    setError(null);
     if (draft.pickingFrom) {
       patch({
         fromId: place.id,
@@ -390,6 +392,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
 
   async function confirm() {
     if (!heldRideId) return;
+    if (draft.feeling === "celebrating") startSong(wowHit());
     setConfirming(true);
     setError(null);
     try {
@@ -462,6 +465,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
           fitPadBottom={pad}
           moving={false}
           stops={mapStops}
+          ends={to ? [from, to] : null}
         />
       </div>
 
@@ -543,7 +547,10 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
                     data-spare={item.id}
                     className={choiceClass}
                     disabled={directMinutes == null}
-                    onClick={() => patch({ spare: item.id, step: 3 })}
+                    onClick={() => {
+                      setError(null);
+                      patch({ spare: item.id, step: 3 });
+                    }}
                   >
                     {item.label}
                   </button>
@@ -619,15 +626,17 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
                     {pickupEtaLabel(pickupMinutes)}
                   </p>
                 ) : null}
-                <button
-                  type="button"
-                  data-testid="straight-there"
-                  data-tap="1"
-                  className="flex min-h-11 w-full items-center justify-center text-center text-[17px] leading-6 font-medium"
-                  onClick={() => void takeStraight()}
-                >
-                  Or straight there. {straightMinutes ?? "—"} minutes, no detour.
-                </button>
+                {recommended.routeId !== "direct" && recommended.extraMinutes > 0 ? (
+                  <button
+                    type="button"
+                    data-testid="straight-there"
+                    data-tap="1"
+                    className="flex min-h-11 w-full items-center justify-center text-center text-[17px] leading-6 font-medium"
+                    onClick={() => void takeStraight()}
+                  >
+                    Or straight there. {straightMinutes ?? "—"} minutes, no detour.
+                  </button>
+                ) : null}
                 <Button
                   size="lg"
                   className="w-full"
@@ -638,7 +647,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
                 >
                   Confirm ride
                 </Button>
-                {recommended.routeId && getRoute(recommended.routeId) ? (
+                {playableRouteId(recommended.routeId) ? (
                   <button
                     type="button"
                     data-testid="play-drive"

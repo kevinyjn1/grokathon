@@ -42,7 +42,7 @@ export function intakeRequestInstructions(base: string, rideId: string, spare?: 
         : "Pick one routeId from options. That list is every road that can serve this pickup and destination.";
   return [
     spareLine,
-    "reason is one sentence the rider will read. It must mention the spare minutes as a number and how they feel, or that they skipped how they feel.",
+    "reason is one short sentence. Name the road. The app rewrites the rider card from the spareMinutes and mood already on this request, so do not say they skipped a feeling unless mood is empty, and do not say 0 spare minutes unless spareMinutes is 0.",
     `POST ${base}/api/rides/${rideId}/road {"routeId","reason"}.`,
     "Send header X-Agent-Key.",
   ].join(" ");

@@ -9,8 +9,11 @@ import { useDriverBoard } from "@/components/driver/use-driver-board";
 import { FleetConsole } from "@/components/robotaxi/fleet-console";
 import { getDriver, getRoute } from "@/lib/catalog";
 import { fareParts } from "@/lib/interpret";
-import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
-import { getFleetRoute, resolveScenicRouteId } from "@/lib/fleet-sim";
+import { useRoadLine } from "@/components/use-road-line";
+import { campusPlaceByName } from "@/lib/campus-places";
+import { openDrivePreview, playableRouteId, warmDrivePreview } from "@/lib/drive-preview";
+import { getFleetRoute } from "@/lib/fleet-sim";
+import { drawableRoadLine } from "@/lib/road-line";
 import { assignedPickupLabel } from "@/lib/pickup-eta";
 import { friendlyRideLabel, routeDisplayName, scenicDeltaLabel, shortDriverBrief } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
@@ -26,13 +29,14 @@ const DriverRouteMap = dynamic(
 );
 
 function curatedIdFor(ride: Ride, override?: string | null) {
-  if (override) return override;
-  return resolveScenicRouteId(ride.scenic?.routeId ?? ride.plan?.routeId, ride.scenic?.title ?? ride.plan?.brief);
+  if (override) return playableRouteId(override) || null;
+  return playableRouteId(ride.scenic?.routeId ?? ride.plan?.routeId) || null;
 }
 
 function polylineFor(ride: Ride, override?: string | null) {
-  if (!override && ride.scenic?.polyline && ride.scenic.polyline.length >= 6) return ride.scenic.polyline;
-  return getFleetRoute(curatedIdFor(ride, override))?.polyline ?? getRoute(ride.plan?.routeId)?.coordinates ?? null;
+  const filmed = getFleetRoute(curatedIdFor(ride, override))?.polyline ?? null;
+  if (filmed) return filmed;
+  return drawableRoadLine(ride.scenic?.polyline ?? null);
 }
 
 function chipsFor(ride: Ride) {
@@ -124,6 +128,10 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
   const openSuggestion = open?.suggestions.find((item) => item.status === "open" && item.id !== keptSuggestionId);
   const thumbs = open ? stopThumbs(open) : [];
   const playId = open ? curatedIdFor(open, routeOverride) : null;
+  const storedLine = open ? polylineFor(open, routeOverride) : null;
+  const fromPlace = campusPlaceByName(open?.scenic?.pickupName ?? open?.pickup);
+  const toPlace = campusPlaceByName(open?.scenic?.destinationName ?? open?.destination);
+  const roadLine = useRoadLine(storedLine, fromPlace, toPlace);
 
   useEffect(() => {
     if (playId) warmDrivePreview(playId);
@@ -221,7 +229,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
             <div className="absolute inset-0">
               <div className="skeleton absolute inset-0" aria-hidden />
               {open ? (
-                <DriverRouteMap line={polylineFor(open, routeOverride)} className="relative z-[1] h-full w-full" />
+                <DriverRouteMap line={roadLine} className="relative z-[1] h-full w-full" />
               ) : (
                 <DriverRouteMap line={null} focus={DRIVER_PARK} fitPadBottom={280} className="relative z-[1] h-full w-full" />
               )}

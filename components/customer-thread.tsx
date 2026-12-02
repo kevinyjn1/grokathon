@@ -8,7 +8,7 @@ import { SiteHeader } from "@/components/site-header";
 import { StatusTimeline } from "@/components/status-timeline";
 import { Button, ButtonLink, TextLink } from "@/components/ui/button";
 import { getRoute, listScenicRoutes } from "@/lib/catalog";
-import { openDrivePreview } from "@/lib/drive-preview";
+import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
 import type { Ride, ScenicPrompt } from "@/lib/types";
 
 const STARTERS = [
@@ -225,7 +225,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
         : "Stops pinned. The line waits for a real road.";
   const lastGrok = ride?.messages.filter((message) => message.from === "grok").at(-1)?.text;
   const mapPolyline = ride?.scenic?.polyline ?? route?.coordinates ?? null;
-  const previewRouteId = (ride?.scenic?.routeId || (route?.road ? route.routeId : null) || listScenicRoutes()[0]?.routeId) ?? null;
+  const previewRouteId = playableRouteId(ride?.scenic?.routeId || ride?.plan?.routeId) || null;
   const homeMapRoute = listScenicRoutes().find((item) => item.routeId === "arb-and-river") ?? listScenicRoutes()[0];
 
   return (
@@ -319,11 +319,7 @@ export function CustomerThread({ rideId }: { rideId: string | null }) {
                   >
                     Play the drive
                   </Button>
-                ) : (
-                  <Button variant="secondary" className="w-full" size="lg" disabled>
-                    Play the drive
-                  </Button>
-                )}
+                ) : null}
               </div>
             ) : null}
             {ride.plan && !inRide ? (

@@ -74,8 +74,7 @@ function parseFleetRoutes(raw: unknown): FleetRoute[] {
     const parsedPoints = Array.isArray(source)
       ? source.map((point) => asPoint(point)).filter((point): point is [number, number] => point != null)
       : [];
-    // Prefer the road-line gate; fall back to the approved dense trace from routes.json.
-    const points = drawableRoadLine(parsedPoints) ?? (parsedPoints.length >= 6 ? parsedPoints : null);
+    const points = drawableRoadLine(parsedPoints);
     if (!points) continue;
     const waypoints: FleetRoute["waypoints"] = [];
     if (Array.isArray(row.waypoints)) {

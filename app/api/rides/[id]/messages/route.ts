@@ -17,6 +17,7 @@ export async function POST(req: NextRequest, context: Context) {
       callbackBaseUrl: callbackBaseFrom(req),
       riderId: cleanRiderId(req.headers.get("x-rider-id")),
     });
-    return { ride };
+    const nowPlaying = "nowPlaying" in ride ? ride.nowPlaying : null;
+    return { ride, nowPlaying };
   });
 }

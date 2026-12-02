@@ -26,6 +26,7 @@ import {
 } from "@/lib/persona-route";
 import { directMinutesFor, directRoadOption, roadsForSpare, roadsForTrip, type RouteOption } from "@/lib/route-options";
 import { ensureReason, isSpareLevel, parseFeeling, parseSpareMinutes, riderReason, type SpareLevel } from "@/lib/spare";
+import { findSong, type SongHit } from "@/lib/song";
 import { postcardLine } from "@/lib/story";
 import { loadTonight } from "@/lib/tonight";
 import {
@@ -871,7 +872,8 @@ export async function startIntake(input: {
     spare = parseSpareMinutes(said);
   }
   const prefs = { mood, persona, said, destinationName: destination.name };
-  const directMinutes = directMinutesFor(origin, goal);
+  const driven = await driveBetween({ origin, destination: goal });
+  const directMinutes = driven?.minutes ?? directMinutesFor(origin, goal);
   const planned =
     spare == null
       ? {
@@ -880,6 +882,19 @@ export async function startIntake(input: {
           options: roadsForTrip(origin, goal, prefs),
         }
       : roadsForSpare(origin, goal, spare, prefs);
+  if (driven) {
+    planned.direct.polyline = driven.polyline;
+    planned.direct.durationMinutes = driven.minutes;
+    planned.direct.subtitle = `${driven.minutes} min`;
+    planned.directMinutes = driven.minutes;
+    for (const option of planned.options) {
+      if (option.id === "direct" || option.routeId === "direct") {
+        option.polyline = driven.polyline;
+        option.durationMinutes = driven.minutes;
+        option.subtitle = `${driven.minutes} min`;
+      }
+    }
+  }
   const options = planned.options;
   if (options.length === 0) throw new HttpError(400, "No road reaches that trip");
   const id = newRideId();
@@ -1455,23 +1470,36 @@ export async function postRiderMessage(
         if (turn.reply) addMessage(id, "grok", turn.reply);
       }
     } else if (current.status !== "awaiting_road" && current.status !== "awaiting_driver") {
-      answerLiveRide(id, body);
+      const nowPlaying = await answerLiveRide(id, body);
+      if (nowPlaying) {
+        const ride = toPublic(requireRide(id));
+        await Promise.race([delivery, new Promise((resolve) => setTimeout(resolve, 800))]);
+        return { ...ride, nowPlaying };
+      }
     }
   }
   await Promise.race([delivery, new Promise((resolve) => setTimeout(resolve, 800))]);
   return toPublic(requireRide(id));
 }
 
-function answerLiveRide(id: string, text: string) {
+async function answerLiveRide(id: string, text: string): Promise<SongHit | null> {
   const ride = requireRide(id);
   const turn = companionTurn(ride, text);
+  if (turn.song) {
+    const found = await findSong(turn.song.query);
+    const reply = found ? `${found.title} by ${found.artist} is on.` : "I can't get that song on this ride.";
+    addMessage(id, "grok", reply);
+    logActivity({ kind: "agent", title: `Grok replied to ${id}`, detail: { reply, song: found }, rideId: id });
+    return found;
+  }
   if (turn.mood && (ride.status === "assigned" || ride.status === "en_route")) {
     requestRideMood(id, turn.mood);
-    return;
+    return null;
   }
-  const reply = turn.reply ?? "I'm here. Tell me if you want the river, more lights, or a quiet street.";
+  const reply = turn.reply ?? "I'm here. Tell me if you want the river, more lights, a quiet street, or a song.";
   addMessage(id, "grok", reply);
   logActivity({ kind: "agent", title: `Grok replied to ${id}`, detail: { reply }, rideId: id });
+  return null;
 }
 
 function setStatus(id: string, status: RideStatus) {

@@ -179,8 +179,11 @@ test("more nature changes the stops and says what changed", async () => {
 
 test("road lines reject shortcuts and accept a dense trace", () => {
   assert.equal(drawableRoadLine([[42.27, -83.74], [42.29, -83.71]]), null);
+  const straight: [number, number][] = [];
+  for (let step = 0; step < 12; step += 1) straight.push([42.27 + step * 0.001, -83.75]);
+  assert.equal(drawableRoadLine(straight), null);
   const dense: [number, number][] = [];
-  for (let step = 0; step < 12; step += 1) dense.push([42.27 + step * 0.001, -83.75]);
+  for (let step = 0; step < 12; step += 1) dense.push([42.27 + step * 0.002, -83.75 + (step % 2) * 0.004]);
   assert.equal(drawableRoadLine(dense)?.length, 12);
   assert.equal(ROAD_LINE_RULES.minPoints >= 6, true);
   const sketch = {
@@ -195,7 +198,7 @@ test("road lines reject shortcuts and accept a dense trace", () => {
 
 test("curated routes are chosen only when their polyline is a real trace", () => {
   const dense: [number, number][] = [];
-  for (let step = 0; step < 12; step += 1) dense.push([42.28 + step * 0.001, -83.74]);
+  for (let step = 0; step < 12; step += 1) dense.push([42.28 + step * 0.002, -83.74 + (step % 2) * 0.004]);
   const routes = parseCuratedFile({
     routes: [
       {

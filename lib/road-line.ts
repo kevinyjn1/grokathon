@@ -52,9 +52,31 @@ export function densifyRoadLine(points: [number, number][], maxGapMeters = MAX_S
   return out;
 }
 
+/** A long line that never leaves the straight cut between its ends is not a road. */
+export function isStraightChord(points: [number, number][]) {
+  if (points.length < 2) return true;
+  const start = points[0];
+  const end = points[points.length - 1];
+  const span = distanceMeters({ lat: start[0], lng: start[1] }, { lat: end[0], lng: end[1] });
+  if (span < 450) return false;
+  const lat0 = ((start[0] + end[0]) / 2) * (Math.PI / 180);
+  const x = (lng: number) => ((lng - start[1]) * Math.PI / 180) * Math.cos(lat0) * 6371000;
+  const y = (lat: number) => ((lat - start[0]) * Math.PI / 180) * 6371000;
+  const x2 = x(end[1]);
+  const y2 = y(end[0]);
+  const length = Math.hypot(x2, y2) || 1;
+  let maxOff = 0;
+  for (const point of points) {
+    const off = Math.abs(x(point[1]) * y2 - y(point[0]) * x2) / length;
+    if (off > maxOff) maxOff = off;
+  }
+  return maxOff < 45;
+}
+
 /**
  * Returns the polyline only when it is dense enough to be a road trace.
  * Never invents a new path between places; it may densify an approved road trace.
+ * A straight cut between two places is rejected even when it has many points.
  */
 export function drawableRoadLine(points: [number, number][] | null | undefined): [number, number][] | null {
   if (!points || points.length < MIN_POINTS) return null;
@@ -63,6 +85,7 @@ export function drawableRoadLine(points: [number, number][] | null | undefined):
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
     if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   }
+  if (isStraightChord(points)) return null;
   const dense = densifyRoadLine(points);
   for (let index = 1; index < dense.length; index += 1) {
     const [lat, lng] = dense[index];

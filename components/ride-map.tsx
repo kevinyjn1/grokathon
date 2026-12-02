@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useRoadLine } from "@/components/use-road-line";
 import { getRoute } from "@/lib/catalog";
 import { lineForMap } from "@/lib/road-line";
 import type { ScenicStop } from "@/lib/types";
@@ -20,6 +21,7 @@ export function RideMap({
   testId,
   fitPadBottom = 40,
   moving = true,
+  ends,
 }: {
   routeId?: string | null;
   polyline?: [number, number][] | null;
@@ -29,9 +31,14 @@ export function RideMap({
   testId?: string;
   fitPadBottom?: number;
   moving?: boolean;
+  /** Pickup and destination. Used when the stored line is not a real road. */
+  ends?: { lat: number; lng: number }[] | null;
 }) {
   const route = routeId ? getRoute(routeId) : null;
-  const line = lineForMap(route, polyline);
+  const stored = lineForMap(route, polyline);
+  const from = ends?.[0] ?? null;
+  const to = ends && ends.length > 1 ? ends[ends.length - 1] : null;
+  const line = useRoadLine(stored, from, to);
   const stopNames = stops.map((stop) => stop.name);
   const label = [route?.name, stopNames.join(", ")].filter(Boolean).join(". ") || "Map of Ann Arbor";
 
