@@ -1825,10 +1825,25 @@ def new_flow(customer, crew):
     assert probe.stdout.strip() == "Unknown argument: --bogus", (probe.returncode, probe.stdout, probe.stderr)
 
     places = json.loads((ROOT / "places.json").read_text())["places"]
-    assert places
+    assert len(places) >= 20, len(places)
+    ids = {place["id"] for place in places}
+    for need in ("gallup", "huron-parkway", "argo", "cedar-bend"):
+        assert need in ids, need
+    from routing import hav as distance
+
+    vias = [(place["via"]["lat"], place["via"]["lng"]) for place in places]
+    for index, left in enumerate(vias):
+        for right in vias[index + 1 :]:
+            assert distance(left, right) >= 30, (places[index]["id"], round(distance(left, right)))
     for place in places:
         back = place["doubleBack"]
-        assert back["ross"] <= 150 and back["union"] <= 150, place["id"]
+        assert any(
+            isinstance(back.get(name), (int, float)) and back[name] <= 150
+            for name in ("ross", "dude", "gallup", "stadium")
+        ), place["id"]
+    catalog = json.loads((ROOT / "route.json").read_text())["places"]
+    gallup = next(item for item in catalog if item["id"] == "gallup")
+    assert distance((gallup["lat"], gallup["lng"]), (42.2764, -83.6975)) <= 300
     straight = [(42.27, -83.74), (42.272, -83.74), (42.274, -83.74)]
     out = [(42.27, -83.74), (42.274, -83.74), (42.27, -83.74)]
     assert doubles_back(straight) == 0

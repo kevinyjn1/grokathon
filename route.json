@@ -9,46 +9,6 @@
       "lng": -83.71577
     },
     {
-      "id": "union",
-      "name": "Union",
-      "spoken": "the Michigan Union",
-      "detail": "The front door on State Street.",
-      "lat": 42.27517,
-      "lng": -83.74151
-    },
-    {
-      "id": "gallup",
-      "name": "Gallup Park",
-      "spoken": "Gallup Park",
-      "detail": "The lot entrance on Fuller Road.",
-      "lat": 42.2809,
-      "lng": -83.7114
-    },
-    {
-      "id": "arb",
-      "name": "The Arb",
-      "spoken": "the Arb",
-      "detail": "The Washington Heights gate. Only the trees show from the road.",
-      "lat": 42.28052,
-      "lng": -83.72841
-    },
-    {
-      "id": "kerrytown",
-      "name": "Kerrytown",
-      "spoken": "Kerrytown",
-      "detail": "The market at Detroit Street.",
-      "lat": 42.28421,
-      "lng": -83.74588
-    },
-    {
-      "id": "big-house",
-      "name": "Big House",
-      "spoken": "the Big House",
-      "detail": "Michigan Stadium.",
-      "lat": 42.26583,
-      "lng": -83.74783
-    },
-    {
       "id": "eecs",
       "name": "EECS",
       "spoken": "EECS",
@@ -81,12 +41,52 @@
       "lng": -83.72335
     },
     {
+      "id": "arb",
+      "name": "The Arb",
+      "spoken": "the Arb",
+      "detail": "The Washington Heights gate. Only the trees show from the road.",
+      "lat": 42.28052,
+      "lng": -83.72841
+    },
+    {
+      "id": "gallup",
+      "name": "Gallup Park",
+      "spoken": "Gallup Park",
+      "detail": "The park road by the river.",
+      "lat": 42.27701,
+      "lng": -83.696858
+    },
+    {
+      "id": "union",
+      "name": "Union",
+      "spoken": "the Michigan Union",
+      "detail": "The front door on State Street.",
+      "lat": 42.27517,
+      "lng": -83.74151
+    },
+    {
       "id": "law",
       "name": "Law School",
       "spoken": "the Law School",
       "detail": "The law quad on State Street.",
       "lat": 42.27367,
       "lng": -83.74036
+    },
+    {
+      "id": "kerrytown",
+      "name": "Kerrytown",
+      "spoken": "Kerrytown",
+      "detail": "The market at Detroit Street.",
+      "lat": 42.28421,
+      "lng": -83.74588
+    },
+    {
+      "id": "big-house",
+      "name": "Big House",
+      "spoken": "the Big House",
+      "detail": "Michigan Stadium.",
+      "lat": 42.26583,
+      "lng": -83.74783
     }
   ]
 }

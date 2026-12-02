@@ -1,6 +1,102 @@
 {
   "places": [
     {
+      "id": "gallup",
+      "name": "Gallup Park",
+      "kind": "park",
+      "lat": 42.27848,
+      "lng": -83.70188,
+      "via": {
+        "lat": 42.27848,
+        "lng": -83.70188
+      },
+      "lookAt": {
+        "lat": 42.276362,
+        "lng": -83.697507
+      },
+      "line": "The river and the lawns show through the trees along Fuller Road.",
+      "afterDark": "dark",
+      "photo": "photos/gallup.jpg",
+      "doubleBack": {
+        "ross": 796,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 796
+      }
+    },
+    {
+      "id": "furstenberg",
+      "name": "Furstenberg Nature Area",
+      "kind": "park",
+      "lat": 42.28086,
+      "lng": -83.70651,
+      "via": {
+        "lat": 42.28086,
+        "lng": -83.70651
+      },
+      "lookAt": {
+        "lat": 42.28002,
+        "lng": -83.707326
+      },
+      "line": "A strip of woods and marsh between Fuller Road and the river.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 788,
+        "dude": 788,
+        "gallup": 0,
+        "stadium": 788
+      }
+    },
+    {
+      "id": "huron-parkway",
+      "name": "the Huron Parkway bridge",
+      "kind": "bridge",
+      "lat": 42.28749,
+      "lng": -83.70379,
+      "via": {
+        "lat": 42.28749,
+        "lng": -83.70379
+      },
+      "lookAt": {
+        "lat": 42.288094,
+        "lng": -83.7018
+      },
+      "line": "The river is under the bridge, with trees on both banks.",
+      "afterDark": "dark",
+      "photo": "photos/bridge.jpg",
+      "doubleBack": {
+        "ross": 795,
+        "dude": 795,
+        "gallup": 0,
+        "stadium": 795
+      }
+    },
+    {
+      "id": "huron-hills",
+      "name": "Huron Hills Golf Course",
+      "kind": "park",
+      "lat": 42.26869,
+      "lng": -83.69791,
+      "via": {
+        "lat": 42.26869,
+        "lng": -83.69791
+      },
+      "lookAt": {
+        "lat": 42.268698,
+        "lng": -83.699429
+      },
+      "line": "Fairways and a few trees along South Huron Parkway.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 789,
+        "dude": 789,
+        "gallup": 789,
+        "stadium": 0
+      }
+    },
+    {
       "id": "geddes",
       "name": "Geddes Avenue",
       "kind": "road",
@@ -19,7 +115,9 @@
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 135
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 799
       }
     },
     {
@@ -41,95 +139,177 @@
       "photo": "photos/arboretum.jpg",
       "doubleBack": {
         "ross": 0,
-        "union": 0
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 0
+      }
+    },
+    {
+      "id": "forest-hill",
+      "name": "Forest Hill Cemetery",
+      "kind": "cemetery",
+      "lat": 42.2756,
+      "lng": -83.7206,
+      "via": {
+        "lat": 42.2756,
+        "lng": -83.7206
+      },
+      "lookAt": {
+        "lat": 42.2754,
+        "lng": -83.7198
+      },
+      "line": "A stone gate and old trees along Geddes Avenue.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 533,
+        "dude": 504,
+        "gallup": 118,
+        "stadium": 504
       }
     },
     {
       "id": "cedar-bend",
       "name": "Cedar Bend Drive",
       "kind": "road",
-      "lat": 42.2861,
-      "lng": -83.7354,
+      "lat": 42.29375,
+      "lng": -83.72904,
       "via": {
-        "lat": 42.2861,
-        "lng": -83.7354
+        "lat": 42.29375,
+        "lng": -83.72904
       },
       "lookAt": {
-        "lat": 42.2861,
-        "lng": -83.7346
+        "lat": 42.2922,
+        "lng": -83.729
       },
       "line": "A narrow wooded switchback above the river.",
       "afterDark": "dark",
       "photo": null,
       "doubleBack": {
-        "ross": 0,
-        "union": 0
+        "ross": 123,
+        "dude": 321,
+        "gallup": 123,
+        "stadium": 787
+      }
+    },
+    {
+      "id": "fuller",
+      "name": "Fuller Park",
+      "kind": "park",
+      "lat": 42.28707,
+      "lng": -83.72847,
+      "via": {
+        "lat": 42.28707,
+        "lng": -83.72847
+      },
+      "lookAt": {
+        "lat": 42.288791,
+        "lng": -83.728225
+      },
+      "line": "A playing field and trees on the river side of Fuller Road.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 630,
+        "dude": 0,
+        "gallup": 630,
+        "stadium": 795
       }
     },
     {
       "id": "broadway",
       "name": "the Broadway bridge",
       "kind": "bridge",
-      "lat": 42.2882,
-      "lng": -83.7462,
+      "lat": 42.28855,
+      "lng": -83.74044,
       "via": {
-        "lat": 42.2882,
-        "lng": -83.7462
+        "lat": 42.28855,
+        "lng": -83.74044
       },
       "lookAt": {
-        "lat": 42.2876,
-        "lng": -83.7454
+        "lat": 42.2879,
+        "lng": -83.7393
       },
       "line": "The river crossing into the north side, with the depot roofs nearby.",
       "afterDark": "lit",
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 0
+        "dude": 321,
+        "gallup": 0,
+        "stadium": 625
       }
     },
     {
       "id": "gandy",
       "name": "the Gandy Dancer depot",
       "kind": "downtown",
-      "lat": 42.2857,
-      "lng": -83.7434,
+      "lat": 42.28708,
+      "lng": -83.74179,
       "via": {
-        "lat": 42.2857,
-        "lng": -83.7434
+        "lat": 42.28708,
+        "lng": -83.74179
       },
       "lookAt": {
-        "lat": 42.2851,
-        "lng": -83.7426
+        "lat": 42.287186,
+        "lng": -83.741686
       },
       "line": "The old stone depot and its canopy, from Depot Street.",
       "afterDark": "lit",
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 0
+        "dude": 187,
+        "gallup": 0,
+        "stadium": 0
       }
     },
     {
       "id": "kerrytown",
       "name": "Kerrytown market",
       "kind": "market",
-      "lat": 42.285,
-      "lng": -83.7475,
+      "lat": 42.28388,
+      "lng": -83.7461,
       "via": {
-        "lat": 42.285,
-        "lng": -83.7475
+        "lat": 42.28388,
+        "lng": -83.7461
       },
       "lookAt": {
-        "lat": 42.285,
-        "lng": -83.7462
+        "lat": 42.283941,
+        "lng": -83.746615
       },
       "line": "The market sheds and brick shops along Detroit Street.",
       "afterDark": "lit",
       "photo": null,
       "doubleBack": {
+        "ross": 795,
+        "dude": 249,
+        "gallup": 57,
+        "stadium": 280
+      }
+    },
+    {
+      "id": "riverside",
+      "name": "Riverside Park",
+      "kind": "park",
+      "lat": 42.28765,
+      "lng": -83.73657,
+      "via": {
+        "lat": 42.28765,
+        "lng": -83.73657
+      },
+      "lookAt": {
+        "lat": 42.287609,
+        "lng": -83.737128
+      },
+      "line": "A small park on the river, off Canal Street.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
         "ross": 0,
-        "union": 0
+        "dude": 800,
+        "gallup": 0,
+        "stadium": 799
       }
     },
     {
@@ -151,17 +331,19 @@
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 0
+        "dude": 454,
+        "gallup": 0,
+        "stadium": 0
       }
     },
     {
       "id": "michigan-theater",
       "name": "the Michigan Theater marquee",
       "kind": "downtown",
-      "lat": 42.2789,
+      "lat": 42.2795,
       "lng": -83.7421,
       "via": {
-        "lat": 42.2789,
+        "lat": 42.2795,
         "lng": -83.7421
       },
       "lookAt": {
@@ -172,18 +354,20 @@
       "afterDark": "lit",
       "photo": null,
       "doubleBack": {
-        "ross": 0,
-        "union": 0
+        "ross": 204,
+        "dude": 204,
+        "gallup": 0,
+        "stadium": 0
       }
     },
     {
       "id": "old-west-side",
       "name": "the Old West Side",
       "kind": "downtown",
-      "lat": 42.2752,
+      "lat": 42.2746,
       "lng": -83.7554,
       "via": {
-        "lat": 42.2752,
+        "lat": 42.2746,
         "lng": -83.7554
       },
       "lookAt": {
@@ -195,7 +379,33 @@
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 0
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 0
+      }
+    },
+    {
+      "id": "west-park",
+      "name": "West Park",
+      "kind": "park",
+      "lat": 42.28576,
+      "lng": -83.756,
+      "via": {
+        "lat": 42.28576,
+        "lng": -83.756
+      },
+      "lookAt": {
+        "lat": 42.283616,
+        "lng": -83.755938
+      },
+      "line": "A dark lawn and a band shell, seen from Miller Avenue.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 790
       }
     },
     {
@@ -217,29 +427,105 @@
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 49
+        "dude": 0,
+        "gallup": 49,
+        "stadium": 0
+      }
+    },
+    {
+      "id": "burns",
+      "name": "Burns Park",
+      "kind": "park",
+      "lat": 42.26696,
+      "lng": -83.73042,
+      "via": {
+        "lat": 42.26696,
+        "lng": -83.73042
+      },
+      "lookAt": {
+        "lat": 42.267466,
+        "lng": -83.730434
+      },
+      "line": "A neighborhood park and houses, quiet after dark.",
+      "afterDark": "dark",
+      "photo": null,
+      "doubleBack": {
+        "ross": 59,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 792
+      }
+    },
+    {
+      "id": "stadium",
+      "name": "Michigan Stadium",
+      "kind": "campus",
+      "lat": 42.26587,
+      "lng": -83.75027,
+      "via": {
+        "lat": 42.26587,
+        "lng": -83.75027
+      },
+      "lookAt": {
+        "lat": 42.265828,
+        "lng": -83.747827
+      },
+      "line": "The brick wall of the stadium along South Main Street.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 776,
+        "dude": 796,
+        "gallup": 0,
+        "stadium": 413
       }
     },
     {
       "id": "union",
       "name": "the Michigan Union",
       "kind": "campus",
-      "lat": 42.27517,
-      "lng": -83.74091,
+      "lat": 42.27518,
+      "lng": -83.7407,
       "via": {
-        "lat": 42.27517,
-        "lng": -83.74091
+        "lat": 42.27518,
+        "lng": -83.7407
       },
       "lookAt": {
         "lat": 42.27517,
-        "lng": -83.7408
+        "lng": -83.741513
       },
-      "line": "The stone front of the Union on State Street.",
+      "line": "The stone front of the Union on South State Street.",
       "afterDark": "lit",
       "photo": null,
       "doubleBack": {
         "ross": 0,
-        "union": 49
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 0
+      }
+    },
+    {
+      "id": "lurie",
+      "name": "Lurie Tower",
+      "kind": "campus",
+      "lat": 42.29096,
+      "lng": -83.71865,
+      "via": {
+        "lat": 42.29096,
+        "lng": -83.71865
+      },
+      "lookAt": {
+        "lat": 42.292028,
+        "lng": -83.716181
+      },
+      "line": "The bell tower above the north campus lawn.",
+      "afterDark": "lit",
+      "photo": null,
+      "doubleBack": {
+        "ross": 149,
+        "dude": 120,
+        "gallup": 794,
+        "stadium": 794
       }
     }
   ]
