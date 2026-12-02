@@ -255,7 +255,7 @@ export function DriverConsole({
             <div className="absolute inset-0">
               <div className="skeleton absolute inset-0" aria-hidden />
               {open ? (
-                <DriverRouteMap line={roadLine} className="relative z-[1] h-full w-full" />
+                <DriverRouteMap line={roadLine} moving={tripStarted && open.status === "en_route"} className="relative z-[1] h-full w-full" />
               ) : (
                 <DriverRouteMap line={null} focus={DRIVER_PARK} fitPadBottom={280} className="relative z-[1] h-full w-full" />
               )}

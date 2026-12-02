@@ -6,19 +6,12 @@ import "leaflet/dist/leaflet.css";
 import "@/components/scenic-pin.css";
 import { clearLeafletId, isMapAlive, safeMapCall } from "@/lib/map-guard";
 import { palette, tiles } from "@/lib/palette";
-import { CAR_TRIP_MS } from "@/lib/ride-eta";
+import { carMotionKey, carProgress } from "@/lib/car-motion";
 
 type Pin = { id: string; name: string; short?: string; lat: number; lng: number; blurb?: string; number?: number };
 type AltLine = { id: string; line: [number, number][]; selected?: boolean };
 
-/** Fixed start times so polling / re-renders never reset the car. */
-const motionStarts = new Map<string, number>();
-const MOTION_MS = CAR_TRIP_MS;
 const EDGE_PAD = 28;
-
-function easeInOut(t: number) {
-  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-}
 
 function pinIcon(label: string) {
   return L.divIcon({
@@ -276,10 +269,7 @@ export default function RideMapInner({
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let startPoint = latLngs[0];
       if (moving) {
-        if (!motionStarts.has(lineKey)) motionStarts.set(lineKey, performance.now());
-        const started = motionStarts.get(lineKey)!;
-        const elapsed = performance.now() - started;
-        const progress = reduce ? 1 : easeInOut(Math.min(1, elapsed / MOTION_MS));
+        const progress = carProgress(carMotionKey(line ?? []), performance.now(), reduce);
         startPoint = pointAlong(latLngs, progress);
       }
       const dot = L.circleMarker(startPoint, {
@@ -372,10 +362,7 @@ export default function RideMapInner({
       return;
     }
     const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) return;
-    // Arm once when Riding begins so polls / re-renders never reset the trip.
-    if (!motionStarts.has(lineKey)) motionStarts.set(lineKey, performance.now());
-    const started = motionStarts.get(lineKey)!;
+    const motionKey = carMotionKey(latLngsRef.current.map((point) => [point.lat, point.lng]));
 
     const tick = (now: number) => {
       if (!mountedRef.current) return;
@@ -386,14 +373,13 @@ export default function RideMapInner({
         return;
       }
       if (!(dot as L.CircleMarker & { _map?: L.Map | null })._map) return;
-      const raw = Math.min(1, Math.max(0, (now - started) / MOTION_MS));
-      const t = easeInOut(raw);
+      const t = carProgress(motionKey, now, reduce);
       try {
         dot.setLatLng(pointAlong(latLngs, t));
       } catch {
         return;
       }
-      if (raw < 1) motionRef.current = requestAnimationFrame(tick);
+      if (t < 1) motionRef.current = requestAnimationFrame(tick);
     };
     motionRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(motionRef.current);
