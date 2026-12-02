@@ -715,7 +715,8 @@
         return;
       }
       const origin = timeAtDist(marks, from);
-      const started = performance.now();
+      let clock = origin;
+      let last = performance.now();
       function frame(now) {
         if (token !== motionToken) { lockMap(false); resolve(false); return; }
         if (skipped(spec)) {
@@ -723,8 +724,9 @@
           fadeOut(300).then(function () { resolve("skip"); });
           return;
         }
-        const elapsed = origin + (now - started);
-        const dist = distAtTime(marks, elapsed);
+        clock += Math.min(50, Math.max(0, now - last));
+        last = now;
+        const dist = distAtTime(marks, clock);
         board.dist = dist;
         board.paint();
         if (spec.onProgress) spec.onProgress(dist / total);
@@ -1251,6 +1253,11 @@
     if (spec.onView) spec.onView(first.place);
     streetBox = boxes[front];
     streetUp = true;
+    while (alive() && performance.now() < budgetAt && !panoReady(current.viewer, current)) {
+      await new Promise(function (resolve) { setTimeout(resolve, 50); });
+    }
+    if (!alive()) return false;
+    if (!panoReady(current.viewer, current)) return false;
     await fadeIn(boxes[front], 500);
     if (!alive()) return false;
     if (skipped(spec)) { await fadeOut(300); return "skip"; }

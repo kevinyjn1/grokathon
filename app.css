@@ -919,9 +919,9 @@ body.stage-page {
 .view-chip { top: 12px; }
 .place-chip { left: 12px; }
 .minimap {
-  position: absolute; z-index: 3; right: 12px; width: 88px; height: 88px;
+  position: absolute; z-index: 7; right: 12px; width: 88px; height: 88px;
   border-radius: 44px; background: #fff; box-shadow: var(--shadow-card);
-  border: 2px solid #fff;
+  border: 2px solid #fff; display: block; overflow: hidden;
 }
 .car-pin {
   position: absolute; width: 28px; height: 28px; border-radius: 14px; background: #fff;
@@ -960,8 +960,8 @@ body.stage-page {
   animation: spin 0.8s linear infinite;
 }
 .sentence.rise { animation: slide-in 240ms ease; }
-.search-screen { transform: translateY(16px); opacity: 0; }
-.search-screen.open { transform: none; opacity: 1; transition: transform 200ms ease, opacity 200ms ease; }
+.search-screen { transform: translateY(16px); opacity: 0; transition: transform 200ms ease, opacity 200ms ease; }
+.search-screen.open { transform: none; opacity: 1; }
 .work-dot { animation: pulse 1.6s ease-in-out infinite; }
 button:focus, .chip:focus, .list-row:focus, .route-row:focus, .map-btn:focus, .mic:focus, .tab:focus, .trip:focus, input:focus {
   outline: none;
@@ -970,12 +970,18 @@ button:focus-visible, .chip:focus-visible, .list-row:focus-visible, .route-row:f
 .map-btn:focus-visible, .mic:focus-visible, .tab:focus-visible, .trip:focus-visible, input:focus-visible {
   outline: 2px solid var(--green); outline-offset: 2px;
 }
-.chip:hover, .list-row:hover, .route-row:hover, .map-btn:hover, .text-btn:hover, .trip:hover, .tab:hover {
+.chip:hover, .list-row:hover, .route-row:hover, .map-btn:hover, .text-btn:hover, .trip:hover, .tab:hover,
+.from-row button:hover {
   background: var(--lawn);
 }
+.mic:hover { box-shadow: 0 0 0 3px var(--lawn-2); }
 .main-btn:hover, .btn:hover { background: var(--green-deep); }
+.chip.is-pressed { background: var(--lawn-2); transform: scale(0.97); }
+.list-row.is-pressed, .route-row.is-pressed, .map-btn.is-pressed, .tab.is-pressed, .trip.is-pressed,
+.from-row button.is-pressed, .text-btn.is-pressed { background: var(--track); transform: scale(0.97); }
+.mic.is-pressed, .main-btn.is-pressed, .btn.is-pressed { background: var(--green-deep); transform: scale(0.97); }
 .chip:active, .list-row:active, .route-row:active, .map-btn:active, .mic:active, .main-btn:active,
-.tab:active, .trip:active, .text-btn:active, .watch-btn:active, .back:active {
+.tab:active, .trip:active, .text-btn:active, .watch-btn:active, .back:active, .from-row button:active {
   transform: scale(0.97); transition: transform 80ms ease;
 }
 button:disabled, .chip:disabled, .main-btn:disabled { opacity: 0.4; }

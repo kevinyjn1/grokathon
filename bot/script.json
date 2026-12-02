@@ -1,5 +1,6 @@
 {
   "where": "Hi. You're {place}. Where to?",
+  "whereBare": "Hi. Where to?",
   "samePlace": "Pick a different place for the destination.",
   "lost": "I couldn't find you, so I'll pick you up at Ross School of Business. Tap the map to move the pin.",
   "time": "Straight there is {minutes}. How much time can you spare for a nicer drive?",
@@ -13,9 +14,9 @@
   "accepted": "{driver} is on the way.",
   "started": "You're on {route}.",
   "arrived": "You've arrived. That was ${price}.",
-  "arrivedFact": "{route}, {minutes} minutes",
+  "arrivedFact": "{route}, {minutes}",
   "straight": "Or straight there. {minutes}, no extra time.",
-  "moreFact": "{minutes} minutes, {extra} more than straight there",
+  "moreFact": "{minutes}, {extra} more than straight there",
   "youAreHere": "You are here",
   "placeholderWhere": "Where to? Type or say a place",
   "placeholderSay": "Type or say it",

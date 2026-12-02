@@ -209,16 +209,35 @@
     if (next === tab) return;
     tab = next;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.querySelectorAll(".tab-panel").forEach((panel) => {
+    const panels = document.querySelectorAll(".tab-panel");
+    panels.forEach((panel) => {
       const on = panel.dataset.tab === next;
-      panel.classList.toggle("is-on", on);
-      if (reduced) panel.hidden = !on;
-      else if (on) panel.hidden = false;
+      if (reduced) {
+        panel.classList.toggle("is-on", on);
+        panel.hidden = !on;
+        return;
+      }
+      if (on) {
+        panel.hidden = false;
+        panel.classList.add("is-on");
+        panel.style.transition = "none";
+        panel.style.opacity = "0";
+      } else {
+        panel.classList.remove("is-on");
+      }
     });
     if (!reduced) {
+      panels.forEach((panel) => {
+        if (!panel.classList.contains("is-on")) return;
+        void panel.offsetWidth;
+        panel.style.transition = "";
+        panel.style.opacity = "";
+      });
       setTimeout(() => {
-        document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panels.forEach((panel) => {
           panel.hidden = !panel.classList.contains("is-on");
+          panel.style.transition = "";
+          panel.style.opacity = "";
         });
       }, 160);
     }

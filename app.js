@@ -642,6 +642,19 @@ function inSentence(name) {
   return text.indexOf("The ") === 0 ? "the" + text.slice(3) : text;
 }
 
+function helloPlace() {
+  const name = pickup && pickup.name ? String(pickup.name) : "";
+  if (!name || name === "on this street") return "";
+  if (/^(near |at |on )/i.test(name)) return name;
+  return "at " + name;
+}
+
+function helloLine() {
+  const place = helloPlace();
+  if (!place) return fill(script.where, { place: pickup && pickup.name ? pickup.name : "" });
+  return fill(script.where, { place: place });
+}
+
 function sentenceName(place) {
   return (place && (place.title || place.name)) || "";
 }
@@ -704,7 +717,7 @@ function sizeSheet() {
   body.style.maxHeight = Math.max(80, next - grab - footH - barH - pad) + "px";
   const lift = (next + 28) + "px";
   document.getElementById("locate").style.bottom = lift;
-  document.getElementById("minimap").style.bottom = lift;
+  document.getElementById("minimap").style.bottom = (next + 12) + "px";
   document.getElementById("place-chip").style.bottom = lift;
   ["gmap", "pano", "pano-b", "plain", "map3d"].forEach(function (id) {
     const node = document.getElementById(id);
@@ -891,12 +904,19 @@ function showSearch(which) {
   searchNow();
 }
 
-function closeSearch() {
-  searching = false;
+function hideSearch() {
   const screen = document.getElementById("search");
+  if (!screen || screen.hidden) return;
   screen.classList.remove("open");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  setTimeout(function () { screen.hidden = true; }, reducedMotion ? 0 : 200);
+  setTimeout(function () {
+    if (!screen.classList.contains("open")) screen.hidden = true;
+  }, reducedMotion ? 0 : 200);
+}
+
+function closeSearch() {
+  searching = false;
+  hideSearch();
   document.getElementById("sheet").hidden = false;
   render();
 }
@@ -951,7 +971,7 @@ function armMap() {
   centerNamed = null;
   movingMap = true;
   searching = false;
-  document.getElementById("search").hidden = true;
+  hideSearch();
   document.getElementById("sheet").hidden = false;
   setSentence(aimCopy(), "");
   const pin = document.getElementById("center-pin");
@@ -980,7 +1000,7 @@ function confirmCenter() {
   placing = "";
   if (pickup && destination) quoteBoth();
   else {
-    setSentence(fill(script.where, { place: pickup.name }), "");
+    setSentence(helloLine(), "");
     render();
   }
 }
@@ -1012,7 +1032,7 @@ async function pickEnd(place) {
     await quoteBoth();
     return;
   }
-  setSentence(fill(script.where, { place: pickup.name }), "");
+  setSentence(helloLine(), "");
   closeSearch();
 }
 
@@ -1021,7 +1041,7 @@ async function quoteBoth() {
   if (sameSpot(pickup, destination)) {
     searching = false;
     placing = "";
-    document.getElementById("search").hidden = true;
+    hideSearch();
     document.getElementById("sheet").hidden = false;
     fact = script.samePlace;
     render();
@@ -1029,7 +1049,7 @@ async function quoteBoth() {
   }
   searching = false;
   placing = "";
-  document.getElementById("search").hidden = true;
+  hideSearch();
   document.getElementById("sheet").hidden = false;
   quoting = true;
   render();
@@ -1422,11 +1442,14 @@ function plainDrive(drive) {
       settled = true;
       resolve(ok);
     }
-    const started = performance.now();
+    let clock = 0;
+    let last = performance.now();
     function frame(now) {
       if (token !== plainToken) { finish(false); return; }
       if (drive.signal && drive.signal.skip) { finish("skip"); return; }
-      const t = ms ? Math.min(1, (now - started) / ms) : 1;
+      clock += Math.min(50, Math.max(0, now - last));
+      last = now;
+      const t = ms ? Math.min(1, clock / ms) : 1;
       const eased = ms ? easeTravel(t) : 1;
       paintPlain(spec, { path: drive.path || [], t: eased, style: drive.style || "scenic" });
       if (drive.onProgress) drive.onProgress(eased);
@@ -1674,7 +1697,7 @@ function driverCard() {
   const meta = document.createElement("p");
   meta.className = "ride-meta";
   const chosen = optionNamed(ride.chosen) || {};
-  meta.textContent = (ride.chosen || "") + ", " + (chosen.minutes || ride.scenicMinutes || "") + " minutes, $" + (ride.price || "");
+  meta.textContent = (ride.chosen || "") + ", " + Desk.duration(chosen.minutes || ride.scenicMinutes || 0) + ", $" + (ride.price || "");
   replies.appendChild(meta);
   const steps = document.createElement("ol");
   steps.className = "steps";
@@ -1798,7 +1821,7 @@ async function doCancel() {
   phase = "where";
   cancelAsk = false;
   address();
-  current = lost ? script.lost : fill(script.where, { place: pickup ? pickup.name : "" });
+  current = lost ? script.lost : helloLine();
   render();
 }
 
@@ -1844,7 +1867,7 @@ function fresh() {
   drove = false;
   address();
   locate().then(function () {
-    current = lost ? script.lost : fill(script.where, { place: pickup.name });
+    current = lost ? script.lost : helloLine();
     render();
   });
 }
@@ -1876,7 +1899,9 @@ function introSheet(option, countLabel, again) {
   document.getElementById("route-price").textContent = option.price != null ? "$" + option.price : "";
   const scenic = option.via && option.via.length;
   fact = scenic
-    ? fill(script.moreFact, { minutes: option.minutes, extra: option.extraMinutes || 0 })
+    ? (option.extraMinutes
+      ? fill(script.moreFact, { minutes: Desk.duration(option.minutes), extra: Desk.extraTime(option.extraMinutes) })
+      : Desk.duration(option.minutes) + ", " + Desk.extraTime(0))
     : "";
   current = option.pitch || option.name || "";
   document.getElementById("intro-title").hidden = false;
@@ -1908,6 +1933,10 @@ function drawMini(path, at) {
   const pts = path || [];
   if (pts.length < 2) { svg.hidden = true; return; }
   svg.hidden = false;
+  svg.style.display = "block";
+  svg.style.width = "88px";
+  svg.style.height = "88px";
+  svg.style.zIndex = "7";
   const fraction = typeof at === "number" ? Math.max(0, Math.min(1, at > 1 ? 1 : at)) : 0;
   let minLat = pts[0].lat, maxLat = pts[0].lat, minLng = pts[0].lng, maxLng = pts[0].lng;
   pts.forEach(function (point) {
@@ -2241,7 +2270,7 @@ async function poll() {
   } else if (status === "completed" && phase !== "done") {
     phase = "done";
     const chosen = optionNamed(ride.chosen) || {};
-    setSentence(fill(script.arrived, { price: ride.price }), fill(script.arrivedFact, { route: ride.chosen || "", minutes: chosen.minutes || ride.scenicMinutes || "" }));
+    setSentence(fill(script.arrived, { price: ride.price }), fill(script.arrivedFact, { route: ride.chosen || "", minutes: Desk.duration(chosen.minutes || ride.scenicMinutes || 0) }));
     render();
   } else if (phase === "looking" || phase === "finding") {
     const late = status === "planning" || status === "asking" ? 120 : 90;
@@ -2381,7 +2410,7 @@ async function useMyLocation() {
   lost = false;
   if (destination) await quoteBoth();
   else {
-    setSentence(fill(script.where, { place: pickup.name }), "");
+    setSentence(helloLine(), "");
     closeSearch();
   }
 }
@@ -2437,7 +2466,7 @@ async function onMap(lat, lng) {
   fact = "";
   if (pickup && destination && !rideId) await quoteBoth();
   else {
-    current = lost && !destination ? script.lost : fill(script.where, { place: pickup.name });
+    current = lost && !destination ? script.lost : helloLine();
     render();
   }
 }
@@ -2456,7 +2485,7 @@ function phaseFromRide() {
   else if (status === "completed") {
     phase = "done";
     const chosen = optionNamed(ride.chosen) || {};
-    setSentence(fill(script.arrived, { price: ride.price }), fill(script.arrivedFact, { route: ride.chosen || "", minutes: chosen.minutes || "" }));
+    setSentence(fill(script.arrived, { price: ride.price }), fill(script.arrivedFact, { route: ride.chosen || "", minutes: Desk.duration(chosen.minutes || 0) }));
   }
 }
 
@@ -2501,7 +2530,7 @@ async function boot() {
     poll();
   } else {
     await locate();
-    current = lost ? script.lost : fill(script.where, { place: pickup.name });
+    current = lost ? script.lost : helloLine();
     render();
   }
   startSay.placeholder = script.fromPrompt;
@@ -2625,4 +2654,21 @@ if (window.LongMap && LongMap.onIdle) {
   });
 }
 bindSheet();
+(function bindPress() {
+  const selector = ".chip, .list-row, .route-row, .map-btn, .trip, .tab, .mic, .from-row button, .text-btn, .main-btn, .btn";
+  function press(event) {
+    const node = event.target.closest && event.target.closest(selector);
+    if (!node) return;
+    node.classList.add("is-pressed");
+  }
+  function release() {
+    document.querySelectorAll(".is-pressed").forEach(function (node) { node.classList.remove("is-pressed"); });
+  }
+  document.addEventListener("touchstart", press, { passive: true });
+  document.addEventListener("touchend", release);
+  document.addEventListener("touchcancel", release);
+  document.addEventListener("pointerdown", press);
+  document.addEventListener("pointerup", release);
+  document.addEventListener("pointercancel", release);
+})();
 boot();
