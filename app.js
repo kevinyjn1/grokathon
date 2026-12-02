@@ -2019,7 +2019,7 @@ function drawMini(path, at) {
   const svg = document.getElementById("minimap");
   const pts = path || [];
   if (pts.length < 2) { svg.hidden = true; return; }
-  svg.hidden = false;
+  svg.removeAttribute("hidden");
   svg.style.display = "block";
   svg.style.width = "88px";
   svg.style.height = "88px";
