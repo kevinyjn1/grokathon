@@ -143,6 +143,22 @@ test("a full crew that is busy files the ride, then a free driver claims the old
   assert.equal(done.status, "done");
   assert.equal(done.plan?.driverName, "Sam");
 
+  let stepped = applyAction(done.rideId, "undo");
+  assert.equal(stepped.status, "en_route");
+  assert.equal(stepped.plan?.tripStarted, true);
+  stepped = applyAction(done.rideId, "undo");
+  assert.equal(stepped.plan?.tripStarted ?? false, false);
+  assert.equal(stepped.plan?.pickupArrived, true);
+  stepped = applyAction(done.rideId, "undo");
+  assert.equal(stepped.status, "assigned");
+  assert.equal(stepped.plan?.pickupArrived ?? false, false);
+  stepped = applyAction(done.rideId, "undo");
+  assert.equal(stepped.accepted, false);
+  applyAction(done.rideId, "accept");
+  applyAction(done.rideId, "arrived");
+  applyAction(done.rideId, "start");
+  applyAction(done.rideId, "complete");
+
   setDriverDuty("priya", "free");
   const second = claimWaitingRide("Priya");
   assert.ok(second);

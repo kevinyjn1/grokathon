@@ -1,5 +1,4 @@
-import { BookingSheet } from "@/components/booking/booking-sheet";
-import { RideScreen } from "@/components/ride/ride-screen";
+import { RideFlow } from "@/components/ride/ride-flow";
 
 export const metadata = { title: "Ride" };
 
@@ -10,8 +9,12 @@ export default async function RidePage({
 }) {
   const query = await searchParams;
   const embed = query.embed === "1";
-  if (query.new === "1" || !query.id) {
-    return <BookingSheet embed={embed} tour={query.tour === "1"} />;
-  }
-  return <RideScreen rideId={query.id} embed={embed} />;
+  const fresh = query.new === "1" || !query.id;
+  return (
+    <RideFlow
+      embed={embed}
+      tour={query.tour === "1"}
+      initialRideId={fresh ? null : query.id}
+    />
+  );
 }

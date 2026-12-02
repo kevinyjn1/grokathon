@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { PhoneFrame } from "@/components/demo/phone-frame";
 import { GrokPanel } from "@/components/board/grok-panel";
 import { useDemoState } from "@/components/board/use-demo-state";
@@ -15,6 +15,8 @@ export function StoryBoard() {
   const [crewName, setCrewName] = useState("");
   const [crewCar, setCrewCar] = useState("");
   const [touring, setTouring] = useState(false);
+  const [riderSrc, setRiderSrc] = useState("/ride?new=1&embed=1&shoot=1");
+  const seededRide = useRef(false);
 
   async function addDriver(event: FormEvent) {
     event.preventDefault();
@@ -54,15 +56,14 @@ export function StoryBoard() {
   }
 
   if (touring && ready && state.rideId && !state.riderBooking) setTouring(false);
-  const riderSrc = useMemo(
-    () =>
-      touring
-        ? "/ride?new=1&embed=1&tour=1&shoot=1"
-        : state.rideId && !state.riderBooking
-          ? `/ride?id=${state.rideId}&embed=1&shoot=1`
-          : "/ride?new=1&embed=1&shoot=1",
-    [state.rideId, state.riderBooking, touring],
-  );
+
+  useEffect(() => {
+    if (!ready || seededRide.current || touring) return;
+    seededRide.current = true;
+    if (state.rideId && !state.riderBooking) {
+      setRiderSrc(`/ride?id=${state.rideId}&embed=1&shoot=1`);
+    }
+  }, [ready, touring, state.rideId, state.riderBooking]);
   const driverSrc = useMemo(() => {
     const held = state.rideId && state.ridePhase && state.ridePhase !== "requested";
     return held ? `/driver?id=${state.rideId}&embed=1&shoot=1&auto=1` : "/driver?embed=1&shoot=1&auto=1";
@@ -107,6 +108,8 @@ export function StoryBoard() {
             data-testid="demo-run"
             disabled={busy !== null || touring}
             onClick={() => {
+              seededRide.current = true;
+              setRiderSrc(`/ride?new=1&embed=1&tour=1&shoot=1&run=${Date.now()}`);
               setTouring(true);
               void reset();
             }}

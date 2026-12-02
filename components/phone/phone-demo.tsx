@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookingSheet } from "@/components/booking/booking-sheet";
 import { GrokPanel } from "@/components/board/grok-panel";
 import { useDemoState } from "@/components/board/use-demo-state";
 import { DriverConsole } from "@/components/driver/driver-console";
-import { RideScreen } from "@/components/ride/ride-screen";
+import { RideFlow } from "@/components/ride/ride-flow";
 import { cn } from "@/lib/utils";
 
 type Tab = "rider" | "grok" | "driver";
@@ -98,14 +97,7 @@ export function PhoneDemo() {
         ) : (
           <>
             <div className={cn("phone-pane absolute inset-0", tab !== "rider" && "invisible pointer-events-none")} aria-hidden={tab !== "rider"}>
-              <div className={cn("absolute inset-0", rideId && "invisible pointer-events-none")}>
-                <BookingSheet key={generation} embed onBooked={setConfirmedId} />
-              </div>
-              {rideId ? (
-                <div className="phone-pane absolute inset-0">
-                  <RideScreen rideId={rideId} embed />
-                </div>
-              ) : null}
+              <RideFlow key={generation} embed onBooked={setConfirmedId} />
             </div>
             <div
               className={cn("phone-grok absolute inset-0", tab !== "grok" && "invisible pointer-events-none")}

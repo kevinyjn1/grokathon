@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ActivityItem, Ride } from "@/lib/types";
 
 type Board = { rides: Ride[]; activity: ActivityItem[] };
-export type DriverAction = "accept" | "start" | "arrived" | "shorten" | "complete" | "accept-change";
+export type DriverAction = "accept" | "start" | "arrived" | "shorten" | "complete" | "accept-change" | "undo";
 
 export function useDriverBoard(preferredRideId?: string | null) {
   const [board, setBoard] = useState<Board | null>(null);

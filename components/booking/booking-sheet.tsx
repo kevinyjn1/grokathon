@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId, warmDrivePreview } from "@/lib/drive-preview";
-import { startSong, wowHit } from "@/lib/now-playing";
 import { fareParts } from "@/lib/interpret";
 import { pickupEtaLabel } from "@/lib/pickup-eta";
 import type { RouteOption } from "@/lib/route-option-types";
@@ -332,9 +331,10 @@ export function BookingSheet({
       return;
     }
     if (draft.step === 1) {
-      router.push("/");
+      if (!embed) router.push("/");
       return;
     }
+    if (draft.step === 4) setPicking(false);
     patch({ step: (draft.step - 1) as Step });
   }
 
@@ -461,7 +461,6 @@ export function BookingSheet({
 
   async function confirm() {
     if (!heldRideId) return;
-    if (draft.feeling === "celebrating") startSong(wowHit());
     setConfirming(true);
     setError(null);
     try {
@@ -534,7 +533,7 @@ export function BookingSheet({
       )}
       style={embed ? undefined : { top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}
     >
-      {embed ? null : <BackButton onClick={onBack} />}
+      {draft.step > 1 || draft.pickingFrom || !embed ? <BackButton onClick={onBack} /> : null}
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="absolute inset-0">
         <div className="skeleton absolute inset-0" aria-hidden />

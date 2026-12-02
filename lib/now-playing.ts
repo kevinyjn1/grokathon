@@ -1,10 +1,9 @@
 "use client";
 
-import { findSong, type SongHit } from "@/lib/song";
+import type { SongHit } from "@/lib/song";
 
-/** Apple's preview of Wow. Used immediately inside a tap, before any network wait. */
-const WOW_PREVIEW =
-  "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/24/04/97/240497fc-a54f-1fc2-7c3d-7c5386c21c08/mzaf_11759412255815700268.plus.aac.p.m4a";
+/** Apple's Wow preview, saved in the app so Play starts at the first sample of the file. */
+const WOW_PREVIEW = "/audio/wow.m4a";
 
 let wow: SongHit = { title: "Wow", artist: "Post Malone", previewUrl: WOW_PREVIEW };
 let audio: HTMLAudioElement | null = null;
@@ -19,7 +18,8 @@ function emit() {
 function player() {
   if (!audio && typeof Audio !== "undefined") {
     audio = new Audio();
-    audio.loop = true;
+    audio.loop = false;
+    audio.autoplay = false;
     audio.preload = "auto";
   }
   return audio;
@@ -30,9 +30,10 @@ export function wowHit() {
 }
 
 export function prefetchWow() {
-  void findSong("Wow Post Malone").then((hit) => {
-    if (hit?.previewUrl) wow = hit;
-  });
+  const el = player();
+  if (!el || el.src.endsWith(WOW_PREVIEW)) return;
+  el.preload = "auto";
+  el.src = WOW_PREVIEW;
 }
 
 export function subscribeNowPlaying(listener: () => void) {
@@ -48,26 +49,40 @@ export function songWaiting() {
   return playing ? null : queued;
 }
 
-/** Call this in the tap handler, before any await. Safari drops play() that happens later. */
+/** Show the Play button. Does not start audio. */
+export function offerSong(hit: SongHit) {
+  queued = hit;
+  emit();
+}
+
+function rewind(el: HTMLAudioElement) {
+  try {
+    if (el.currentTime !== 0) el.currentTime = 0;
+  } catch {
+    // Metadata is not in yet. The loadedmetadata handler seeks once it is.
+  }
+}
+
+/** Call this from the Play button, before any await. Safari drops play() that happens later. */
 export function startSong(hit: SongHit) {
   const el = player();
   if (!el) return;
   queued = hit;
-  el.loop = true;
+  el.loop = false;
+  el.autoplay = false;
   el.preload = "auto";
   if (el.src !== hit.previewUrl) {
     el.src = hit.previewUrl;
     el.load();
   }
-  // Always the first sample. A second tap must not resume mid-clip.
-  try {
-    if (el.currentTime !== 0) el.currentTime = 0;
-  } catch {
-    // The browser has not buffered a seekable range yet. play() still starts at 0.
-  }
+  el.pause();
+  rewind(el);
+  const onReady = () => rewind(el);
+  el.addEventListener("loadedmetadata", onReady, { once: true });
   const attempt = el.play();
   void Promise.resolve(attempt)
     .then(() => {
+      rewind(el);
       playing = hit;
       emit();
     })

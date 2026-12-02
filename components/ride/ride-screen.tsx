@@ -10,7 +10,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { campusPlaceByName } from "@/lib/campus-places";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
-import { nowPlaying, prefetchWow, songWaiting, startSong, stopSong, subscribeNowPlaying, wowHit } from "@/lib/now-playing";
+import { nowPlaying, offerSong, prefetchWow, songWaiting, startSong, stopSong, subscribeNowPlaying, wowHit } from "@/lib/now-playing";
 import { stageAllowsCancel, stageAllowsTalk, stageCopy } from "@/lib/ride-stage";
 import { songRequest, stopRequest, type SongHit } from "@/lib/song";
 import { wantsCelebration } from "@/lib/celebration";
@@ -32,7 +32,15 @@ function trimGrok(text: string) {
   return sentences.slice(0, 2).join(" ");
 }
 
-export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: boolean }) {
+export function RideScreen({
+  rideId,
+  embed = false,
+  onBack,
+}: {
+  rideId: string;
+  embed?: boolean;
+  onBack?: () => void;
+}) {
   const [ride, setRide] = useState<Ride | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chat, setChat] = useState("");
@@ -132,7 +140,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
     const wantsSong = songRequest(body);
     const wantsOff = stopRequest(body);
     if (wantsOff) stopSong();
-    if (wantsSong && /wow|post malone/i.test(wantsSong.query)) startSong(wowHit());
+    if (wantsSong && /wow|post malone/i.test(wantsSong.query)) offerSong(wowHit());
     setSending(true);
     try {
       const response = await fetch(`/api/rides/${rideId}/messages`, {
@@ -149,7 +157,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
       setChat("");
       setChatError(null);
       if (json.nowPlaying && !/wow|post malone/i.test(`${json.nowPlaying.title} ${json.nowPlaying.artist}`)) {
-        startSong(json.nowPlaying);
+        offerSong(json.nowPlaying);
       }
     } catch {
       setChatError("Grok didn't get that. Try again.");
@@ -158,10 +166,14 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
     }
   }
 
+  function leave() {
+    if (onBack) onBack();
+  }
+
   if (error) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-black px-5 text-ink">
-        {embed ? null : <BackButton href="/" />}
+        {onBack ? <BackButton onClick={leave} /> : embed ? null : <BackButton href="/" />}
         <p>{error}</p>
         <ButtonLink href="/ride?new=1">Plan a ride</ButtonLink>
       </div>
@@ -171,7 +183,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   if (!ride) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-black px-5 text-[15px] text-muted" aria-busy="true">
-        {embed ? null : <BackButton href="/" />}
+        {onBack ? <BackButton onClick={leave} /> : embed ? null : <BackButton href="/" />}
         Loading your ride
       </div>
     );
@@ -188,7 +200,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
 
   return (
     <div className="night-stage rider-voice flex h-dvh flex-col bg-black text-ink">
-      {embed ? null : <BackButton href="/" />}
+      {onBack ? <BackButton onClick={leave} /> : embed ? null : <BackButton href="/" />}
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="relative min-h-0 flex-1 basis-0">
         <div className="absolute inset-0">
@@ -236,7 +248,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
             className="mt-4 flex h-12 w-full items-center justify-center rounded-full bg-white text-[17px] font-semibold text-black active:scale-[0.98]"
             onClick={() => startSong(waiting ?? wowHit())}
           >
-            Play {(waiting ?? wowHit()).title} · {(waiting ?? wowHit()).artist}
+            Play {(waiting ?? wowHit()).title}
           </button>
         ) : null}
         {film ? (

@@ -1593,6 +1593,30 @@ export function applyAction(id: string, action: string, suggestionId?: string) {
       .run(JSON.stringify(plan), JSON.stringify(suggestions), new Date().toISOString(), id);
     logActivity({ kind: "driver", title: `${ride.plan.driverName ?? "Driver"} took the new way on ${id}`, detail: { text: open.text }, rideId: id });
     addMessage(id, "grok", "Your driver has the new way.");
+  } else if (action === "undo") {
+    if (ride.story === "Cancelled") throw new HttpError(409, "This ride was cancelled");
+    if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");
+    const now = new Date().toISOString();
+    if (ride.status === "done") {
+      if (!ride.plan.tripStarted) throw new HttpError(409, "Nothing to undo");
+      db().prepare("UPDATE rides SET status = 'en_route', story = NULL, updated_at = ? WHERE id = ?").run(now, id);
+    } else if (ride.plan.tripStarted) {
+      const plan: RidePlan = { ...ride.plan, tripStarted: false };
+      delete plan.tripStartedAt;
+      db()
+        .prepare("UPDATE rides SET plan = ?, status = ?, updated_at = ? WHERE id = ?")
+        .run(JSON.stringify(plan), ride.plan.pickupArrived ? "en_route" : "assigned", now, id);
+    } else if (ride.plan.pickupArrived) {
+      const plan: RidePlan = { ...ride.plan, pickupArrived: false };
+      db()
+        .prepare("UPDATE rides SET plan = ?, status = 'assigned', updated_at = ? WHERE id = ?")
+        .run(JSON.stringify(plan), now, id);
+    } else if (ride.accepted) {
+      db().prepare("UPDATE rides SET accepted = 0, updated_at = ? WHERE id = ?").run(now, id);
+    } else {
+      throw new HttpError(409, "Nothing to undo");
+    }
+    logActivity({ kind: "driver", title: `${ride.plan.driverName} stepped back on ${id}`, rideId: id });
   } else if (action === "complete") {
     if (ride.status !== "en_route") throw new HttpError(409, "Start the ride before completing it");
     if (!ride.plan?.driverName) throw new HttpError(409, "No driver on this ride yet");

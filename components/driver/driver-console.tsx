@@ -184,6 +184,14 @@ export function DriverConsole({
     setRouteUpdated(false);
   }
 
+  async function undoStep() {
+    const next = await run("undo");
+    if (!next) return;
+    setArrivedLocal(Boolean(next.plan?.pickupArrived));
+    setStartedLocal(Boolean(next.plan?.tripStarted));
+    setRouteUpdated(false);
+  }
+
   const arrived = Boolean(open?.plan?.pickupArrived || arrivedLocal);
   const tripStarted = Boolean(open?.plan?.tripStarted || startedLocal);
   const showQueue = Boolean(open && open.status === "assigned" && !open.accepted);
@@ -195,6 +203,7 @@ export function DriverConsole({
     .reduce((sum, ride) => sum + fareParts(ride.extraMinutes ?? 0, ride.urgent).driver, 0);
   const offerPay = open ? fareParts(open.extraMinutes ?? 0, open.urgent) : null;
   const stepIndex = showDone ? 4 : showQueue ? 0 : showInRide ? (!arrived ? 1 : !tripStarted ? 2 : 3) : -1;
+  const canUndo = Boolean(open && open.story !== "Cancelled" && open.plan?.driverName && (showDone || open.accepted));
   const inRidePhase = tripStarted ? "Riding" : arrived ? "At pickup" : "To pickup";
   const inRideDetail = tripStarted
     ? "The car is on the road."
@@ -221,9 +230,17 @@ export function DriverConsole({
 
   return (
     <div className={cn("driver-shell relative", embed ? "flex h-full min-h-0 flex-col" : "min-h-dvh")} data-testid="driver-console">
-      {embed ? null : robotaxi ? (
+      {robotaxi && !embed ? (
         <BackButton onClick={() => setRobotaxi(false)} />
-      ) : (
+      ) : canUndo ? (
+        <BackButton
+          onClick={() => {
+            if (pending) return;
+            setManual(true);
+            void undoStep();
+          }}
+        />
+      ) : embed ? null : (
         <BackButton href="/" />
       )}
       {robotaxi ? (
