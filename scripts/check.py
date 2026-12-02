@@ -462,6 +462,7 @@ def run_cases(customer, crew, public_port):
         ("callback port", callback_port),
         ("new flow", new_flow),
         ("repair answer", repair_answers),
+        ("tunnel heal", tunnel_heals),
     ):
         try:
             fn(customer, crew)
@@ -2385,6 +2386,77 @@ def book_at(customer, pickup, **fields):
     if status != 201:
         raise AssertionError(f"book {status} {ride}")
     return ride["id"]
+
+
+def tunnel_heals(customer, crew):
+    """A stand-in replace: two failures run it once, a failure retries after the pause, success never does."""
+    import crew as crew_mod
+    from ledger import save_tunnel
+
+    handle = tempfile.NamedTemporaryFile(prefix="heal-", suffix=".sqlite", delete=False)
+    handle.close()
+    saved_ledger = os.environ.get("LEDGER_PATH")
+    saved_practice = os.environ.get("PRACTICE")
+    os.environ["LEDGER_PATH"] = handle.name
+    os.environ.pop("PRACTICE", None)
+    try:
+        init_ledger()
+        calls = []
+
+        def standin():
+            calls.append("run")
+            return "http://stand-in"
+
+        def failing():
+            calls.append("run")
+            raise RuntimeError("down")
+
+        def step(status, now, replace):
+            crew_mod.note_probe(status, now)
+            crew_mod.consider_heal(replace, now)
+
+        def fresh():
+            save_tunnel(1, 405, 0, 0)
+            crew_mod.reset_heal()
+            calls.clear()
+
+        fresh()
+        step(500, 0, standin)
+        step(500, 1, standin)
+        step(500, 2, standin)
+        assert calls == ["run"], calls
+
+        fresh()
+        step(500, 0, failing)
+        step(500, 1, failing)
+        step(500, 2, failing)
+        step(500, 31, failing)
+        assert calls == ["run", "run"], calls
+
+        fresh()
+        step(405, 0, standin)
+        step(405, 10, standin)
+        step(405, 40, standin)
+        assert calls == [], calls
+
+        fresh()
+        os.environ["PRACTICE"] = "1"
+        step(500, 0, standin)
+        step(500, 1, standin)
+        assert calls == [], calls
+        command = __import__("launch").tunnel_command()
+        assert command[command.index("--protocol") + 1] == "http2", command
+    finally:
+        if saved_practice is None:
+            os.environ.pop("PRACTICE", None)
+        else:
+            os.environ["PRACTICE"] = saved_practice
+        if saved_ledger is None:
+            os.environ.pop("LEDGER_PATH", None)
+        else:
+            os.environ["LEDGER_PATH"] = saved_ledger
+        os.unlink(handle.name)
+    print("pass tunnel heal")
 
 
 def quote(customer):

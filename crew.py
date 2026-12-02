@@ -2,6 +2,7 @@
 """Crew app. Port 8643. The board, the drivers, and both Grok callbacks."""
 
 import json
+import os
 import re
 import threading
 import time
@@ -38,6 +39,7 @@ from serve import Desk
 
 OFFICE = "The office is sorting out your ride."
 CALLBACK_PATH = re.compile(r"^/api/grok/(intake|dispatch|note)/([A-Za-z0-9_-]{20,40})$")
+_HEAL = {"lock": threading.Lock(), "not_before": 0.0, "hold": False}
 
 HOST = "127.0.0.1"
 TRANSITIONS = {
@@ -634,6 +636,58 @@ class Gate(Desk):
         self.send_json(*apply_dispatch(token, body))
 
 
+def note_probe(status, when=None):
+    failures = 0 if status == 405 else tunnel_row()["failures"] + 1
+    save_tunnel(failures < 2, status, time.time() if when is None else when, failures)
+    return failures
+
+
+def reset_heal():
+    _HEAL["not_before"] = 0.0
+    _HEAL["hold"] = False
+
+
+def consider_heal(replace, now=None):
+    """Replace once the probe has failed twice. One at a time, never in practice."""
+    if env("PRACTICE") == "1":
+        return False
+    now = time.time() if now is None else now
+    row = tunnel_row()
+    if row["failures"] < 2:
+        _HEAL["hold"] = False
+        return False
+    if _HEAL["hold"] or now < _HEAL["not_before"]:
+        return False
+    if not _HEAL["lock"].acquire(blocking=False):
+        return False
+    try:
+        row = tunnel_row()
+        if row["failures"] < 2 or _HEAL["hold"] or now < _HEAL["not_before"] or env("PRACTICE") == "1":
+            return False
+        try:
+            url = replace()
+        except Exception as exc:
+            _HEAL["not_before"] = now + float(env("TUNNEL_REPLACE_SECONDS") or 30)
+            print(f"tunnel replace failed: {exc}", flush=True)
+            return False
+        _HEAL["hold"] = True
+        print(f"tunnel replaced {url}" if url else "tunnel replaced", flush=True)
+        return True
+    finally:
+        _HEAL["lock"].release()
+
+
+def replace_recorded_tunnel():
+    """The real replace step. Skipped when this process pinned the public address."""
+    if (os.environ.get("PUBLIC_BASE_URL") or "").strip():
+        raise RuntimeError("The public address is pinned.")
+    import launch
+
+    url = launch.heal_tunnel()
+    note_probe(405)
+    return url
+
+
 def probe_once():
     base = env("PUBLIC_BASE_URL").rstrip("/")
     status = None
@@ -647,8 +701,7 @@ def probe_once():
             status = err.code
         except Exception:
             status = None
-    failures = 0 if status == 405 else tunnel_row()["failures"] + 1
-    save_tunnel(failures < 2, status, time.time(), failures)
+    note_probe(status)
     return status
 
 
@@ -683,11 +736,17 @@ def watch_shifts():
             print(f"sweep failed: {exc}", flush=True)
 
 
+def address_pinned():
+    return bool((os.environ.get("PUBLIC_BASE_URL") or "").strip())
+
+
 def watch_tunnel():
     while True:
-        time.sleep(float(env("TUNNEL_PROBE_SECONDS") or 30))
+        time.sleep(float(env("TUNNEL_PROBE_SECONDS") or 15))
         try:
             probe_once()
+            if env("PRACTICE") != "1" and not address_pinned():
+                consider_heal(replace_recorded_tunnel)
             flush_dispatches()
         except Exception as exc:
             print(f"probe failed: {exc}", flush=True)

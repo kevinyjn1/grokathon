@@ -115,6 +115,13 @@ def stop_recorded_tunnel(path=None):
         os.kill(int(pid), signal.SIGTERM)
     except ProcessLookupError:
         return
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)
 
 
 def wait_ready(url, ok):
@@ -159,9 +166,23 @@ def wait_resolve(url):
     raise SystemExit(f"The tunnel address did not resolve: {last}")
 
 
-def open_tunnel():
+def tunnel_command(http2=True):
+    command = [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8644"]
+    if http2:
+        command = [CLOUDFLARED, "tunnel", "--protocol", "http2", "--url", "http://127.0.0.1:8644"]
+    return command
+
+
+def _rejected_protocol(text):
+    lowered = text.lower()
+    return "flag provided but not defined: -protocol" in lowered or "unknown flag: --protocol" in lowered
+
+
+def open_tunnel(announce=True):
     stop_recorded_tunnel()
     tunnel = None
+    http2 = True
+    said_reject = False
     for attempt in range(5):
         if tunnel and tunnel.poll() is None:
             tunnel.terminate()
@@ -171,7 +192,7 @@ def open_tunnel():
                 tunnel.kill()
         tunnel_log = open(LOGS / "tunnel.log", "w")
         tunnel = subprocess.Popen(
-            [CLOUDFLARED, "tunnel", "--url", "http://127.0.0.1:8644"],
+            tunnel_command(http2),
             cwd=ROOT,
             stdout=tunnel_log,
             stderr=subprocess.STDOUT,
@@ -186,12 +207,21 @@ def open_tunnel():
             for token in text.split():
                 if token.startswith("https://") and "trycloudflare.com" in token:
                     url = token.rstrip("|")
+        if not url:
+            text = (LOGS / "tunnel.log").read_text(errors="replace")
+        if http2 and _rejected_protocol(text):
+            http2 = False
+            if not said_reject:
+                print("cloudflared rejected --protocol http2; leaving it out")
+                said_reject = True
+            continue
         if url:
             return tunnel, url
-        if "failed to parse quick Tunnel ID" in text:
-            print(f"tunnel attempt {attempt + 1} failed to parse its id")
-        else:
-            print(f"tunnel attempt {attempt + 1} did not return an address")
+        if announce:
+            if "failed to parse quick Tunnel ID" in text:
+                print(f"tunnel attempt {attempt + 1} failed to parse its id")
+            else:
+                print(f"tunnel attempt {attempt + 1} did not return an address")
     return tunnel, ""
 
 
@@ -225,6 +255,45 @@ def probe(url):
         raise SystemExit("The public address is not limited to the Grok callbacks.")
 
 
+def wait_probe_405(url):
+    """True once the public callback answers GET with 405."""
+    deadline = time.time() + 30
+    target = url.rstrip("/") + "/api/grok/intake/probe"
+    while time.time() < deadline:
+        request = urllib.request.Request(target, method="GET", headers={"User-Agent": "the-long-way/1.0"})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                if response.status == 405:
+                    return True
+        except urllib.error.HTTPError as err:
+            if err.code == 405:
+                return True
+        except urllib.error.URLError:
+            pass
+        time.sleep(0.4)
+    return False
+
+
+def heal_tunnel():
+    """Same steps as --tunnel. Keep the new process only when the probe answers 405."""
+    LOGS.mkdir(exist_ok=True)
+    stop_recorded_tunnel()
+    tunnel, url = open_tunnel(announce=False)
+    if not tunnel or not url:
+        if tunnel is not None and tunnel.poll() is None:
+            tunnel.terminate()
+        raise RuntimeError("The tunnel did not start.")
+    record_pids({"tunnel": tunnel.pid})
+    write_public(url)
+    try:
+        wait_resolve(url)
+    except SystemExit as exc:
+        raise RuntimeError(str(exc)) from None
+    if not wait_probe_405(url):
+        raise RuntimeError("The probe did not answer 405.")
+    return url
+
+
 def replace_tunnel():
     """Replace only the tunnel. Both apps keep running."""
     LOGS.mkdir(exist_ok=True)
@@ -236,14 +305,7 @@ def replace_tunnel():
     write_public(url)
     wait_resolve(url)
     probe(url)
-    previous = {}
-    if PIDS.exists():
-        try:
-            previous = json.loads(PIDS.read_text())
-        except json.JSONDecodeError:
-            previous = {}
-    previous["tunnel"] = tunnel.pid
-    PIDS.write_text(json.dumps(previous))
+    record_pids({"tunnel": tunnel.pid})
     print(f"Public {url}")
 
 
