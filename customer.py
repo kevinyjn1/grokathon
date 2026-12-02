@@ -118,13 +118,21 @@ def _point(raw):
         return None
 
 
+def _named(raw, snapped):
+    given = raw.get("name") if isinstance(raw, dict) else ""
+    if isinstance(given, str) and given.strip():
+        snapped = dict(snapped)
+        snapped["name"] = given.strip()
+    return snapped
+
+
 def quote(body):
     pickup = _point(body.get("pickup"))
     dest = _point(body.get("destination"))
     if not pickup or not dest or not in_box(*pickup) or not in_box(*dest):
         return 400, {"error": OUTSIDE}
-    start = snap_point(*pickup)
-    end = snap_point(*dest)
+    start = _named(body.get("pickup"), snap_point(*pickup))
+    end = _named(body.get("destination"), snap_point(*dest))
     leg = route_leg((start["lat"], start["lng"]), (end["lat"], end["lng"]))
     if not leg:
         return 503, {"error": MAP_DOWN}
@@ -158,8 +166,8 @@ def book(body):
         return 400, {"error": "Spare minutes should be a number"}
     if spare < 0 or spare > 120:
         return 400, {"error": "Spare minutes should be between 0 and 120"}
-    start = snap_point(*pickup)
-    end = snap_point(*dest)
+    start = _named(body.get("pickup"), snap_point(*pickup))
+    end = _named(body.get("destination"), snap_point(*dest))
     leg = route_leg((start["lat"], start["lng"]), (end["lat"], end["lng"]))
     if not leg:
         return 503, {"error": MAP_DOWN}

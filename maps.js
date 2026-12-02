@@ -159,8 +159,16 @@
     Label.prototype.draw = function () {
       const point = this.getProjection().fromLatLngToDivPixel(this.position);
       if (!point || !this.el) return;
-      this.el.style.left = point.x + 14 + "px";
-      this.el.style.top = point.y - 14 + "px";
+      const width = this.el.offsetWidth || 60;
+      const height = this.el.offsetHeight || 18;
+      const box = map.getDiv().getBoundingClientRect();
+      let left = point.x + 14;
+      let top = point.y - 14;
+      if (left + width > box.width - 8) left = Math.max(8, point.x - width - 8);
+      if (top < 8) top = 8;
+      if (top + height > box.height - 8) top = Math.max(8, box.height - height - 8);
+      this.el.style.left = left + "px";
+      this.el.style.top = top + "px";
     };
     Label.prototype.onRemove = function () {
       if (this.el) this.el.remove();

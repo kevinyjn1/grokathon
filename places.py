@@ -14,6 +14,19 @@ MAP_DOWN = "The map service is not answering. Try again in a minute."
 ROSS = (42.27274, -83.73754)
 UNION = (42.27517, -83.74151)
 DUDERSTADT = (42.29118, -83.71577)
+TITLES = {
+    "duderstadt": "the Duderstadt Center",
+    "eecs": "EECS",
+    "pierpont": "Pierpont Commons",
+    "bursley": "Bursley Hall",
+    "baits": "Baits",
+    "arb": "the Arb",
+    "gallup": "Gallup Park",
+    "union": "the Michigan Union",
+    "law": "the Law School",
+    "kerrytown": "Kerrytown",
+    "big-house": "the Big House",
+}
 NICKS = {
     "eecs": "eecs",
     "big house": "big-house",
@@ -82,10 +95,20 @@ def popular():
     return data
 
 
+def sentence_name(place):
+    if not place:
+        return ""
+    titled = TITLES.get(place.get("id") or "")
+    if titled:
+        return titled
+    return place.get("name") or ""
+
+
 def _card(place):
     return {
         "id": place["id"],
         "name": place.get("name") or "",
+        "title": sentence_name(place),
         "spoken": place.get("spoken") or place.get("name") or "",
         "detail": place.get("detail") or place.get("line") or "",
         "lat": place["lat"],
@@ -179,8 +202,7 @@ def near(lat, lng):
         if dist < best_m:
             best, best_m = place, dist
     if best:
-        spoken = best.get("spoken") or best["name"]
-        return f"near {spoken}"
+        return f"near {sentence_name(best)}"
     street = _reverse_street(lat, lng)
     if street:
         return street

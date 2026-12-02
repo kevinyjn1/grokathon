@@ -27,15 +27,10 @@ ALLOWED = {
     "ui.js",
     "maps.js",
     "bot/script.json",
-    "leaflet.css",
-    "leaflet.js",
     "route.json",
     "photos/arboretum.jpg",
     "photos/gallup.jpg",
     "photos/bridge.jpg",
-    "images/marker-icon.png",
-    "images/marker-icon-2x.png",
-    "images/marker-shadow.png",
 }
 TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch|note)/)[^\"\s]*")
 

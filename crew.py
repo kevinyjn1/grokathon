@@ -47,6 +47,33 @@ TRANSITIONS = {
 }
 
 
+def job_view(ride):
+    """A booked ride for the board. Planning rides stay off it. The path is for the driver's map."""
+    if ride["status"] in {"planning", "asking", "choosing"}:
+        return None
+    from places import place_by_id
+    from routing import route_leg, route_via
+
+    body = present(ride, crew=True)
+    if ride.get("pickup_lat") is None or ride.get("dest_lat") is None:
+        return body
+    origin = (ride["pickup_lat"], ride["pickup_lng"])
+    dest = (ride["dest_lat"], ride["dest_lng"])
+    body["pickupPoint"] = {"lat": origin[0], "lng": origin[1]}
+    body["destinationPoint"] = {"lat": dest[0], "lng": dest[1]}
+    chosen = body.get("chosen")
+    option = next((item for item in body.get("options") or [] if item.get("name") == chosen), None)
+    vias = []
+    for place_id in (option or {}).get("via") or []:
+        place = place_by_id(place_id)
+        if place:
+            vias.append((place["via"]["lat"], place["via"]["lng"]))
+    routed = route_via(origin, vias, dest) if vias else route_leg(origin, dest)
+    line = (routed or {}).get("line") or []
+    body["path"] = [{"lat": lat, "lng": lng} for lat, lng in line]
+    return body
+
+
 class Crew(Desk):
     def do_OPTIONS(self):
         self.send_response(204)
@@ -74,17 +101,15 @@ class Crew(Desk):
             self.send_json(200, desk_config())
             return
         if path == "/api/jobs":
-            self.send_json(
-                200,
-                {"jobs": [present(ride, crew=True) for ride in list_rides()], "drivers": list_drivers()},
-            )
+            jobs = [job for job in (job_view(ride) for ride in list_rides()) if job]
+            self.send_json(200, {"jobs": jobs, "drivers": list_drivers()})
             return
         if path.startswith("/api/jobs/"):
             ride = get_ride(path[len("/api/jobs/") :])
             if not ride:
                 self.send_json(404, {"error": "Ride not found"})
                 return
-            self.send_json(200, present(ride, crew=True))
+            self.send_json(200, job_view(ride) or present(ride, crew=True))
             return
         if path == "/api/drivers":
             self.send_json(200, {"drivers": list_drivers()})
@@ -245,7 +270,11 @@ def apply_intake(token, body):
                 (payload["question"], json.dumps(payload.get("replies") or []), ride["id"]),
             ).rowcount
         else:
-            blob = json.dumps({"options": payload["options"], "recommend": payload["recommend"]})
+            blob = json.dumps({
+                "options": payload["options"],
+                "recommend": payload["recommend"],
+                "reason": payload["reason"],
+            })
             wrote = conn.execute(
                 """
                 UPDATE rides

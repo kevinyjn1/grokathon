@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Long Way parts</title>
-  <link rel="stylesheet" href="leaflet.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -20,14 +19,6 @@
         <div class="kit-card" id="strip-scenic"><p class="t13 muted">The long way</p></div>
         <div class="kit-card" id="strip-direct"><p class="t13 muted">Direct</p></div>
         <div class="office-bg" id="strip-signal" style="width:320px"><p class="t13 on-muted">On the Grok panel</p></div>
-      </div>
-    </section>
-
-    <section>
-      <h2 class="t22">Map</h2>
-      <div class="kit-row">
-        <div class="kit-card"><p class="t13 muted">Before a choice</p><div id="map-both" class="map" style="height:220px"></div></div>
-        <div class="kit-card"><p class="t13 muted">The long way chosen</p><div id="map-chosen" class="map" style="height:220px"></div></div>
       </div>
     </section>
 
@@ -180,13 +171,11 @@
         <div class="phone crew-phone" aria-label="Driver phone">
           <div class="screen">
             <div class="status"><span>11:42 PM</span><span>Maya, driver</span></div>
-            <div class="map" id="map-phone"></div>
           </div>
         </div>
       </div>
     </section>
   </main>
-  <script src="leaflet.js"></script>
   <script src="ui.js"></script>
   <script>
     const stops = ["Ross", "Arboretum", "Gallup Park", "Fuller Road", "Duderstadt"];
@@ -194,15 +183,6 @@
     document.getElementById("strip-direct").append(Desk.strip(["Ross", "Duderstadt"], ""));
     document.getElementById("strip-signal").append(Desk.strip(stops, "signal"));
     document.getElementById("strip-card").append(Desk.strip(stops, "signal"));
-    fetch("/route.json").then((response) => response.json()).then((routes) => {
-      const route = routes.duderstadt;
-      const both = Desk.mountMap(document.getElementById("map-both"));
-      Desk.updateMap(both, { scenic: route.line, direct: route.direct, choice: null, dropName: "Duderstadt" });
-      const chosen = Desk.mountMap(document.getElementById("map-chosen"));
-      Desk.updateMap(chosen, { scenic: route.line, direct: route.direct, choice: "scenic", dropName: "Duderstadt", animate: true });
-      const phone = Desk.mountMap(document.getElementById("map-phone"));
-      Desk.updateMap(phone, { scenic: route.line, direct: route.direct, choice: "scenic", dropName: "Duderstadt" });
-    });
   </script>
 </body>
 </html>

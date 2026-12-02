@@ -133,7 +133,7 @@ function paintCard(ride, kind) {
         const same = !suggested || suggested === chosen;
         body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(chosen)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
       } else {
-        body.innerHTML = `${lookedUp(ride)}<p class="t17">Suggested ${Desk.clean(suggested || "")}</p><p class="office-quote">${Desk.clean(ride.riderLine || "")}</p><p class="t12 on-muted">Sent ${count} options to the customer app</p>`;
+        body.innerHTML = `${lookedUp(ride)}<p class="t17">Suggested ${Desk.clean(suggested || "")}</p><p class="office-quote">${Desk.clean(ride.reason || "")}</p><p class="t12 on-muted">Sent ${count} options to the customer app</p>`;
       }
     } else if (ride.status === "holding") {
       body.innerHTML = `<p class="t17">Waiting for a driver</p><p class="office-quote">${Desk.clean(ride.riderLine || "")}</p>`;
@@ -176,7 +176,6 @@ function paint() {
   });
   paintCard(ride, "intake");
   paintCard(ride, "dispatch");
-  const runs = rides.reduce((count, item) => count + (item.intakeRunId ? 1 : 0) + (item.dispatchRunId ? 1 : 0), 0);
   const foot = document.getElementById("g-foot");
   if (!ride) {
     foot.textContent = "Nothing here is decided by the apps. They ask, Grok answers, they check the answer.";
@@ -184,9 +183,21 @@ function paint() {
     foot.textContent = "Grok's last eight answers took 12 to 30 seconds.";
   } else {
     const assigned = ev(ride, "Driver and pickup");
-    const answer = assigned == null ? "" : `Asked to driver assigned in ${Desk.age(assigned)}. `;
-    foot.textContent = `${answer}${runs} Grok runs.`;
+    const runs = (ride.intakeRunId ? 1 : 0) + (ride.dispatchRunId ? 1 : 0);
+    const count = runs === 1 ? "1 Grok run" : `${runs} Grok runs`;
+    const answer = assigned == null ? "" : `Asked to driver assigned in ${span(assigned)}. `;
+    foot.textContent = `${answer}${count}`;
   }
+}
+
+function span(seconds) {
+  const whole = Math.max(0, Math.round(Number(seconds) || 0));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  const minute = minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  const second = rest === 1 ? "1 second" : `${rest} seconds`;
+  if (!minutes) return second;
+  return `${minute} ${second}`;
 }
 
 async function load() {

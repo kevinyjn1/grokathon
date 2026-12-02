@@ -874,14 +874,15 @@ body.stage-page {
 .ask-pill, .suggest {
   height: 20px; padding: 0 8px; border-radius: 10px; background: var(--signal);
   color: var(--signal-ink); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center;
+  width: fit-content; align-self: flex-start;
 }
 .speak { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--green-deep); }
 .secs { margin-left: auto; font-size: 13px; color: var(--muted); }
-.sentence { margin: 2px 0 0; line-height: 1.25; max-height: 110px; overflow: hidden; }
+.sentence { margin: 2px 0 0; line-height: 1.25; max-height: 110px; overflow: hidden; font-family: var(--serif); }
 .sentence.t17 { max-height: 92px; }
 .sentence.rise { animation: rise 240ms ease-out; }
 .fact { margin: 4px 0 0; min-height: 0; }
-.replies { padding: 8px 10px 0; flex: 1 1 auto; min-height: 0; }
+.replies { padding: 8px 16px 0; flex: 1 1 auto; min-height: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   height: 36px; padding: 0 14px; border-radius: 18px; border: 0;
@@ -890,7 +891,7 @@ body.stage-page {
 .answer { display: flex; align-items: center; gap: 8px; margin: 16px; margin-top: auto; }
 .answer input {
   flex: 1; height: 48px; border-radius: 24px; border: 1.5px solid var(--line);
-  background: #fff; padding: 0 16px; font-size: 15px;
+  background: #fff; padding: 0 16px; font-size: 17px;
 }
 .answer input::placeholder { color: var(--muted); }
 .mic {
@@ -911,7 +912,7 @@ body.stage-page {
 .note-row.newest { color: var(--muted); }
 .note-row.newest::before { background: var(--signal); }
 .route-card { background: #fff; border-radius: 16px; box-shadow: var(--shadow-card); overflow: hidden; }
-.route-row { width: 100%; border: 0; background: #fff; display: flex; gap: 10px; align-items: center; padding: 6px 12px; text-align: left; }
+.route-row { width: 100%; height: 44px; border: 0; background: #fff; display: flex; gap: 10px; align-items: center; padding: 0 12px; text-align: left; }
 .route-row.on { background: #f1f7f3; box-shadow: inset 4px 0 0 var(--green); }
 .route-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .route-name { display: flex; align-items: baseline; gap: 8px; }
@@ -922,8 +923,11 @@ body.stage-page {
 .sample.dash { background: repeating-linear-gradient(90deg, #12251f 0 6px, transparent 6px 10px); opacity: 0.6; }
 .sample.dots { background: radial-gradient(circle, var(--green) 2px, transparent 2.4px) 0 50% / 8px 8px repeat-x; }
 .driver-card { display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 16px; padding: 12px; box-shadow: var(--shadow-card); }
+.driver-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.driver-copy b { font-size: 15px; font-weight: 600; }
 .avatar { width: 36px; height: 36px; border-radius: 18px; background: var(--lawn); color: var(--green-deep); display: grid; place-items: center; font-weight: 600; }
 .driver-card .when { margin-left: auto; text-align: right; }
+.driver-card .when b { display: block; font-size: 17px; font-weight: 600; white-space: nowrap; }
 .driver-card .when span { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 .ride-meta { margin: 8px 0; }
 .pin-label { position: absolute; background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 8px; white-space: nowrap; }

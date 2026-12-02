@@ -204,8 +204,23 @@ function viewChips(left, place) {
   name.textContent = place || "";
 }
 
+function shortFor(sentence) {
+  if (sentence === "Ross School of Business") return "Ross";
+  const bare = String(sentence || "").replace(/^near /, "");
+  const place = (config.popular || []).find(function (item) {
+    return item.title === bare || item.title === sentence || item.name === bare;
+  });
+  return place ? place.name : (sentence || "");
+}
+
 function draw(spec) {
-  viewChips(spec.chip || "", spec.place || "");
+  if (spec.keepRoute) {
+    const route = document.getElementById("view-chip");
+    const place = document.getElementById("place-chip");
+    viewChips(route.hidden ? "" : route.textContent, spec.place || (place.hidden ? "" : place.textContent));
+  } else {
+    viewChips(spec.chip || "", spec.place || "");
+  }
   if (mapsOn && LongMap.draw(spec)) return;
   const plain = document.getElementById("plain");
   document.getElementById("gmap").hidden = true;
@@ -268,10 +283,9 @@ async function showStreet(place) {
   }
   draw({
     pickup: place ? { lat: place.lat, lng: place.lng } : pickup,
-    pickupName: place ? place.name : "",
+    pickupName: "",
     zoom: 16,
-    chip: "",
-    place: place ? place.name : "",
+    keepRoute: true,
   });
 }
 
@@ -291,7 +305,11 @@ function mapOf(mode) {
     routes.push({ style: "direct", path: (quoteBody && quoteBody.path) || (ride && ride.directPath) || [], selected: false });
   }
   if (mode === "choose" || mode === "chosen") {
-    const options = (ride && ride.options) || [];
+    let options = (ride && ride.options) || [];
+    if (mode === "chosen") {
+      const name = (ride && ride.chosen) || selected;
+      options = options.filter(function (item) { return item.name === name; });
+    }
     const ordered = options.filter(function (item) { return item.name !== selected; }).concat(options.filter(function (item) { return item.name === selected; }));
     ordered.forEach(function (item) {
       const scenic = item.via && item.via.length;
@@ -308,8 +326,8 @@ function mapOf(mode) {
   draw({
     pickup: (ride && ride.pickupPoint) || (quoteBody && quoteBody.pickup) || pickup,
     destination: (ride && ride.destinationPoint) || (quoteBody && quoteBody.destination) || destination,
-    pickupName: (ride && ride.pickupName) || (pickup && pickup.name) || "Ross",
-    destinationName: (ride && ride.destination) || (destination && destination.name) || "",
+    pickupName: (pickup && pickup.pin) || shortFor((ride && ride.pickupName) || (pickup && pickup.name) || "Ross"),
+    destinationName: (destination && destination.pin) || shortFor((ride && ride.destination) || (destination && destination.name) || ""),
     routes: routes,
     driver: driver,
     driverName: driver ? ride.driver.name : "",
@@ -334,7 +352,7 @@ function render() {
         row.innerHTML = "<b></b><span></span>";
         row.querySelector("b").textContent = place.name;
         row.querySelector("span").textContent = place.detail || "";
-        row.addEventListener("click", function () { chooseDestination(place); });
+        row.addEventListener("click", function () { chooseDestination(Object.assign({ picked: true }, place)); });
         card.appendChild(row);
       });
       replies.appendChild(card);
@@ -342,7 +360,7 @@ function render() {
       const six = (config.popular || []).slice(0, 6);
       chips(six.map(function (place) { return place.name; }), function (label) {
         const place = six.find(function (item) { return item.name === label; });
-        if (place) chooseDestination(place);
+        if (place) chooseDestination(Object.assign({ picked: true }, place));
       });
     }
   } else if (phase === "time") {
@@ -355,9 +373,10 @@ function render() {
     mapOf("quote");
     chips(script.talkChips, function (label) { answerTalk(label, false); });
   } else if (phase === "looking" || phase === "finding") {
-    mapOf(phase === "finding" ? "choose" : "quote");
+    mapOf(phase === "finding" ? "chosen" : "quote");
     notes((ride && ride.notes) || []);
-    if (ride && ride.canRetry && (ride.timedOut || (ride.seconds || 0) >= 120)) {
+    const unanswered = ride && (ride.timedOut || ride.canRetry && ride.error === "The office is sorting out your ride." || (ride.seconds || 0) >= 120);
+    if (ride && ride.canRetry && unanswered) {
       chips([script.tryAgain], function () { retryRide(); });
     }
   } else if (phase === "ask") {
@@ -413,10 +432,10 @@ function driverCard() {
   const driver = ride.driver || { name: ride.driverName || "", minutesAway: "", waitingAt: "" };
   const card = document.createElement("div");
   card.className = "driver-card";
-  card.innerHTML = '<span class="avatar"></span><span><b></b><span class="t13 muted"></span></span><span class="when"><b></b><span>pickup</span></span>';
+  card.innerHTML = '<span class="avatar"></span><span class="driver-copy"><b></b><span class="t13 muted"></span></span><span class="when"><b></b><span>pickup</span></span>';
   card.querySelector(".avatar").textContent = (driver.name || "?").slice(0, 1);
   card.querySelector("b").textContent = driver.name || "";
-  card.querySelector(".t13").textContent = (driver.minutesAway == null ? "" : driver.minutesAway + " minutes away, at " + (driver.waitingAt || ""));
+  card.querySelector(".t13").textContent = "Coming from " + (driver.waitingAt || "a pinned place");
   card.querySelector(".when b").textContent = ride.pickupTime || "";
   replies.appendChild(card);
   const meta = document.createElement("p");
@@ -451,11 +470,19 @@ async function chooseDestination(place) {
     body: JSON.stringify({ pickup: { lat: pickup.lat, lng: pickup.lng }, destination: { lat: place.lat, lng: place.lng } }),
   });
   const spoken = placeName(pickup);
+  const pin = pickup && pickup.pin;
   pickup = quoteBody.pickup;
   pickup.name = spoken;
+  pickup.pin = pin || shortFor(spoken);
   destination = quoteBody.destination;
-  destination.name = place.name;
-  pushEarlier(current, place.name);
+  if (place.picked) {
+    destination.name = place.title || place.name;
+    destination.pin = place.name;
+  } else {
+    destination.name = (quoteBody.destination && quoteBody.destination.name) || place.name;
+    destination.pin = shortFor(destination.name);
+  }
+  pushEarlier(current, place.picked ? place.name : destination.name);
   current = fill(script.time, { minutes: quoteBody.minutes });
   fact = "";
   phase = "time";
@@ -508,8 +535,8 @@ async function bookRide() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      pickup: { lat: pickup.lat, lng: pickup.lng },
-      destination: { lat: destination.lat, lng: destination.lng },
+      pickup: { lat: pickup.lat, lng: pickup.lng, name: pickup.name },
+      destination: { lat: destination.lat, lng: destination.lng, name: destination.name },
       answers: answers,
       said: said,
       riderKey: riderKey(),
@@ -634,6 +661,7 @@ async function playIntro(onlyName) {
   if (token !== introToken) return;
   phase = "choose";
   selected = selected || ride.recommend || (directOption() && directOption().name) || "";
+  setSentence(ride.reason || ride.riderLine || "", checkedLine(ride.checked));
   LongMap.stopTurn();
   render();
 }
@@ -688,7 +716,8 @@ async function poll() {
   } else if (phase === "looking" || phase === "finding") {
     const limit = status === "planning" || status === "asking" ? 60 : 45;
     const late = status === "planning" || status === "asking" ? 120 : 90;
-    if ((ride.seconds || 0) >= late) {
+    const refused = ride.error === "The office is sorting out your ride.";
+    if ((ride.seconds || 0) >= late || refused) {
       current = script.silent;
       fact = "";
     } else if ((ride.seconds || 0) >= limit) {
@@ -741,6 +770,7 @@ async function locate() {
     const demo = (config.demoPickups || []).find(function (item) { return item.id === demoAt; });
     pickup = demo || { lat: 42.27274, lng: -83.73754, name: "Ross" };
     pickup.name = demoAt === "ross" ? "Ross School of Business" : "the Michigan Union";
+    pickup.pin = demoAt === "ross" ? "Ross" : "Union";
     pickupPlaced = true;
     return;
   }
@@ -811,7 +841,7 @@ function phaseFromRide() {
   if (ride.destination) earlier.push({ text: fill(script.where, { place: ride.pickupName || "Ross" }), answer: ride.destination });
   if (status === "planning") { phase = "looking"; current = script.looking; }
   else if (status === "asking") { phase = "ask"; current = ride.question || ""; }
-  else if (status === "choosing") { phase = "choose"; startedIntro = true; selected = ride.recommend || ""; current = ride.riderLine || ""; fact = checkedLine(ride.checked); }
+  else if (status === "choosing") { phase = "choose"; startedIntro = true; selected = ride.recommend || ""; current = ride.reason || ride.riderLine || ""; fact = checkedLine(ride.checked); }
   else if (status === "boarded" || status === "dispatching") { phase = "finding"; current = script.booked; }
   else if (status === "holding") { phase = "holding"; current = ride.riderLine || ""; fact = script.holdingFact; }
   else if (status === "assigned") { phase = "assigned"; current = ride.riderLine || ""; }

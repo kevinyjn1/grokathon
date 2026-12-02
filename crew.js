@@ -2,11 +2,9 @@ const params = new URLSearchParams(location.search);
 const framed = params.get("frame") === "1";
 if (framed) document.getElementById("shell").classList.add("frame", "crew");
 
-let lines = {};
 let jobs = [];
 let drivers = [];
 let selected = params.get("driver") || "";
-let map = null;
 let mapKey = "";
 let tickAt = 0;
 let tickBase = 0;
@@ -44,8 +42,7 @@ function rowClass(job) {
 
 function pillsFor(job) {
   const bits = [];
-  if (job.routeChoice === "scenic") bits.push(["long", "The long way"]);
-  if (job.routeChoice === "direct") bits.push(["direct", "Direct"]);
+  if (job.chosen) bits.push([job.routeChoice === "direct" ? "direct" : "long", job.chosen]);
   if (job.urgent) bits.push(["urgent", "Urgent"]);
   if (job.status === "holding") bits.push(["wait", "Waiting for a driver"]);
   else if (job.status === "booking" || job.status === "dispatching" || job.status === "boarded") bits.push(["wait", "Grok is choosing"]);
@@ -170,10 +167,7 @@ function paintPhone() {
   const driver = drivers.find((item) => item.name === selected);
   text("downer", driver ? `${driver.name}, driver` : "Driver");
   screen.classList.toggle("is-empty", !job);
-  if (!job && !map && lines.duderstadt) {
-    map = Desk.mountMap(document.getElementById("dmap"));
-    Desk.updateMap(map, { scenic: lines.duderstadt.line, direct: lines.duderstadt.direct, choice: null, dropName: "Duderstadt" });
-  }
+  if (!job) drawDriver(null);
   const button = document.getElementById("dact");
   if (!job) {
     text("dtitle", "No job on your phone");
@@ -186,22 +180,20 @@ function paintPhone() {
     text("derror", "");
     button.hidden = true;
     document.getElementById("ddone").hidden = true;
-    if (map) map.invalidateSize();
     return;
   }
   document.getElementById("dwords").hidden = !job.driverBrief;
   text("dbrief", job.driverBrief || "");
   const scenic = job.routeChoice === "scenic";
-  text("dtitle", `${job.destination}, ${scenic ? "the long way" : "the direct drive"}`);
+  text("dtitle", job.chosen || job.destination || "");
   text("dmins", scenic ? `${job.scenicMinutes} min` : `${job.directMinutes} min`);
   text("dtime", job.pickupTime || "");
-  text("dsub", job.pickupTime ? "pickup at Ross" : "");
+  text("dsub", job.pickupName ? `pickup at ${job.pickupName}` : "");
   const strip = document.getElementById("dstrip");
-  const geo = lines[job.destinationId] || {};
   const signature = `${job.id}|${job.routeChoice}`;
   if (strip.dataset.signature !== signature) {
     strip.dataset.signature = signature;
-    strip.replaceChildren(Desk.strip(scenic ? geo.stops || [] : ["Ross", job.destination], scenic ? "scenic" : ""));
+    strip.replaceChildren(Desk.strip(scenic ? [job.pickupName || "Pickup", job.chosen || "", job.destination || ""] : [job.pickupName || "Pickup", job.destination || ""], scenic ? "scenic" : ""));
   }
   const late = job.error === "Grok has not answered." || job.error === "Grok is taking longer than usual.";
   text("dmark", late ? job.error : (job.crewError || ""));
@@ -213,27 +205,125 @@ function paintPhone() {
     button.dataset.action = action[0];
     button.textContent = action[1];
   }
-  paintDriverMap(job);
+  drawDriver(job);
 }
 
-function paintDriverMap(job) {
-  const geo = lines[job.destinationId];
-  if (!geo) return;
-  if (!map) map = Desk.mountMap(document.getElementById("dmap"));
-  const key = `${job.id}|${job.routeChoice || "both"}`;
-  if (mapKey === key) {
-    map.invalidateSize();
+let driverMap = null;
+let driverReady = null;
+let driverFailed = false;
+let driverLines = [];
+let driverMarks = [];
+
+function drawDriver(job) {
+  const holder = document.getElementById("dmap");
+  if (!holder) return;
+  if (!job || !job.pickupPoint || !job.destinationPoint) {
+    holder.innerHTML = "";
     return;
   }
-  const previous = mapKey;
+  const key = `${job.id}|${(job.path || []).length}`;
+  if (driverMap && mapKey === key) return;
   mapKey = key;
-  Desk.updateMap(map, {
-    scenic: geo.line,
-    direct: geo.direct,
-    choice: job.routeChoice || null,
-    dropName: job.destination,
-    animate: Boolean(job.routeChoice) && previous && !previous.endsWith(job.routeChoice),
+  const paint = function () {
+    driverLines.forEach((line) => line.setMap(null));
+    driverMarks.forEach((mark) => mark.setMap(null));
+    driverLines = [];
+    driverMarks = [];
+    const path = job.path && job.path.length > 1 ? job.path : [job.pickupPoint, job.destinationPoint];
+    const scenic = job.routeChoice === "scenic";
+    driverLines.push(new google.maps.Polyline({
+      map: driverMap,
+      path: path,
+      strokeColor: scenic ? "#ffffff" : "#12251f",
+      strokeOpacity: scenic ? 1 : 0.6,
+      strokeWeight: scenic ? 9 : 0,
+      icons: scenic ? [{
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 3.2, fillColor: "#1f6f62", fillOpacity: 1, strokeWeight: 0 },
+        offset: "0",
+        repeat: "16px",
+      }] : [{
+        icon: { path: "M 0,-1 0,1", strokeOpacity: 0.6, strokeColor: "#12251f", scale: 3 },
+        offset: "0",
+        repeat: "14px",
+      }],
+    }));
+    [job.pickupPoint, job.destinationPoint].forEach((point, index) => {
+      driverMarks.push(new google.maps.Marker({
+        map: driverMap,
+        position: point,
+        clickable: false,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: index ? 8 : 7,
+          fillColor: index ? "#1f6f62" : "#ffffff",
+          fillOpacity: 1,
+          strokeColor: index ? "#ffffff" : "#12251f",
+          strokeWeight: 3,
+        },
+      }));
+    });
+    const bounds = new google.maps.LatLngBounds();
+    path.forEach((point) => bounds.extend(point));
+    google.maps.event.trigger(driverMap, "resize");
+    driverMap.fitBounds(bounds, 18);
+  };
+  if (driverMap) { paint(); return; }
+  if (driverFailed) { plainDriver(holder, job); return; }
+  fetch("/api/config").then((response) => response.json()).then((cfg) => {
+    if (!cfg.googleMapsKey) { driverFailed = true; plainDriver(holder, job); return; }
+    return loadDriverMap(cfg.googleMapsKey, holder).then((ok) => {
+      if (!ok) plainDriver(holder, job);
+      else paint();
+    });
+  }).catch(() => { driverFailed = true; plainDriver(holder, job); });
+}
+
+function plainDriver(holder, job) {
+  holder.innerHTML = '<svg viewBox="0 0 280 220"><line x1="40" y1="170" x2="230" y2="50" stroke="#12251f" stroke-width="2"/></svg>';
+}
+
+function loadDriverMap(key, holder) {
+  if (driverReady) return driverReady;
+  driverReady = new Promise((resolve) => {
+    window.gm_authFailure = function () { driverFailed = true; resolve(false); };
+    const start = function (g) {
+      var h, a, k, p = "The Google Maps JavaScript API", c = "google", l = "importLibrary", q = "__ib__", m = document, b = window;
+      b = b[c] || (b[c] = {});
+      var d = b.maps || (b.maps = {}), r = new Set(), e = new URLSearchParams();
+      var u = () => h || (h = new Promise(async function (f, n) {
+        await (a = m.createElement("script"));
+        e.set("libraries", [...r] + "");
+        for (k in g) e.set(k.replace(/[A-Z]/g, (t) => "_" + t[0].toLowerCase()), g[k]);
+        e.set("callback", c + ".maps." + q);
+        a.src = "https://maps." + c + "apis.com/maps/api/js?" + e;
+        d[q] = f;
+        a.onerror = () => { h = n(Error(p + " could not load.")); };
+        m.head.append(a);
+      }));
+      if (!d[l]) d[l] = (f) => { r.add(f); return u().then(() => d[l](f)); };
+    };
+    try { start({ key: key, v: "weekly" }); }
+    catch (error) { driverFailed = true; resolve(false); return; }
+    google.maps.importLibrary("maps").then((lib) => {
+      driverMap = new lib.Map(holder, {
+        center: jobCenter(holder),
+        zoom: 13,
+        disableDefaultUI: true,
+        gestureHandling: "none",
+        clickableIcons: false,
+        streetViewControl: false,
+        backgroundColor: "#e7eee6",
+      });
+      if (window.__longwayMaps) window.__longwayMaps.map += 1;
+      else window.__longwayMaps = { map: 1, panorama: 0 };
+      resolve(true);
+    }).catch(() => { driverFailed = true; resolve(false); });
   });
+  return driverReady;
+}
+
+function jobCenter() {
+  return { lat: 42.28, lng: -83.74 };
 }
 
 async function refresh() {
@@ -367,7 +457,6 @@ async function boot() {
   setInterval(() => { document.getElementById("dclock").textContent = Desk.clockNow(); }, 1000);
   const health = await fetch("/api/health").then((response) => response.json());
   customerBase = health.customer || "";
-  lines = await fetch("/route.json").then((response) => response.json());
   await refresh();
   setInterval(refresh, 2000);
 }

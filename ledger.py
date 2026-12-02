@@ -431,12 +431,23 @@ def add_note(ride_id, token, note):
     return True
 
 
-def notes_for(ride_id):
+def notes_for(ride_id, kind=None):
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT note FROM notes WHERE ride_id = ? ORDER BY id",
-            (ride_id,),
-        ).fetchall()
+        if kind:
+            rows = conn.execute(
+                """
+                SELECT notes.note FROM notes
+                JOIN callbacks ON callbacks.token = notes.token
+                WHERE notes.ride_id = ? AND callbacks.kind = ?
+                ORDER BY notes.id
+                """,
+                (ride_id, kind),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT note FROM notes WHERE ride_id = ? ORDER BY id",
+                (ride_id,),
+            ).fetchall()
     return [row["note"] for row in rows]
 
 
@@ -462,6 +473,18 @@ def _recommend(raw):
     if isinstance(data, dict):
         return data.get("recommend")
     return None
+
+
+def _plan_reason(raw):
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(data, dict) and isinstance(data.get("reason"), str):
+        return data["reason"]
+    return ""
 
 
 def list_drivers(now=None):
@@ -832,7 +855,7 @@ def present(ride, now=None, crew=False):
     refused = ride.get("rider_message") == "The office is sorting out your ride."
     last = ride.get("last_retry_at")
     cooled = last is not None and (now - last) < late_at
-    can_retry = status in {"planning", "booking"} and not refused and not cooled and (late or failed)
+    can_retry = status in {"planning", "booking"} and not cooled and (late or failed or refused)
     crew_retry = False
     if not cooled:
         if refused and status in {"planning", "asking", "booking", "boarded", "dispatching", "holding"}:
@@ -911,7 +934,11 @@ def present(ride, now=None, crew=False):
         "events": events,
         "options": _json_list(ride.get("options_json")),
         "recommend": _recommend(ride.get("options_json")),
-        "notes": notes_for(ride["id"]) if ride.get("id") else [],
+        "reason": _plan_reason(ride.get("options_json")),
+        "notes": notes_for(
+            ride["id"],
+            "intake" if status in {"planning", "asking", "choosing"} else "dispatch",
+        ) if ride.get("id") else [],
         "chosen": ride.get("chosen_name"),
         "question": ride.get("asked"),
         "replies": _json_list(ride.get("replies_json")),
