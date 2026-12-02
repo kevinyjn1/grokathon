@@ -93,7 +93,7 @@ export function PhoneFrame({
             title={testId}
             src={frameSrc}
             style={{ transform: `scale(${scale})` }}
-            allow="autoplay; clipboard-write"
+            allow="autoplay; clipboard-write; microphone"
           />
         ) : (
           <div className="skeleton h-full w-full" aria-hidden="true" />

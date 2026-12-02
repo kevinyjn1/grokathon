@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/back-button";
+import { SayField } from "@/components/voice/say-field";
+import { SpeakerToggle } from "@/components/voice/speaker-toggle";
+import { useSpeaker } from "@/components/voice/use-speaker";
 import { RideMap } from "@/components/ride-map";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
@@ -118,6 +121,25 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const endRef = useRef<HTMLDivElement>(null);
+  const { on: speakerOn, toggle: toggleSpeaker, speak } = useSpeaker();
+  const spoken = useRef("");
+  const speakerWasOn = useRef(false);
+  const grokLine = ride?.scenic?.changeLine
+    ? trimGrok(ride.scenic.changeLine)
+    : trimGrok(ride?.messages.filter((message) => message.from === "grok").at(-1)?.text ?? "");
+
+  useEffect(() => {
+    if (!speakerOn) {
+      speakerWasOn.current = false;
+      return;
+    }
+    const turnedOn = !speakerWasOn.current;
+    speakerWasOn.current = true;
+    if (!grokLine) return;
+    if (!turnedOn && spoken.current === grokLine) return;
+    spoken.current = grokLine;
+    speak(grokLine);
+  }, [speakerOn, speak, grokLine]);
 
   useEffect(() => {
     let stop = false;
@@ -266,8 +288,9 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
   const headline = rideStatusHeadline(ride, now);
 
   return (
-    <div className="night-stage flex h-dvh flex-col bg-black text-ink">
+    <div className="night-stage rider-voice flex h-dvh flex-col bg-black text-ink">
       {embed ? null : <BackButton href="/" />}
+      <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="relative min-h-0 flex-1 basis-0">
         <div className="absolute inset-0">
           <RideMap
@@ -481,14 +504,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
                 void sendChat(chat);
               }}
             >
-              <input
-                data-testid="say-input"
-                value={chat}
-                onChange={(event) => setChat(event.target.value)}
-                className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] outline-none placeholder:text-[#6e6e73]"
-                placeholder="Type or say it"
-                aria-label="Type or say it"
-              />
+              <SayField value={chat} onChange={setChat} onSubmit={(text) => void sendChat(text)} />
             </form>
           ) : null}
           {chatError ? <p className="mt-2 text-[13px] text-muted">{chatError}</p> : null}

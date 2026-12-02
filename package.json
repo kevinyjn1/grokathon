@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-4721}",
     "lint": "eslint",
-    "test:unit": "tsx --test tests/webhook-sign.test.ts tests/concierge.test.ts tests/ride-eta.test.ts tests/persona-route.test.ts tests/pickup-eta.test.ts tests/spare.test.ts",
+    "test:unit": "tsx --test tests/webhook-sign.test.ts tests/concierge.test.ts tests/ride-eta.test.ts tests/persona-route.test.ts tests/pickup-eta.test.ts tests/spare.test.ts tests/voice.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

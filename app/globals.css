@@ -182,6 +182,12 @@ html[data-embed="1"] .driver-shell {
   right: 8px;
 }
 
+.night-stage.rider-voice .leaflet-bottom.leaflet-right {
+  top: 112px;
+  bottom: auto;
+  right: 8px;
+}
+
 .night-stage .leaflet-control-attribution {
   pointer-events: none;
   margin: 0 !important;

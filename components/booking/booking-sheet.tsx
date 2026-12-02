@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BackButton } from "@/components/back-button";
+import { SayField } from "@/components/voice/say-field";
+import { SpeakerToggle } from "@/components/voice/speaker-toggle";
+import { useSpeaker } from "@/components/voice/use-speaker";
 import { RideMap } from "@/components/ride-map";
 import { Button } from "@/components/ui/button";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
@@ -125,6 +128,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   const [pickupMinutes, setPickupMinutes] = useState<number | null>(null);
   const [pickupReady, setPickupReady] = useState(false);
   const [directMinutes, setDirectMinutes] = useState<number | null>(null);
+  const { on: speakerOn, toggle: toggleSpeaker, speak } = useSpeaker();
+  const spoken = useRef("");
+  const speakerWasOn = useRef(false);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -402,6 +408,28 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
     }
   }
 
+  const grokLine =
+    draft.step === 2 && directMinutes != null
+      ? `Straight there is ${directMinutes} minutes. How much time can you spare for a nicer drive?`
+      : draft.step === 3
+        ? "How are you feeling?"
+        : draft.step === 4 && !picking && recommended?.reason
+          ? recommended.reason
+          : "";
+
+  useEffect(() => {
+    if (!speakerOn) {
+      speakerWasOn.current = false;
+      return;
+    }
+    const turnedOn = !speakerWasOn.current;
+    speakerWasOn.current = true;
+    if (!grokLine) return;
+    if (!turnedOn && spoken.current === grokLine) return;
+    spoken.current = grokLine;
+    speak(grokLine);
+  }, [speakerOn, speak, grokLine]);
+
   const showRoute = draft.step === 4 && !picking && Boolean(recommended);
   const straightMinutes =
     directMinutes ??
@@ -421,8 +449,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   );
 
   return (
-    <div className="night-stage relative h-dvh overflow-hidden bg-[#161618] text-ink">
+    <div className="night-stage rider-voice relative h-dvh overflow-hidden bg-[#161618] text-ink">
       {embed ? null : <BackButton onClick={onBack} />}
+      <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="absolute inset-0">
         <div className="skeleton absolute inset-0" aria-hidden />
         <RideMap
@@ -638,14 +667,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
             void onSay(say);
           }}
         >
-          <input
-            data-testid="say-input"
-            value={say}
-            onChange={(event) => setSay(event.target.value)}
-            className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
-            placeholder="Type or say it"
-            aria-label="Type or say it"
-          />
+          <SayField value={say} onChange={setSay} onSubmit={(text) => void onSay(text)} />
         </form>
       </section>
     </div>
