@@ -74,6 +74,15 @@
     text = text.replace(/^#{1,6}\s+/gm, "");
     text = text.replace(/\*\*([^*]+)\*\*/g, "$1");
     text = text.replace(/__([^_]+)__/g, "$1");
+    text = text.replace(/\$(\d+(?:\.\d+)?)/g, "$1 dollars");
+    text = text.replace(/\b(\d{1,2}):(\d{2})\s*(AM|PM)\b/gi, "$1 $2 $3");
+    text = text.replace(/\bmins\b/gi, "minutes");
+    text = text.replace(/\bmin\b/gi, "minutes");
+    text = text.replace(/~/g, "about");
+    text = text.replace(/\[[^\]]*\]/g, " ");
+    text = text.replace(/https?:\/\/\S+/gi, " ");
+    text = text.replace(/\b(?:ride|run)_[A-Za-z0-9-]+\b/g, " ");
+    text = text.replace(/\b[0-9a-f]{8,}\b/gi, " ");
     const lines = text.split("\n").map((line) => {
       if (!/^\s*\|.*\|\s*$/.test(line)) return line;
       const cells = line.split("|").map((cell) => cell.trim()).filter((cell) => cell && !/^:?-{3,}:?$/.test(cell));
@@ -85,24 +94,69 @@
   function speechParts(raw) {
     const text = prepareSpeech(raw);
     if (!text) return [];
-    if (text.length <= 15000) return [text];
+    const bits = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
     const parts = [];
-    let rest = text;
-    while (rest) {
-      if (rest.length <= 15000) {
-        parts.push(rest);
-        break;
+    bits.forEach((bit) => {
+      let rest = bit.trim();
+      while (rest.length > 300) {
+        let cut = rest.lastIndexOf(" ", 300);
+        if (cut < 40) cut = 300;
+        parts.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut).trim();
       }
-      let cut = rest.lastIndexOf("\n\n", 15000);
-      if (cut < 500) cut = rest.lastIndexOf(". ", 15000);
-      if (cut < 500) cut = rest.lastIndexOf(" ", 15000);
-      if (cut < 1) cut = 15000;
-      else if (rest.charAt(cut) === ".") cut += 1;
-      const piece = rest.slice(0, cut).trim();
-      if (piece) parts.push(piece);
-      rest = rest.slice(cut).trim();
-    }
+      if (rest) parts.push(rest);
+    });
     return parts;
+  }
+
+  const NOVELTY = ["Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox", "Fred", "Junior", "Kathy", "Ralph"];
+
+  function browserVoice() {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof synth.getVoices !== "function") return null;
+    const voices = synth.getVoices() || [];
+    let picked = "";
+    try { picked = localStorage.getItem("longway-picked-voice") || ""; } catch (error) { picked = ""; }
+    const named = voices.find((voice) => picked && voice.name === picked);
+    if (named) return named;
+    const clean = voices.filter((voice) => /^en/i.test(voice.lang || "") && !NOVELTY.some((name) => voice.name.indexOf(name) >= 0));
+    const premium = clean.find((voice) => /Premium|Enhanced/i.test(voice.name));
+    if (premium) return premium;
+    const order = ["Samantha", "Daniel", "Karen", "Moira", "Tessa"];
+    for (let i = 0; i < order.length; i += 1) {
+      const hit = clean.find((voice) => voice.name.indexOf(order[i]) >= 0);
+      if (hit) return hit;
+    }
+    if (clean.length) return clean[0];
+    return voices.find((voice) => voice.default) || voices[0] || null;
+  }
+
+  function fallbackUtterance(text) {
+    const handle = finishHandle("");
+    const Utter = window.SpeechSynthesisUtterance;
+    if (!Utter || !window.speechSynthesis) {
+      handle.stop = () => handle.finish("error");
+      handle.start = () => handle.finish("error");
+      return handle;
+    }
+    const utter = new Utter(prepareSpeech(text).slice(0, 300));
+    const voice = browserVoice();
+    if (voice) utter.voice = voice;
+    utter.lang = "en-US";
+    utter.onend = () => handle.finish("ended");
+    utter.onerror = () => handle.finish("error");
+    let started = false;
+    handle.stop = () => {
+      try { window.speechSynthesis.cancel(); } catch (error) { /* already quiet */ }
+      handle.finish("stopped");
+    };
+    handle.start = () => {
+      if (started) return;
+      started = true;
+      try { window.speechSynthesis.speak(utter); }
+      catch (error) { handle.finish("error"); }
+    };
+    return handle;
   }
 
   function fetchClip(text) {
@@ -113,7 +167,12 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
-      body: JSON.stringify({ text, voice_id: VOICE_ID, language: VOICE_LANGUAGE }),
+      body: JSON.stringify({
+        text: text.slice(0, 300),
+        voice_id: VOICE_ID,
+        language: VOICE_LANGUAGE,
+        rideId: window.LongWayRideId || "",
+      }),
     }).then((response) => {
       if (!response.ok) throw new Error("TTS request failed");
       return response.blob();
@@ -138,7 +197,13 @@
 
   function unlockAudio() {
     const ctx = audioContext();
-    if (ctx && ctx.state === "suspended") ctx.resume();
+    if (!ctx) return;
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    try { source.start(0); source.stop(0); } catch (error) { /* already quiet */ }
+    if (ctx.state === "suspended") ctx.resume();
   }
 
   function finishHandle(url) {
@@ -219,6 +284,6 @@
 
   window.Desk = {
     clean, money, age, clockNow, runId, reduced, strip,
-    prepareSpeech, speechParts, fetchClip, unlockAudio, playBlob,
+    prepareSpeech, speechParts, fetchClip, unlockAudio, playBlob, fallbackUtterance,
   };
 })();

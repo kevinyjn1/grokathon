@@ -183,10 +183,10 @@ def tts_request(body):
         return None, (400, {"error": "Expected a JSON object"})
     text = body.get("text")
     if not isinstance(text, str):
-        return None, (400, {"error": "TTS text must be 1–15,000 chars"})
+        return None, (400, {"error": "TTS text must be 1–300 chars"})
     text = text.strip()
-    if not text or len(text) > 15_000:
-        return None, (400, {"error": "TTS text must be 1–15,000 chars"})
+    if not text or len(text) > 300:
+        return None, (400, {"error": "TTS text must be 1–300 chars"})
     voice = body.get("voice_id", "ara")
     if voice == "":
         voice = "ara"

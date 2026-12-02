@@ -42,6 +42,8 @@ let voiceMode = "";
 let unlocked = false;
 let announced = "";
 let pendingSpeak = "";
+let pendingQueue = [];
+const saidLines = new Set();
 let speakToken = 0;
 let liveUtter = "";
 let speaking = false;
@@ -150,6 +152,7 @@ function stopSpoken() {
 
 function haltSpeech() {
   speakToken += 1;
+  speechBusy = false;
   queuedLine = "";
   liveUtter = "";
   speaking = false;
@@ -172,26 +175,35 @@ async function playParts(parts, index, token, text) {
   }
   if (index >= parts.length) {
     quietLine(text);
+    speechBusy = false;
+    if (pendingQueue.length) {
+      const next = pendingQueue.shift();
+      setTimeout(function () { startUtterance(next); }, 250);
+      return;
+    }
     if (!hearing) scheduleListen();
     return;
   }
   if (parts[index + 1]) Desk.fetchClip(parts[index + 1]);
-  speaking = true;
-  paintVoice("speaking");
-  let playback;
+  let playback = null;
   try {
-    const blob = await Desk.fetchClip(parts[index]);
+    const blob = await Promise.race([
+      Desk.fetchClip(parts[index]),
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error("slow")); }, 1500); }),
+    ]);
     if (token !== speakToken || !voiceOn) return;
     playback = await Desk.playBlob(blob);
   } catch (error) {
-    if (token === speakToken) quietLine(text);
-    return;
+    if (token !== speakToken || !voiceOn) return;
+    playback = Desk.fallbackUtterance(parts[index]);
   }
   if (token !== speakToken || !voiceOn) {
     playback.stop();
     return;
   }
   currentPlayback = playback;
+  speaking = true;
+  paintVoice("speaking");
   playback.start();
   const reason = await playback.done;
   if (currentPlayback === playback) currentPlayback = null;
@@ -199,14 +211,21 @@ async function playParts(parts, index, token, text) {
     if (token === speakToken) quietLine(text);
     return;
   }
-  playParts(parts, index + 1, token, text);
+  setTimeout(function () { playParts(parts, index + 1, token, text); }, 250);
 }
 
+let speechBusy = false;
 function startUtterance(text) {
   if (!text || !voiceOn) {
     if (liveUtter === text) liveUtter = "";
+    speechBusy = false;
     return;
   }
+  if (speechBusy) {
+    pendingQueue.push(text);
+    return;
+  }
+  speechBusy = true;
   const token = ++speakToken;
   liveUtter = text;
   const parts = Desk.speechParts(text);
@@ -242,19 +261,19 @@ function speakNow(text) {
     return;
   }
   if (speaking || currentPlayback) {
-    stopSpoken();
-    cancelledAt = Date.now();
-    speaking = false;
+    pendingQueue.push(text);
+    return;
   }
   startUtterance(text);
 }
 
 function considerSpeech(text) {
   const next = String(text || "").trim();
-  if (next === announced) return;
+  if (!next || saidLines.has(next)) return;
+  saidLines.add(next);
   announced = next;
-  if (!next) return;
   if (!unlocked || !voiceOn) {
+    pendingQueue.push(next);
     pendingSpeak = next;
     return;
   }
@@ -262,13 +281,28 @@ function considerSpeech(text) {
   speakNow(next);
 }
 
+function warmVoice(extra) {
+  if (!window.Desk || !Desk.fetchClip) return;
+  const lines = [];
+  Object.keys(script || {}).forEach(function (key) {
+    const value = script[key];
+    if (typeof value === "string" && value.indexOf("{") < 0) lines.push(value);
+  });
+  (extra || []).forEach(function (line) { if (line) lines.push(line); });
+  lines.forEach(function (line) {
+    Desk.speechParts(line).forEach(function (part) { Desk.fetchClip(part); });
+  });
+}
+
 function prime(silent) {
   Desk.unlockAudio();
   if (unlocked) return;
   unlocked = true;
-  const text = !silent && voiceOn ? pendingSpeak : "";
+  const queued = pendingQueue.slice();
+  pendingQueue = [];
   pendingSpeak = "";
-  if (text) startUtterance(text);
+  if (silent || !voiceOn) return;
+  queued.forEach(function (line) { speakNow(line); });
 }
 
 function waitPitch(text, token) {
@@ -2051,6 +2085,7 @@ async function poll() {
     phase = "ask";
     render();
   } else if (status === "choosing" && !startedIntro && phase !== "choose" && phase !== "intro") {
+    warmVoice([ride.reason, ride.riderLine].concat((ride.options || []).map(function (item) { return item.pitch; })));
     playIntro(false);
   } else if ((status === "boarded" || status === "dispatching") && phase !== "finding" && phase !== "intro" && phase !== "choose") {
     phase = "finding";
@@ -2312,6 +2347,7 @@ async function boot() {
   }
   window.LongWayRideId = rideId || "";
   script = await api("/bot/script.json");
+  warmVoice();
   config = await api("/api/config");
   document.getElementById("search-title").textContent = script.planTitle;
   if (!config.googleMapsKey) mapsOn = false;
@@ -2325,6 +2361,7 @@ async function boot() {
     if (destination) { destination.name = ride.destination; destination.pin = shortFor(ride.destination); }
     quoteBody = { path: ride.directPath, minutes: ride.directMinutes };
     if (!restore(rideId)) phaseFromRide();
+    warmVoice([ride.reason, ride.riderLine, ride.question, ride.remembered].concat((ride.options || []).map(function (item) { return item.pitch; })));
     render();
     if (ride.status === "choosing" && phase === "intro") playIntro(false);
     poll();
