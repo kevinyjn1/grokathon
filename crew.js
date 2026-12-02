@@ -214,17 +214,18 @@ async function playBrief(parts, index, token, button) {
     button.classList.remove("is-reading");
     return;
   }
-  if (parts[index + 1]) Desk.fetchClip(parts[index + 1]);
-  let playback;
+  if (parts[index + 1]) Desk.fetchClip(parts[index + 1]).catch(function () { /* this part falls back on its own */ });
+  let playback = null;
   try {
-    const blob = await Desk.fetchClip(parts[index]);
+    const blob = await Promise.race([
+      Desk.fetchClip(parts[index]),
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error("slow")); }, 1500); }),
+    ]);
     if (token !== briefToken) return;
     playback = await Desk.playBlob(blob);
   } catch (error) {
     if (token !== briefToken) return;
-    briefLive = false;
-    button.classList.remove("is-reading");
-    return;
+    playback = Desk.fallbackUtterance(parts[index]);
   }
   if (token !== briefToken) {
     playback.stop();
@@ -241,7 +242,7 @@ async function playBrief(parts, index, token, button) {
     }
     return;
   }
-  playBrief(parts, index + 1, token, button);
+  setTimeout(function () { playBrief(parts, index + 1, token, button); }, 250);
 }
 
 function ensureBriefSpeaker() {

@@ -110,7 +110,12 @@
   const SPEECH_WRAP = /<\/?(whisper|soft|loud|emphasis|build-intensity|decrease-intensity|slow|fast|higher-pitch|lower-pitch|singing|sing-song)>/gi;
   const clipCache = new Map();
   const clipFailed = new Map();
-  let audioCtx = null;
+  let sharedAudio = null;
+  let audioArmed = false;
+  let audioArming = null;
+  let speechArmed = false;
+  let silentSrc = "";
+  let clipTake = 0;
 
   function prepareSpeech(raw) {
     let text = String(raw || "");
@@ -184,30 +189,86 @@
     return voices.find((voice) => voice.default) || voices[0] || null;
   }
 
+  function beganHandle(handle) {
+    let resolveBegan = () => {};
+    let once = false;
+    handle.began = new Promise((resolve) => { resolveBegan = resolve; });
+    return (ok) => {
+      if (once) return;
+      once = true;
+      resolveBegan(!!ok);
+    };
+  }
+
   function fallbackUtterance(text) {
     const handle = finishHandle("");
+    const settleBegan = beganHandle(handle);
     const Utter = window.SpeechSynthesisUtterance;
-    if (!Utter || !window.speechSynthesis) {
-      handle.stop = () => handle.finish("error");
-      handle.start = () => handle.finish("error");
+    const synth = window.speechSynthesis;
+    if (!Utter || !synth) {
+      handle.stop = () => { settleBegan(false); handle.finish("error"); };
+      handle.start = () => { settleBegan(false); handle.finish("error"); };
       return handle;
     }
     const utter = new Utter(prepareSpeech(text).slice(0, 300));
     const voice = browserVoice();
     if (voice) utter.voice = voice;
     utter.lang = "en-US";
-    utter.onend = () => handle.finish("ended");
-    utter.onerror = () => handle.finish("error");
     let started = false;
+    let closed = false;
+    let voiced = false;
+    let timer = 0;
+    let watchdog = 0;
+    const clearWaits = () => {
+      clearTimeout(timer);
+      clearTimeout(watchdog);
+    };
+    utter.onstart = () => {
+      voiced = true;
+      clearTimeout(watchdog);
+      settleBegan(true);
+    };
+    utter.onend = () => {
+      clearWaits();
+      settleBegan(true);
+      handle.finish("ended");
+    };
+    utter.onerror = (event) => {
+      const reason = event && event.error;
+      if (!voiced && (reason === "interrupted" || reason === "canceled" || reason === "cancelled")) return;
+      clearWaits();
+      if (!voiced) settleBegan(false);
+      handle.finish(closed ? "stopped" : "error");
+    };
     handle.stop = () => {
-      try { window.speechSynthesis.cancel(); } catch (error) { /* already quiet */ }
+      closed = true;
+      clearWaits();
+      try { synth.cancel(); } catch (error) { /* already quiet */ }
+      settleBegan(false);
       handle.finish("stopped");
     };
     handle.start = () => {
-      if (started) return;
+      if (started || closed) return;
       started = true;
-      try { window.speechSynthesis.speak(utter); }
-      catch (error) { handle.finish("error"); }
+      // A second speak() on iOS is ignored until cancel, a short pause, and resume.
+      try { synth.cancel(); } catch (error) { /* already quiet */ }
+      timer = setTimeout(() => {
+        if (closed) return;
+        try {
+          synth.resume();
+          synth.speak(utter);
+        } catch (error) {
+          settleBegan(false);
+          handle.finish("error");
+          return;
+        }
+        watchdog = setTimeout(() => {
+          if (voiced || closed) return;
+          try { synth.cancel(); } catch (error) { /* already quiet */ }
+          settleBegan(false);
+          handle.finish("error");
+        }, 2000);
+      }, 100);
     };
     return handle;
   }
@@ -236,30 +297,93 @@
       clipFailed.set(key, Date.now());
       throw error;
     });
+    job.catch(() => { /* the sentence may already have fallen back */ });
     if (clipCache.size > 40) clipCache.delete(clipCache.keys().next().value);
     clipCache.set(key, job);
     return job;
   }
 
-  function audioContext() {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    if (!audioCtx) {
-      try { audioCtx = new Ctx(); }
-      catch (error) { return null; }
+  function clipElement() {
+    if (sharedAudio) return sharedAudio;
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.playsInline = true;
+    audio.setAttribute("playsinline", "");
+    audio.setAttribute("aria-hidden", "true");
+    audio.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+    try { document.body.appendChild(audio); } catch (error) { /* the element still plays */ }
+    sharedAudio = audio;
+    return audio;
+  }
+
+  function silentWav() {
+    if (silentSrc) return silentSrc;
+    const rate = 8000;
+    const samples = 1200;
+    const data = samples * 2;
+    const buffer = new ArrayBuffer(44 + data);
+    const view = new DataView(buffer);
+    const write = (offset, text) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + data, true);
+    write(8, "WAVE");
+    write(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, data, true);
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    silentSrc = `data:audio/wav;base64,${btoa(binary)}`;
+    return silentSrc;
+  }
+
+  function armSpeech() {
+    const synth = window.speechSynthesis;
+    const Utter = window.SpeechSynthesisUtterance;
+    if (!synth || !Utter || speechArmed) return;
+    speechArmed = true;
+    try {
+      const utter = new Utter(" ");
+      utter.volume = 0;
+      utter.rate = 2;
+      synth.speak(utter);
+    } catch (error) {
+      speechArmed = false;
     }
-    return audioCtx;
   }
 
   function unlockAudio() {
-    const ctx = audioContext();
-    if (!ctx) return;
-    const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    try { source.start(0); source.stop(0); } catch (error) { /* already quiet */ }
-    if (ctx.state === "suspended") ctx.resume();
+    // iOS only allows later clips on the element play() ran on, inside the tap.
+    armSpeech();
+    if (audioArmed || audioArming) return;
+    const audio = clipElement();
+    const mine = clipTake;
+    let playing;
+    try {
+      audio.src = silentWav();
+      playing = audio.play();
+    } catch (error) {
+      return;
+    }
+    audioArming = Promise.resolve(playing).then(() => {
+      if (mine !== clipTake) return;
+      audioArmed = true;
+      audio.pause();
+      try { audio.currentTime = 0; } catch (error) { /* not seekable yet */ }
+    }, () => {
+      if (mine === clipTake) audioArmed = false;
+    }).finally(() => {
+      if (mine === clipTake) audioArming = null;
+    });
   }
 
   function finishHandle(url) {
@@ -277,42 +401,19 @@
     };
   }
 
-  function playWithElement(blob) {
+  function playBlob(blob) {
     const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
+    const audio = clipElement();
     const handle = finishHandle(url);
+    const settleBegan = beganHandle(handle);
     let closed = false;
     let started = false;
-    audio.addEventListener("ended", () => handle.finish("ended"));
-    audio.addEventListener("error", () => { if (started) handle.finish("error"); });
+    let live = false;
     handle.stop = () => {
       closed = true;
-      audio.pause();
-      handle.finish("stopped");
-    };
-    handle.start = () => {
-      if (closed || started) return;
-      started = true;
-      const playing = audio.play();
-      if (playing && playing.catch) playing.catch(() => handle.finish("error"));
-    };
-    return handle;
-  }
-
-  function startBuffer(ctx, buffer) {
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    const handle = finishHandle("");
-    let closed = false;
-    let started = false;
-    source.onended = () => handle.finish("ended");
-    handle.stop = () => {
-      closed = true;
-      source.onended = null;
-      if (started) {
-        try { source.stop(); } catch (error) { /* already stopped */ }
-      }
+      if (live) audio.pause();
+      live = false;
+      settleBegan(false);
       handle.finish("stopped");
     };
     handle.start = () => {
@@ -320,22 +421,40 @@
       started = true;
       const begin = () => {
         if (closed) return;
-        try { source.start(); } catch (error) { handle.finish("error"); }
+        clipTake += 1;
+        live = true;
+        audio.onended = () => {
+          if (!live || closed) return;
+          handle.finish("ended");
+        };
+        audio.onerror = () => {
+          if (!live || closed) return;
+          settleBegan(false);
+          handle.finish("error");
+        };
+        audio.volume = 1;
+        audio.muted = false;
+        audio.src = url;
+        let playing;
+        try { playing = audio.play(); }
+        catch (error) {
+          live = false;
+          settleBegan(false);
+          handle.finish("error");
+          return;
+        }
+        if (playing && playing.then) {
+          playing.then(() => settleBegan(true), () => {
+            if (!live || closed) return;
+            settleBegan(false);
+            handle.finish("error");
+          });
+        } else settleBegan(true);
       };
-      if (ctx.state === "suspended") {
-        const resumed = ctx.resume();
-        if (resumed && resumed.then) resumed.then(begin, begin);
-        else begin();
-      } else begin();
+      const ready = audioArming || Promise.resolve();
+      ready.then(begin, begin);
     };
     return handle;
-  }
-
-  function playBlob(blob) {
-    unlockAudio();
-    const ctx = audioContext();
-    if (!ctx) return Promise.resolve(playWithElement(blob));
-    return blob.arrayBuffer().then((raw) => ctx.decodeAudioData(raw.slice(0))).then((buffer) => startBuffer(ctx, buffer)).catch(() => playWithElement(blob));
   }
 
   function speechLines(script, ride) {

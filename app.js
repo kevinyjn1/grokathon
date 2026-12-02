@@ -170,20 +170,25 @@ function quietLine(text) {
   paintVoice(hearing ? "listening" : "");
 }
 
+function releaseSpeech(text) {
+  quietLine(text);
+  speechBusy = false;
+  if (!voiceOn) return;
+  if (pendingQueue.length) {
+    const next = pendingQueue.shift();
+    setTimeout(function () { startUtterance(next); }, 250);
+    return;
+  }
+  if (!hearing) scheduleListen();
+}
+
 async function playParts(parts, index, token, text) {
   if (token !== speakToken || !voiceOn) {
     if (token === speakToken) quietLine(text);
     return;
   }
   if (index >= parts.length) {
-    quietLine(text);
-    speechBusy = false;
-    if (pendingQueue.length) {
-      const next = pendingQueue.shift();
-      setTimeout(function () { startUtterance(next); }, 250);
-      return;
-    }
-    if (!hearing) scheduleListen();
+    releaseSpeech(text);
     return;
   }
   if (parts[index + 1]) Desk.fetchClip(parts[index + 1]).catch(function () { /* the spoken part falls back on its own */ });
@@ -193,24 +198,41 @@ async function playParts(parts, index, token, text) {
       Desk.fetchClip(parts[index]),
       new Promise(function (_, reject) { setTimeout(function () { reject(new Error("slow")); }, 1500); }),
     ]);
-    if (token !== speakToken || !voiceOn) return;
+    if (token !== speakToken || !voiceOn) {
+      if (token === speakToken) releaseSpeech(text);
+      return;
+    }
     playback = await Desk.playBlob(blob);
   } catch (error) {
-    if (token !== speakToken || !voiceOn) return;
+    if (token !== speakToken || !voiceOn) {
+      if (token === speakToken) releaseSpeech(text);
+      return;
+    }
     playback = Desk.fallbackUtterance(parts[index]);
   }
   if (token !== speakToken || !voiceOn) {
-    playback.stop();
+    if (playback) playback.stop();
+    if (token === speakToken) releaseSpeech(text);
     return;
   }
   currentPlayback = playback;
   speaking = true;
-  paintVoice("speaking");
   playback.start();
+  const heard = playback.began ? await playback.began : true;
+  if (token !== speakToken || !voiceOn) {
+    playback.stop();
+    return;
+  }
+  if (!heard) {
+    if (currentPlayback === playback) currentPlayback = null;
+    releaseSpeech(text);
+    return;
+  }
+  paintVoice("speaking");
   const reason = await playback.done;
   if (currentPlayback === playback) currentPlayback = null;
   if (token !== speakToken || !voiceOn || reason !== "ended") {
-    if (token === speakToken) quietLine(text);
+    if (token === speakToken) releaseSpeech(text);
     return;
   }
   setTimeout(function () { playParts(parts, index + 1, token, text); }, 250);
@@ -244,7 +266,7 @@ function startUtterance(text) {
       return;
     }
     if (!parts.length) {
-      quietLine(text);
+      releaseSpeech(text);
       return;
     }
     playParts(parts, 0, token, text);
@@ -2720,11 +2742,13 @@ document.getElementById("speaker").addEventListener("click", function () {
     haltSpeech();
   }
 });
-document.addEventListener("pointerdown", function (event) {
+function armFromTap(event) {
   const mic = event.target.closest && event.target.closest(".mic");
   const speaker = event.target.closest && event.target.closest("#speaker");
   prime(!!(mic || (speaker && voiceOn)));
-}, true);
+}
+document.addEventListener("touchend", armFromTap, true);
+document.addEventListener("click", armFromTap, true);
 document.addEventListener("keydown", function () { prime(false); }, true);
 window.addEventListener("pagehide", haltSpeech);
 window.addEventListener("beforeunload", haltSpeech);
