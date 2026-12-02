@@ -263,21 +263,27 @@ def wait_for(url, pred, seconds=6):
 
 def seed_routes():
     """A warm cache so the suite can plan without the public routers."""
-    from places import ROSS, UNION, scenic
-    from routing import remember_leg, remember_table
+    from places import ROSS, UNION, road_points, scenic
+    from routing import remember_leg, remember_table, table_chunks
 
     spots = scenic()
-    points = [ROSS, UNION] + [(place["via"]["lat"], place["via"]["lng"]) for place in spots]
-    size = len(points)
-    matrix = [[None for _ in range(size)] for _ in range(size)]
-    matrix[0][1] = 120
-    matrix[1][0] = 120
-    for index, place in enumerate(spots):
-        detour = 4 if place["id"] == "union" else 40
-        seconds = (detour + 2) * 60
-        matrix[0][index + 2] = seconds // 2
-        matrix[index + 2][1] = seconds - seconds // 2
-    remember_table(points, matrix)
+    flat = []
+    for place in spots:
+        for point in road_points(place):
+            flat.append((place, point))
+    for chunk, offset in table_chunks(ROSS, UNION, [point for _, point in flat]):
+        size = len(chunk)
+        matrix = [[None for _ in range(size)] for _ in range(size)]
+        matrix[0][1] = 120
+        matrix[1][0] = 120
+        for index in range(size - 2):
+            place = flat[offset + index][0]
+            detour = 4 if place["id"] == "union" else 40
+            seconds = (detour + 2) * 60
+            half = seconds // 2
+            matrix[0][index + 2] = half
+            matrix[index + 2][1] = seconds - half
+        remember_table(chunk, matrix)
     remember_leg(ROSS, UNION, 120, 1100, [ROSS, UNION])
     via = next(place["via"] for place in spots if place["id"] == "union")
     point = (via["lat"], via["lng"])
@@ -336,6 +342,8 @@ def main():
     ledger = tempfile.NamedTemporaryFile(prefix="longway-", suffix=".sqlite", delete=False)
     ledger.close()
     os.environ["LEDGER_PATH"] = ledger.name
+    os.environ["ROUTING_OFFLINE"] = "1"
+    os.environ["PHOTON_OFFLINE"] = "1"
     init_ledger()
     stub = ThreadingHTTPServer(("127.0.0.1", stub_port), Stub)
     threading.Thread(target=stub.serve_forever, daemon=True).start()
@@ -1857,6 +1865,146 @@ def _options(body, name, via, urgent=False):
     return payload
 
 
+def _points_of(place):
+    return [(via["lat"], via["lng"]) for via in place["vias"]]
+
+
+def _near(left, right):
+    return abs(left[0] - right[0]) < 1e-9 and abs(left[1] - right[1]) < 1e-9
+
+
+def _seed_choice(origin, dest, spots, seconds_for):
+    from routing import remember_table, table_chunks
+
+    flat = []
+    for place in spots:
+        for point in _points_of(place):
+            flat.append((place, point))
+    for chunk, offset in table_chunks(origin, dest, [point for _, point in flat]):
+        size = len(chunk)
+        matrix = [[None for _ in range(size)] for _ in range(size)]
+        matrix[0][1] = 600
+        matrix[1][0] = 600
+        for index in range(size - 2):
+            place, point = flat[offset + index]
+            seconds = seconds_for(place, point)
+            if seconds is None:
+                continue
+            half = seconds // 2
+            matrix[0][index + 2] = half
+            matrix[index + 2][1] = seconds - half
+        remember_table(chunk, matrix)
+
+
+def _straight(a, b, seconds=300):
+    from routing import remember_leg
+
+    remember_leg(a, b, seconds, 2000, [a, b])
+
+
+def _ride_points():
+    """Ross to Duderstadt offers no cached turnaround, and the bridge uses a different point each way."""
+    from calls import offer_places
+    from places import DUDERSTADT, ROSS, scenic
+    from plan import decide
+    from routing import cached_via, remember_leg
+
+    spots = scenic()
+    huron = next(place for place in spots if place["id"] == "huron-parkway")
+    huron_points = _points_of(huron)
+    assert len(huron_points) >= 2, huron["id"]
+    north_point, south_point = huron_points[0], huron_points[1]
+    geddes_points = _points_of(next(place for place in spots if place["id"] == "geddes-river"))
+    gallup_points = _points_of(next(place for place in spots if place["id"] == "gallup"))
+
+    def north_seconds(place, point):
+        if place["id"] == "geddes-river":
+            return 720
+        if place["id"] == "gallup":
+            return 900
+        if place["id"] == "huron-parkway" and _near(point, north_point):
+            return 780
+        if place["id"] == "huron-parkway":
+            return 1500
+        return None
+
+    def south_seconds(place, point):
+        if place["id"] == "huron-parkway" and _near(point, south_point):
+            return 780
+        if place["id"] == "huron-parkway":
+            return 1500
+        return None
+
+    _seed_choice(ROSS, DUDERSTADT, spots, north_seconds)
+    _seed_choice(DUDERSTADT, ROSS, spots, south_seconds)
+    for point in gallup_points:
+        remember_leg(ROSS, point, 400, 2000, [ROSS, (ROSS[0] + 0.004, ROSS[1]), ROSS, point])
+        _straight(point, DUDERSTADT, 200)
+    for point in geddes_points:
+        _straight(ROSS, point)
+        _straight(point, DUDERSTADT)
+    _straight(ROSS, north_point)
+    _straight(north_point, DUDERSTADT)
+    _straight(DUDERSTADT, south_point)
+    _straight(south_point, ROSS)
+
+    def ride(origin, dest, ride_id):
+        return {
+            "id": ride_id,
+            "pickup_lat": origin[0],
+            "pickup_lng": origin[1],
+            "dest_lat": dest[0],
+            "dest_lng": dest[1],
+            "direct_minutes": 10,
+            "spare_minutes": 20,
+            "mood": "Calm",
+            "talk": "Silence",
+            "unsafe_phrase": 0,
+        }
+
+    north = ride(ROSS, DUDERSTADT, "ride_north")
+    offered = offer_places(north)
+    ids = [item["id"] for item in offered]
+    assert "geddes-river" in ids, ids
+    assert "gallup" not in ids, ids
+    for item in offered:
+        known = cached_via(ROSS, (item["point"]["lat"], item["point"]["lng"]), DUDERSTADT)
+        assert known is None or known["doubled"] <= 150, (item["id"], None if known is None else known["doubled"])
+    north_offer = next(item["point"] for item in offered if item["id"] == "huron-parkway")
+
+    south = ride(DUDERSTADT, ROSS, "ride_south")
+    south_offered = offer_places(south)
+    south_offer = next(item["point"] for item in south_offered if item["id"] == "huron-parkway")
+    assert (north_offer["lat"], north_offer["lng"]) != (south_offer["lat"], south_offer["lng"])
+
+    def answer(ride_id):
+        return {
+            "rideId": ride_id,
+            "answer": "options",
+            "understood": {"spareMinutes": 20, "mood": "Calm", "talk": "Silence"},
+            "options": [
+                {"name": "Straight there", "via": [], "pitch": "Straight to the door."},
+                {"name": "The bridge", "via": ["huron-parkway"], "pitch": "Over the river."},
+            ],
+            "recommend": "The bridge",
+            "reason": "The bridge is the one.",
+            "checked": [],
+            "remembered": "",
+            "urgent": False,
+        }
+
+    _straight(ROSS, DUDERSTADT, 600)
+    _straight(DUDERSTADT, ROSS, 600)
+    north["places_json"] = json.dumps(offered)
+    kind, body = decide(north, answer("ride_north"))
+    assert kind == "options", (kind, body)
+    assert any(item["name"] == "The bridge" for item in body["options"]), body
+    south["places_json"] = json.dumps(south_offered)
+    kind, body = decide(south, answer("ride_south"))
+    assert kind == "options", (kind, body)
+    assert any(item["name"] == "The bridge" for item in body["options"]), body
+
+
 def new_flow(customer, crew):
     from places import DUDERSTADT, ROSS, scenic
     from pretend import PLAN_SECONDS, build_plan
@@ -1872,12 +2020,24 @@ def new_flow(customer, crew):
     assert probe.stdout.strip() == "Unknown argument: --bogus", (probe.returncode, probe.stdout, probe.stderr)
 
     places = json.loads((ROOT / "places.json").read_text())["places"]
-    assert len(places) >= 20, len(places)
+    assert len(places) >= 40, len(places)
     ids = {place["id"] for place in places}
-    for need in ("gallup", "huron-parkway", "cedar-bend"):
+    for need in ("gallup", "huron-parkway", "geddes-river"):
         assert need in ids, need
+    from places import same_street
     from routing import hav as distance
 
+    for place in places:
+        road = place["vias"]
+        assert 1 <= len(road) <= 3, (place["id"], len(road))
+        assert place["lat"] == road[0]["lat"] and place["lng"] == road[0]["lng"], place["id"]
+        assert place["via"]["lat"] == road[0]["lat"] and place["via"]["lng"] == road[0]["lng"], place["id"]
+        for via in road:
+            assert same_street(place["street"], via.get("name") or ""), (place["id"], place["street"], via.get("name"))
+        for index, left in enumerate(road):
+            for right in road[index + 1 :]:
+                apart = distance((left["lat"], left["lng"]), (right["lat"], right["lng"]))
+                assert apart > 8, (place["id"], round(apart))
     vias = [(place["via"]["lat"], place["via"]["lng"]) for place in places]
     for index, left in enumerate(vias):
         for right in vias[index + 1 :]:
@@ -1886,7 +2046,17 @@ def new_flow(customer, crew):
         back = place["doubleBack"]
         assert any(
             isinstance(back.get(name), (int, float)) and back[name] <= 150
-            for name in ("ross", "dude", "gallup", "stadium")
+            for name in (
+                "ross",
+                "dude",
+                "gallup",
+                "stadium",
+                "briarwood",
+                "veterans",
+                "nixon",
+                "plymouth",
+                "park",
+            )
         ), place["id"]
     catalog = json.loads((ROOT / "route.json").read_text())["places"]
     gallup = next(item for item in catalog if item["id"] == "gallup")
@@ -1919,6 +2089,7 @@ def new_flow(customer, crew):
     )
     assert body.get("error") == "The map service is not answering. Try again in a minute.", (status, body)
     assert len(call("GET", f"{customer}/api/rides")[1]["rides"]) == before
+    _ride_points()
     status, cfg = call("GET", f"{customer}/api/config")
     assert status == 200 and cfg["practice"] is False and cfg["box"]["north"] == 42.325
     assert "googleMapsKey" in cfg and len(cfg["demoPickups"]) == 2

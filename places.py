@@ -1,12 +1,13 @@
 """Scenic places, popular drop-offs, and the Ann Arbor box."""
 
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from office import ROOT, env
-from routing import hav, nearest, round_pair
+from routing import hav, nearest, round_pair, via_times
 
 BOX = {"south": 42.225, "north": 42.325, "west": -83.800, "east": -83.665}
 OUTSIDE = "We only drive in Ann Arbor."
@@ -254,3 +255,98 @@ def place_by_id(place_id):
         if place["id"] == place_id:
             return place
     return None
+
+
+_DIRS = {
+    "north": "n",
+    "south": "s",
+    "east": "e",
+    "west": "w",
+    "n": "n",
+    "s": "s",
+    "e": "e",
+    "w": "w",
+}
+_SUFFIX = {
+    "street": "st",
+    "st": "st",
+    "avenue": "ave",
+    "ave": "ave",
+    "road": "rd",
+    "rd": "rd",
+    "drive": "dr",
+    "dr": "dr",
+    "boulevard": "blvd",
+    "blvd": "blvd",
+    "parkway": "pkwy",
+    "pkwy": "pkwy",
+    "lane": "ln",
+    "ln": "ln",
+    "court": "ct",
+    "ct": "ct",
+    "place": "pl",
+    "pl": "pl",
+    "heights": "hgts",
+    "hgts": "hgts",
+    "way": "way",
+}
+
+
+def street_key(name):
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split()
+    if not words:
+        return ""
+    if words[0] in _DIRS and len(words) > 1:
+        words[0] = _DIRS[words[0]]
+    if words[-1] in _SUFFIX and len(words) > 1:
+        words[-1] = _SUFFIX[words[-1]]
+    return " ".join(words)
+
+
+def _without_direction(key):
+    parts = key.split()
+    if len(parts) > 1 and parts[0] in {"n", "s", "e", "w"}:
+        return " ".join(parts[1:])
+    return key
+
+
+def same_street(wanted, got):
+    """True when both names are the same road. A leading North/South/East/West may be present on only one of them."""
+    left, right = street_key(wanted), street_key(got)
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    return _without_direction(left) == right or _without_direction(right) == left
+
+
+def road_points(place):
+    raw = place.get("vias") or []
+    if not raw and place.get("via"):
+        raw = [place["via"]]
+    points = []
+    for item in raw:
+        if not isinstance(item, dict) or item.get("lat") is None or item.get("lng") is None:
+            continue
+        points.append((float(item["lat"]), float(item["lng"])))
+    return points
+
+
+def choose_via(origin, dest, places=None):
+    """For each place, the road point with the shortest time from origin through it to dest."""
+    if places is None:
+        places = scenic()
+    indexed = []
+    for place in places:
+        for point in road_points(place):
+            indexed.append((place, point))
+    totals = via_times(origin, dest, [point for _, point in indexed])
+    best = {}
+    for (place, point), total in zip(indexed, totals):
+        if total is None:
+            best.setdefault(place["id"], (place, None, None))
+            continue
+        current = best.get(place["id"])
+        if current is None or current[2] is None or total < current[2]:
+            best[place["id"]] = (place, point, total)
+    return [best.get(place["id"], (place, None, None)) for place in places]

@@ -17,8 +17,8 @@ from ledger import (
     update_ride,
 )
 from office import callback_url, check_fields, env, post_webhook
-from places import scenic
-from routing import table
+from places import choose_via
+from routing import cached_via, table
 
 FAILED = "The call to Grok failed before a run started."
 SLOW_ACK = "Grok did not acknowledge within 8 seconds; a run may have started"
@@ -37,22 +37,18 @@ def offer_places(ride):
         return []
     origin = (ride["pickup_lat"], ride["pickup_lng"])
     dest = (ride["dest_lat"], ride["dest_lng"])
-    spots = scenic()
-    points = [origin, dest] + [(place["via"]["lat"], place["via"]["lng"]) for place in spots]
-    matrix = table(points)
-    if not matrix:
-        return []
     direct = int(ride["direct_minutes"])
     found = []
-    for index, place in enumerate(spots):
-        there = matrix[0][index + 2]
-        onward = matrix[index + 2][1]
-        if there is None or onward is None:
+    for place, point, seconds in choose_via(origin, dest):
+        if point is None or seconds is None:
             continue
-        detour = int(round((there + onward) / 60)) - direct
+        detour = int(round(seconds / 60)) - direct
         if detour < 0:
             detour = 0
         if detour > 30:
+            continue
+        known = cached_via(origin, point, dest)
+        if known is not None and known["doubled"] > 150:
             continue
         found.append(
             {
@@ -62,9 +58,18 @@ def offer_places(ride):
                 "about": place["line"],
                 "afterDark": place["afterDark"],
                 "detourMinutes": detour,
+                "point": {"lat": point[0], "lng": point[1]},
             }
         )
     return found
+
+
+def grok_places(offered):
+    """The list Grok sees. The road point stays on the ride and is not sent."""
+    sent = []
+    for place in offered:
+        sent.append({key: value for key, value in place.items() if key != "point"})
+    return sent
 
 
 def chosen_option(ride):
@@ -127,6 +132,7 @@ def fire_intake_for(ride_id, stops=None):
         return
     offered = offer_places(ride)
     update_ride(ride_id, places_json=json.dumps(offered))
+    offered = grok_places(offered)
     ride = get_ride(ride_id)
     said = {}
     if ride.get("said_json"):

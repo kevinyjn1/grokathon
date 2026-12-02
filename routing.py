@@ -238,6 +238,56 @@ def remember_table(points, durations):
     cache_put(f"table|{coord_key(points)}", "table", durations)
 
 
+# One table holds the pickup, the destination, and the road points.
+# A second request covers the rest once that list passes 90 points.
+TABLE_LIMIT = 90
+
+
+def table_chunks(origin, dest, points):
+    origin, dest = round_pair(*origin), round_pair(*dest)
+    points = [round_pair(*point) for point in points]
+    room = TABLE_LIMIT - 2
+    if len(points) + 2 <= TABLE_LIMIT:
+        groups = [points]
+    else:
+        groups = [points[index : index + room] for index in range(0, len(points), room)]
+    chunks = []
+    offset = 0
+    for group in groups:
+        chunks.append(([origin, dest, *group], offset))
+        offset += len(group)
+    return chunks
+
+
+def via_times(origin, dest, points):
+    """Seconds from origin through each point to dest. None where the table has no time."""
+    totals = [None] * len(points)
+    for chunk, offset in table_chunks(origin, dest, points):
+        matrix = table(chunk)
+        if not matrix:
+            continue
+        for index in range(len(chunk) - 2):
+            if not matrix or index + 2 >= len(matrix) or not matrix[0] or index + 2 >= len(matrix[0]):
+                continue
+            there = matrix[0][index + 2]
+            row = matrix[index + 2]
+            onward = row[1] if row and len(row) > 1 else None
+            if there is None or onward is None:
+                continue
+            totals[offset + index] = there + onward
+    return totals
+
+
+def cached_via(origin, via, dest):
+    """Joined route when both legs are already cached. Does not call the router."""
+    first = cache_get(f"route|{coord_key((origin, via))}")
+    second = cache_get(f"route|{coord_key((via, dest))}")
+    if not first or not second:
+        return None
+    line, seconds, meters = join_lines([first, second])
+    return {"seconds": seconds, "meters": meters, "line": line, "doubled": doubles_back(line)}
+
+
 def nearest(lat, lng):
     lat, lng = round_pair(lat, lng)
     key = f"{lng:.5f},{lat:.5f}"

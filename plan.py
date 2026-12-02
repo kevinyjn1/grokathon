@@ -126,6 +126,20 @@ def _shape(ride, body):
     return None
 
 
+def _ride_point(ride, place_id):
+    """The road point chosen for this ride. Falls back to the place's first point."""
+    for item in _sent(ride):
+        if item.get("id") != place_id:
+            continue
+        point = item.get("point")
+        if isinstance(point, dict) and point.get("lat") is not None and point.get("lng") is not None:
+            return (point["lat"], point["lng"])
+    place = place_by_id(place_id)
+    if not place or not place.get("via"):
+        return None
+    return (place["via"]["lat"], place["via"]["lng"])
+
+
 def _sent(ride):
     raw = ride.get("places_json")
     if not raw:
@@ -171,10 +185,10 @@ def _route(ride, body):
         else:
             vias = []
             for place_id in option["via"]:
-                place = place_by_id(place_id)
-                if not place:
+                point = _ride_point(ride, place_id)
+                if point is None:
                     return "refuse", f"{place_id} was not in the places sent. Use only those ids."
-                vias.append((place["via"]["lat"], place["via"]["lng"]))
+                vias.append(point)
             routed = route_via(origin, vias, dest)
             if not routed:
                 continue

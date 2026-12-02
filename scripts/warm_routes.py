@@ -1,70 +1,104 @@
 #!/usr/bin/env python3
-"""Fill the route cache at one request per second.
+"""Warm the route through each place's road point for the usual trips.
 
-Legs: Ross and the Michigan Union to every scenic place, every scenic pair
-under 4 km, and every scenic place to the 11 popular places. Also the table
-calls a ride between those points makes, so a warm cache needs no outside
-service. Public routers are paced inside routing.py.
+A place more than 30 minutes off the direct drive is skipped. One request
+per second, inside routing.py. A trip on the command line is warmed alone:
+
+    python3 scripts/warm_routes.py 42.2727,-83.7375 42.2912,-83.7158
 """
 
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ledger import init as init_ledger  # noqa: E402
-from places import ROSS, UNION, popular, scenic  # noqa: E402
-from routing import hav, route_leg, table  # noqa: E402
+from places import DUDERSTADT, ROSS, UNION, choose_via, popular, scenic  # noqa: E402
+from routing import route_leg, route_via  # noqa: E402
 
-WAITS = (
-    (42.28421, -83.74588),
-    (42.27517, -83.74151),
-    (42.29118, -83.71577),
-)
+
+def door(place_id):
+    for place in popular():
+        if place["id"] == place_id:
+            return (place["lat"], place["lng"])
+    raise SystemExit(f"missing popular place {place_id}")
+
+
+def default_trips():
+    return (
+        ("Ross to Duderstadt", ROSS, DUDERSTADT),
+        ("Duderstadt to Ross", DUDERSTADT, ROSS),
+        ("Union to Stadium", UNION, door("big-house")),
+        ("Ross to Gallup", ROSS, door("gallup")),
+        ("Kerrytown to EECS", door("kerrytown"), door("eecs")),
+        ("Ross to Kerrytown", ROSS, door("kerrytown")),
+        ("Ross to Pierpont", ROSS, door("pierpont")),
+    )
+
+
+def parse_point(text):
+    try:
+        lat, lng = text.split(",")
+        return (float(lat), float(lng))
+    except ValueError:
+        raise SystemExit("usage: python3 scripts/warm_routes.py [LAT,LNG LAT,LNG]") from None
+
+
+def trips_from_argv(argv):
+    if len(argv) == 1:
+        return default_trips()
+    if len(argv) == 3:
+        origin, dest = parse_point(argv[1]), parse_point(argv[2])
+        return (("command", origin, dest),)
+    raise SystemExit("usage: python3 scripts/warm_routes.py [LAT,LNG LAT,LNG]")
+
+
+def warm(origin, dest, spots):
+    leg = route_leg(origin, dest)
+    if not leg:
+        print("  direct miss", flush=True)
+        return 0, 1
+    direct = max(1, int(round(leg["seconds"] / 60)))
+    warmed = 0
+    missed = 0
+    for place, point, seconds in choose_via(origin, dest, spots):
+        if point is None or seconds is None:
+            continue
+        detour = int(round(seconds / 60)) - direct
+        if detour < 0:
+            detour = 0
+        if detour > 30:
+            continue
+        routed = route_via(origin, [point], dest)
+        if routed:
+            warmed += 1
+            flag = "turn" if routed["doubled"] > 150 else "ok"
+        else:
+            missed += 1
+            flag = "miss"
+        print(f"  {place['id']} +{detour} min {point[0]:.5f},{point[1]:.5f} {flag}", flush=True)
+    return warmed, missed
 
 
 def main():
+    started = time.perf_counter()
     init_ledger()
+    jobs = trips_from_argv(sys.argv)
     spots = scenic()
-    doors = popular()
-    vias = [(place["via"]["lat"], place["via"]["lng"]) for place in spots]
-    pairs = []
-    for origin in (ROSS, UNION):
-        for via in vias:
-            pairs.append((origin, via))
-    for index, left in enumerate(vias):
-        for right in vias[index + 1 :]:
-            if hav(left, right) < 4000:
-                pairs.append((left, right))
-    for via in vias:
-        for door in doors:
-            pairs.append((via, (door["lat"], door["lng"])))
-    cached = 0
+    warmed = 0
     missed = 0
-    for index, (start, end) in enumerate(pairs, start=1):
-        leg = route_leg(start, end)
-        if leg:
-            cached += 1
-        else:
-            missed += 1
-        print(f"leg {index}/{len(pairs)} {'ok' if leg else 'miss'}", flush=True)
-    tables = 0
-    table_miss = 0
-    jobs = []
-    for origin in (ROSS, UNION):
-        for door in doors:
-            jobs.append([origin, (door["lat"], door["lng"])] + vias)
-        for wait in WAITS:
-            jobs.append([wait, origin])
-    for index, points in enumerate(jobs, start=1):
-        matrix = table(points)
-        if matrix:
-            tables += 1
-        else:
-            table_miss += 1
-        print(f"table {index}/{len(jobs)} {'ok' if matrix else 'miss'}", flush=True)
-    print(f"warm {cached} legs, {missed} missed, {tables} tables, {table_miss} table misses")
+    for name, origin, dest in jobs:
+        print(
+            f"trip {name} {origin[0]:.5f},{origin[1]:.5f} -> {dest[0]:.5f},{dest[1]:.5f}",
+            flush=True,
+        )
+        ok, bad = warm(origin, dest, spots)
+        warmed += ok
+        missed += bad
+    elapsed = time.perf_counter() - started
+    print(f"warm {warmed} routes, {missed} missed, {elapsed:.0f}s", flush=True)
 
 
 if __name__ == "__main__":
