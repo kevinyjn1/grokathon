@@ -44,7 +44,7 @@ export function PostcardActions({ shareUrl }: { shareUrl: string }) {
             readOnly
             value={shareUrl}
             data-testid="share-link"
-            className="h-12 w-full rounded-full border border-line bg-raised px-4 text-[14px] text-ink outline-none"
+            className="h-12 w-full rounded-full border border-line bg-raised px-4 text-[16px] text-ink outline-none"
             onFocus={(event) => event.currentTarget.select()}
           />
         </label>

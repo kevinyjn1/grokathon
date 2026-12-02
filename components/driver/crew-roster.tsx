@@ -121,14 +121,14 @@ export function CrewRoster() {
           onChange={(event) => setName(event.target.value)}
           placeholder="Name"
           aria-label="Driver name"
-          className="h-11 w-full rounded-full border border-[var(--driver-line)] bg-[#1f1f22] px-4 text-[15px] outline-none"
+          className="h-11 w-full rounded-full border border-[var(--driver-line)] bg-[#1f1f22] px-4 text-[16px] outline-none"
         />
         <input
           value={car}
           onChange={(event) => setCar(event.target.value)}
           placeholder="Car"
           aria-label="Car"
-          className="h-11 w-full rounded-full border border-[var(--driver-line)] bg-[#1f1f22] px-4 text-[15px] outline-none"
+          className="h-11 w-full rounded-full border border-[var(--driver-line)] bg-[#1f1f22] px-4 text-[16px] outline-none"
         />
         <button type="submit" className="driver-ghost" disabled={pending || name.trim().length < 2 || car.trim().length < 2}>
           Add driver
