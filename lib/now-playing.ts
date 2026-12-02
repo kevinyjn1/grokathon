@@ -54,8 +54,16 @@ export function startSong(hit: SongHit) {
   if (!el) return;
   queued = hit;
   el.loop = true;
+  el.preload = "auto";
   if (el.src !== hit.previewUrl) {
     el.src = hit.previewUrl;
+    el.load();
+  }
+  // Always the first sample. A second tap must not resume mid-clip.
+  try {
+    if (el.currentTime !== 0) el.currentTime = 0;
+  } catch {
+    // The browser has not buffered a seekable range yet. play() still starts at 0.
   }
   const attempt = el.play();
   void Promise.resolve(attempt)
@@ -67,6 +75,14 @@ export function startSong(hit: SongHit) {
       playing = null;
       emit();
     });
+}
+
+if (typeof Audio !== "undefined") {
+  const el = player();
+  if (el && !el.src) {
+    el.preload = "auto";
+    el.src = WOW_PREVIEW;
+  }
 }
 
 export function stopSong() {
