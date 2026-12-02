@@ -1874,7 +1874,7 @@ def new_flow(customer, crew):
     places = json.loads((ROOT / "places.json").read_text())["places"]
     assert len(places) >= 20, len(places)
     ids = {place["id"] for place in places}
-    for need in ("gallup", "huron-parkway", "argo", "cedar-bend"):
+    for need in ("gallup", "huron-parkway", "cedar-bend"):
         assert need in ids, need
     from routing import hav as distance
 

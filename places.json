@@ -6,6 +6,7 @@
       "kind": "park",
       "lat": 42.27848,
       "lng": -83.70188,
+      "street": "Fuller Road",
       "via": {
         "lat": 42.27848,
         "lng": -83.70188
@@ -17,11 +18,33 @@
       "line": "The river and the lawns show through the trees along Fuller Road.",
       "afterDark": "dark",
       "photo": "photos/gallup.jpg",
+      "vias": [
+        {
+          "lat": 42.27848,
+          "lng": -83.70188,
+          "name": "Fuller Road"
+        },
+        {
+          "lat": 42.2784,
+          "lng": -83.70172,
+          "name": "Fuller Road"
+        },
+        {
+          "lat": 42.27834,
+          "lng": -83.7016,
+          "name": "Fuller Road"
+        }
+      ],
       "doubleBack": {
         "ross": 796,
         "dude": 0,
         "gallup": 0,
-        "stadium": 796
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 443,
+        "plymouth": 478,
+        "park": 796
       }
     },
     {
@@ -30,6 +53,7 @@
       "kind": "park",
       "lat": 42.28086,
       "lng": -83.70651,
+      "street": "Fuller Road",
       "via": {
         "lat": 42.28086,
         "lng": -83.70651
@@ -41,21 +65,44 @@
       "line": "A strip of woods and marsh between Fuller Road and the river.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28086,
+          "lng": -83.70651,
+          "name": "Fuller Road"
+        },
+        {
+          "lat": 42.28092,
+          "lng": -83.70662,
+          "name": "Fuller Road"
+        },
+        {
+          "lat": 42.28072,
+          "lng": -83.70622,
+          "name": "Fuller Road"
+        }
+      ],
       "doubleBack": {
-        "ross": 788,
-        "dude": 788,
+        "ross": 795,
+        "dude": 795,
         "gallup": 0,
-        "stadium": 788
+        "stadium": 795,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 790,
+        "park": 795
       }
     },
     {
       "id": "huron-parkway",
       "name": "the Huron Parkway bridge",
       "kind": "bridge",
-      "lat": 42.28749,
+      "lat": 42.28809,
       "lng": -83.70379,
+      "street": "Huron Parkway",
       "via": {
-        "lat": 42.28749,
+        "lat": 42.28809,
         "lng": -83.70379
       },
       "lookAt": {
@@ -65,11 +112,33 @@
       "line": "The river is under the bridge, with trees on both banks.",
       "afterDark": "dark",
       "photo": "photos/bridge.jpg",
+      "vias": [
+        {
+          "lat": 42.28809,
+          "lng": -83.70379,
+          "name": "Huron Parkway"
+        },
+        {
+          "lat": 42.28826,
+          "lng": -83.70384,
+          "name": "Huron Parkway"
+        },
+        {
+          "lat": 42.28827,
+          "lng": -83.70352,
+          "name": "Huron Parkway"
+        }
+      ],
       "doubleBack": {
         "ross": 795,
         "dude": 795,
-        "gallup": 0,
-        "stadium": 795
+        "gallup": 526,
+        "stadium": 795,
+        "briarwood": 284,
+        "veterans": 526,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 795
       }
     },
     {
@@ -78,6 +147,7 @@
       "kind": "park",
       "lat": 42.26869,
       "lng": -83.69791,
+      "street": "South Huron Parkway",
       "via": {
         "lat": 42.26869,
         "lng": -83.69791
@@ -89,22 +159,45 @@
       "line": "Fairways and a few trees along South Huron Parkway.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.26869,
+          "lng": -83.69791,
+          "name": "South Huron Parkway"
+        },
+        {
+          "lat": 42.26887,
+          "lng": -83.69788,
+          "name": "South Huron Parkway"
+        },
+        {
+          "lat": 42.26851,
+          "lng": -83.69792,
+          "name": "South Huron Parkway"
+        }
+      ],
       "doubleBack": {
-        "ross": 789,
-        "dude": 789,
-        "gallup": 789,
-        "stadium": 0
+        "ross": 784,
+        "dude": 784,
+        "gallup": 784,
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 784
       }
     },
     {
       "id": "geddes",
       "name": "Geddes Avenue",
       "kind": "road",
-      "lat": 42.2731,
-      "lng": -83.7124,
+      "lat": 42.273,
+      "lng": -83.71243,
+      "street": "Geddes Avenue",
       "via": {
-        "lat": 42.2731,
-        "lng": -83.7124
+        "lat": 42.273,
+        "lng": -83.71243
       },
       "lookAt": {
         "lat": 42.2724,
@@ -113,11 +206,33 @@
       "line": "A tree-lined street of houses, with the road falling toward the river.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.273,
+          "lng": -83.71243,
+          "name": "Geddes Avenue"
+        },
+        {
+          "lat": 42.27297,
+          "lng": -83.71224,
+          "name": "Geddes Avenue"
+        },
+        {
+          "lat": 42.27304,
+          "lng": -83.71266,
+          "name": "Geddes Avenue"
+        }
+      ],
       "doubleBack": {
         "ross": 0,
         "dude": 0,
         "gallup": 0,
-        "stadium": 799
+        "stadium": 782,
+        "briarwood": 782,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
       }
     },
     {
@@ -126,6 +241,7 @@
       "kind": "park",
       "lat": 42.28052,
       "lng": -83.72841,
+      "street": "Washington Heights",
       "via": {
         "lat": 42.28052,
         "lng": -83.72841
@@ -137,59 +253,33 @@
       "line": "Only the trees at the Washington Heights gate show from the road.",
       "afterDark": "dark",
       "photo": "photos/arboretum.jpg",
+      "vias": [
+        {
+          "lat": 42.28052,
+          "lng": -83.72841,
+          "name": "Washington Heights"
+        },
+        {
+          "lat": 42.28053,
+          "lng": -83.72816,
+          "name": "Washington Heights"
+        },
+        {
+          "lat": 42.28051,
+          "lng": -83.72865,
+          "name": "Washington Heights"
+        }
+      ],
       "doubleBack": {
         "ross": 0,
         "dude": 0,
         "gallup": 0,
-        "stadium": 0
-      }
-    },
-    {
-      "id": "forest-hill",
-      "name": "Forest Hill Cemetery",
-      "kind": "cemetery",
-      "lat": 42.2756,
-      "lng": -83.7206,
-      "via": {
-        "lat": 42.2756,
-        "lng": -83.7206
-      },
-      "lookAt": {
-        "lat": 42.2754,
-        "lng": -83.7198
-      },
-      "line": "A stone gate and old trees along Geddes Avenue.",
-      "afterDark": "dark",
-      "photo": null,
-      "doubleBack": {
-        "ross": 533,
-        "dude": 504,
-        "gallup": 118,
-        "stadium": 504
-      }
-    },
-    {
-      "id": "cedar-bend",
-      "name": "Cedar Bend Drive",
-      "kind": "road",
-      "lat": 42.29375,
-      "lng": -83.72904,
-      "via": {
-        "lat": 42.29375,
-        "lng": -83.72904
-      },
-      "lookAt": {
-        "lat": 42.2922,
-        "lng": -83.729
-      },
-      "line": "A narrow wooded switchback above the river.",
-      "afterDark": "dark",
-      "photo": null,
-      "doubleBack": {
-        "ross": 123,
-        "dude": 321,
-        "gallup": 123,
-        "stadium": 787
+        "stadium": 0,
+        "briarwood": 47,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 47
       }
     },
     {
@@ -198,6 +288,7 @@
       "kind": "park",
       "lat": 42.28707,
       "lng": -83.72847,
+      "street": "Fuller Road",
       "via": {
         "lat": 42.28707,
         "lng": -83.72847
@@ -209,11 +300,33 @@
       "line": "A playing field and trees on the river side of Fuller Road.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28707,
+          "lng": -83.72847,
+          "name": "Fuller Road"
+        },
+        {
+          "lat": 42.28707,
+          "lng": -83.72822,
+          "name": "Fuller Road"
+        },
+        {
+          "lat": 42.28687,
+          "lng": -83.72823,
+          "name": "Fuller Road"
+        }
+      ],
       "doubleBack": {
-        "ross": 630,
+        "ross": 0,
         "dude": 0,
-        "gallup": 630,
-        "stadium": 795
+        "gallup": 0,
+        "stadium": 795,
+        "briarwood": 795,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
       }
     },
     {
@@ -222,6 +335,7 @@
       "kind": "bridge",
       "lat": 42.28855,
       "lng": -83.74044,
+      "street": "Broadway Street",
       "via": {
         "lat": 42.28855,
         "lng": -83.74044
@@ -233,11 +347,33 @@
       "line": "The river crossing into the north side, with the depot roofs nearby.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28855,
+          "lng": -83.74044,
+          "name": "Broadway Street"
+        },
+        {
+          "lat": 42.28861,
+          "lng": -83.74032,
+          "name": "Broadway Street"
+        },
+        {
+          "lat": 42.28869,
+          "lng": -83.74016,
+          "name": "Broadway Street"
+        }
+      ],
       "doubleBack": {
         "ross": 0,
         "dude": 321,
         "gallup": 0,
-        "stadium": 625
+        "stadium": 625,
+        "briarwood": 625,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
       }
     },
     {
@@ -246,6 +382,7 @@
       "kind": "downtown",
       "lat": 42.28708,
       "lng": -83.74179,
+      "street": "Depot Street",
       "via": {
         "lat": 42.28708,
         "lng": -83.74179
@@ -257,11 +394,33 @@
       "line": "The old stone depot and its canopy, from Depot Street.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28708,
+          "lng": -83.74179,
+          "name": "Depot Street"
+        },
+        {
+          "lat": 42.28711,
+          "lng": -83.74188,
+          "name": "Depot Street"
+        },
+        {
+          "lat": 42.287,
+          "lng": -83.7416,
+          "name": "Depot Street"
+        }
+      ],
       "doubleBack": {
         "ross": 0,
-        "dude": 187,
+        "dude": 152,
         "gallup": 0,
-        "stadium": 0
+        "stadium": 0,
+        "briarwood": 148,
+        "veterans": 0,
+        "nixon": 321,
+        "plymouth": 315,
+        "park": 152
       }
     },
     {
@@ -270,6 +429,7 @@
       "kind": "market",
       "lat": 42.28388,
       "lng": -83.7461,
+      "street": "Detroit Street",
       "via": {
         "lat": 42.28388,
         "lng": -83.7461
@@ -281,11 +441,33 @@
       "line": "The market sheds and brick shops along Detroit Street.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28388,
+          "lng": -83.7461,
+          "name": "Detroit Street"
+        },
+        {
+          "lat": 42.28377,
+          "lng": -83.74622,
+          "name": "Detroit Street"
+        },
+        {
+          "lat": 42.28368,
+          "lng": -83.7463,
+          "name": "Detroit Street"
+        }
+      ],
       "doubleBack": {
         "ross": 795,
         "dude": 249,
         "gallup": 57,
-        "stadium": 280
+        "stadium": 280,
+        "briarwood": 322,
+        "veterans": 57,
+        "nixon": 330,
+        "plymouth": 322,
+        "park": 280
       }
     },
     {
@@ -294,6 +476,7 @@
       "kind": "park",
       "lat": 42.28765,
       "lng": -83.73657,
+      "street": "Canal Street",
       "via": {
         "lat": 42.28765,
         "lng": -83.73657
@@ -305,11 +488,33 @@
       "line": "A small park on the river, off Canal Street.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28765,
+          "lng": -83.73657,
+          "name": "Canal Street"
+        },
+        {
+          "lat": 42.28753,
+          "lng": -83.73628,
+          "name": "Canal Street"
+        },
+        {
+          "lat": 42.28761,
+          "lng": -83.73647,
+          "name": "Canal Street"
+        }
+      ],
       "doubleBack": {
-        "ross": 0,
-        "dude": 800,
+        "ross": 794,
+        "dude": 794,
         "gallup": 0,
-        "stadium": 799
+        "stadium": 799,
+        "briarwood": 799,
+        "veterans": 0,
+        "nixon": 517,
+        "plymouth": 657,
+        "park": 0
       }
     },
     {
@@ -317,10 +522,11 @@
       "name": "Main Street",
       "kind": "downtown",
       "lat": 42.2804,
-      "lng": -83.7486,
+      "lng": -83.74856,
+      "street": "Main Street",
       "via": {
         "lat": 42.2804,
-        "lng": -83.7486
+        "lng": -83.74856
       },
       "lookAt": {
         "lat": 42.2804,
@@ -329,22 +535,45 @@
       "line": "Shopfronts and the clock, close to the curb.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.2804,
+          "lng": -83.74856,
+          "name": "South Main Street"
+        },
+        {
+          "lat": 42.28058,
+          "lng": -83.74855,
+          "name": "South Main Street"
+        },
+        {
+          "lat": 42.28022,
+          "lng": -83.74857,
+          "name": "South Main Street"
+        }
+      ],
       "doubleBack": {
         "ross": 0,
-        "dude": 454,
+        "dude": 450,
         "gallup": 0,
-        "stadium": 0
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
       }
     },
     {
       "id": "michigan-theater",
       "name": "the Michigan Theater marquee",
       "kind": "downtown",
-      "lat": 42.2795,
-      "lng": -83.7421,
+      "lat": 42.27938,
+      "lng": -83.74211,
+      "street": "East Liberty Street",
       "via": {
-        "lat": 42.2795,
-        "lng": -83.7421
+        "lat": 42.27938,
+        "lng": -83.74211
       },
       "lookAt": {
         "lat": 42.2795,
@@ -353,45 +582,44 @@
       "line": "The lit marquee over the sidewalk on East Liberty.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.27938,
+          "lng": -83.74211,
+          "name": "East Liberty Street"
+        },
+        {
+          "lat": 42.27937,
+          "lng": -83.74187,
+          "name": "East Liberty Street"
+        },
+        {
+          "lat": 42.27939,
+          "lng": -83.74234,
+          "name": "East Liberty Street"
+        }
+      ],
       "doubleBack": {
-        "ross": 204,
-        "dude": 204,
+        "ross": 165,
+        "dude": 165,
         "gallup": 0,
-        "stadium": 0
-      }
-    },
-    {
-      "id": "old-west-side",
-      "name": "the Old West Side",
-      "kind": "downtown",
-      "lat": 42.2746,
-      "lng": -83.7554,
-      "via": {
-        "lat": 42.2746,
-        "lng": -83.7554
-      },
-      "lookAt": {
-        "lat": 42.274,
-        "lng": -83.7546
-      },
-      "line": "Porches and old houses along West Liberty.",
-      "afterDark": "lit",
-      "photo": null,
-      "doubleBack": {
-        "ross": 0,
-        "dude": 0,
-        "gallup": 0,
-        "stadium": 0
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 321,
+        "plymouth": 0,
+        "park": 0
       }
     },
     {
       "id": "west-park",
       "name": "West Park",
       "kind": "park",
-      "lat": 42.28576,
+      "lat": 42.28516,
       "lng": -83.756,
+      "street": "Miller Avenue",
       "via": {
-        "lat": 42.28576,
+        "lat": 42.28516,
         "lng": -83.756
       },
       "lookAt": {
@@ -401,35 +629,33 @@
       "line": "A dark lawn and a band shell, seen from Miller Avenue.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.28516,
+          "lng": -83.756,
+          "name": "Miller Avenue"
+        },
+        {
+          "lat": 42.28508,
+          "lng": -83.75581,
+          "name": "Miller Avenue"
+        },
+        {
+          "lat": 42.28504,
+          "lng": -83.75571,
+          "name": "Miller Avenue"
+        }
+      ],
       "doubleBack": {
-        "ross": 0,
-        "dude": 0,
-        "gallup": 0,
-        "stadium": 790
-      }
-    },
-    {
-      "id": "washtenaw",
-      "name": "Washtenaw Avenue",
-      "kind": "road",
-      "lat": 42.2704,
-      "lng": -83.7288,
-      "via": {
-        "lat": 42.2704,
-        "lng": -83.7288
-      },
-      "lookAt": {
-        "lat": 42.2698,
-        "lng": -83.728
-      },
-      "line": "Storefronts and street lights on the way east.",
-      "afterDark": "lit",
-      "photo": null,
-      "doubleBack": {
-        "ross": 0,
-        "dude": 0,
-        "gallup": 49,
-        "stadium": 0
+        "ross": 800,
+        "dude": 800,
+        "gallup": 800,
+        "stadium": 800,
+        "briarwood": 800,
+        "veterans": 0,
+        "nixon": 800,
+        "plymouth": 800,
+        "park": 0
       }
     },
     {
@@ -437,10 +663,11 @@
       "name": "Burns Park",
       "kind": "park",
       "lat": 42.26696,
-      "lng": -83.73042,
+      "lng": -83.73018,
+      "street": "Wells Street",
       "via": {
         "lat": 42.26696,
-        "lng": -83.73042
+        "lng": -83.73018
       },
       "lookAt": {
         "lat": 42.267466,
@@ -449,11 +676,28 @@
       "line": "A neighborhood park and houses, quiet after dark.",
       "afterDark": "dark",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.26696,
+          "lng": -83.73018,
+          "name": "Wells Street"
+        },
+        {
+          "lat": 42.26695,
+          "lng": -83.73066,
+          "name": "Wells Street"
+        }
+      ],
       "doubleBack": {
-        "ross": 59,
+        "ross": 126,
         "dude": 0,
         "gallup": 0,
-        "stadium": 792
+        "stadium": 798,
+        "briarwood": 798,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 126,
+        "park": 0
       }
     },
     {
@@ -462,6 +706,7 @@
       "kind": "campus",
       "lat": 42.26587,
       "lng": -83.75027,
+      "street": "South Main Street",
       "via": {
         "lat": 42.26587,
         "lng": -83.75027
@@ -473,11 +718,33 @@
       "line": "The brick wall of the stadium along South Main Street.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.26587,
+          "lng": -83.75027,
+          "name": "South Main Street"
+        },
+        {
+          "lat": 42.26605,
+          "lng": -83.75027,
+          "name": "South Main Street"
+        },
+        {
+          "lat": 42.26568,
+          "lng": -83.75026,
+          "name": "South Main Street"
+        }
+      ],
       "doubleBack": {
-        "ross": 776,
-        "dude": 796,
+        "ross": 736,
+        "dude": 756,
         "gallup": 0,
-        "stadium": 413
+        "stadium": 373,
+        "briarwood": 0,
+        "veterans": 308,
+        "nixon": 373,
+        "plymouth": 0,
+        "park": 0
       }
     },
     {
@@ -486,6 +753,7 @@
       "kind": "campus",
       "lat": 42.27518,
       "lng": -83.7407,
+      "street": "South State Street",
       "via": {
         "lat": 42.27518,
         "lng": -83.7407
@@ -497,21 +765,44 @@
       "line": "The stone front of the Union on South State Street.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.27518,
+          "lng": -83.7407,
+          "name": "South State Street"
+        },
+        {
+          "lat": 42.27536,
+          "lng": -83.7407,
+          "name": "South State Street"
+        },
+        {
+          "lat": 42.275,
+          "lng": -83.74069,
+          "name": "South State Street"
+        }
+      ],
       "doubleBack": {
         "ross": 0,
         "dude": 0,
         "gallup": 0,
-        "stadium": 0
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 321,
+        "plymouth": 0,
+        "park": 791
       }
     },
     {
       "id": "lurie",
       "name": "Lurie Tower",
       "kind": "campus",
-      "lat": 42.29096,
+      "lat": 42.29216,
       "lng": -83.71865,
+      "street": "Murfin Avenue",
       "via": {
-        "lat": 42.29096,
+        "lat": 42.29216,
         "lng": -83.71865
       },
       "lookAt": {
@@ -521,11 +812,1146 @@
       "line": "The bell tower above the north campus lawn.",
       "afterDark": "lit",
       "photo": null,
+      "vias": [
+        {
+          "lat": 42.29216,
+          "lng": -83.71865,
+          "name": "Murfin Avenue"
+        },
+        {
+          "lat": 42.29234,
+          "lng": -83.71868,
+          "name": "Murfin Avenue"
+        },
+        {
+          "lat": 42.29198,
+          "lng": -83.71862,
+          "name": "Murfin Avenue"
+        }
+      ],
       "doubleBack": {
-        "ross": 149,
-        "dude": 120,
-        "gallup": 794,
-        "stadium": 794
+        "ross": 377,
+        "dude": 348,
+        "gallup": 411,
+        "stadium": 411,
+        "briarwood": 411,
+        "veterans": 411,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 348
+      }
+    },
+    {
+      "id": "geddes-river",
+      "name": "Geddes Avenue at the river",
+      "kind": "road",
+      "lat": 42.27354,
+      "lng": -83.69781,
+      "street": "Geddes Avenue",
+      "via": {
+        "lat": 42.27354,
+        "lng": -83.69781
+      },
+      "lookAt": {
+        "lat": 42.276362,
+        "lng": -83.697507
+      },
+      "line": "A wooded road down to the Huron by Gallup Park; the way north crosses the river on the Parkway bridge.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.27354,
+          "lng": -83.69781,
+          "name": "Geddes Avenue"
+        },
+        {
+          "lat": 42.27361,
+          "lng": -83.69791,
+          "name": "Geddes Avenue"
+        },
+        {
+          "lat": 42.27346,
+          "lng": -83.69773,
+          "name": "Geddes Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 793,
+        "briarwood": 216,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 216,
+        "park": 0
+      }
+    },
+    {
+      "id": "dicken-woods",
+      "name": "Dicken Woods Nature Area",
+      "kind": "park",
+      "lat": 42.26559,
+      "lng": -83.77976,
+      "street": "South Maple Road",
+      "via": {
+        "lat": 42.26559,
+        "lng": -83.77976
+      },
+      "lookAt": {
+        "lat": 42.26452,
+        "lng": -83.77829
+      },
+      "line": "A strip of oak woods and meadow beside South Maple Road.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.26559,
+          "lng": -83.77976,
+          "name": "South Maple Road"
+        },
+        {
+          "lat": 42.26523,
+          "lng": -83.77975,
+          "name": "South Maple Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 787,
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 787
+      }
+    },
+    {
+      "id": "dolph",
+      "name": "Dolph Nature Area",
+      "kind": "park",
+      "lat": 42.27903,
+      "lng": -83.79932,
+      "street": "South Wagner Road",
+      "via": {
+        "lat": 42.27903,
+        "lng": -83.79932
+      },
+      "lookAt": {
+        "lat": 42.27906,
+        "lng": -83.79728
+      },
+      "line": "The wooded edge of Dolph Park along Wagner Road; its lakes are mostly hidden.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.27903,
+          "lng": -83.79932,
+          "name": "South Wagner Road"
+        },
+        {
+          "lat": 42.27921,
+          "lng": -83.79933,
+          "name": "South Wagner Road"
+        },
+        {
+          "lat": 42.27885,
+          "lng": -83.79932,
+          "name": "South Wagner Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 780,
+        "gallup": 0,
+        "stadium": 96,
+        "briarwood": 780,
+        "veterans": 96,
+        "nixon": 96,
+        "plymouth": 780,
+        "park": 780
+      }
+    },
+    {
+      "id": "westgate",
+      "name": "Westgate",
+      "kind": "downtown",
+      "lat": 42.2807,
+      "lng": -83.7812,
+      "street": "Jackson Avenue",
+      "via": {
+        "lat": 42.2807,
+        "lng": -83.7812
+      },
+      "lookAt": {
+        "lat": 42.27951,
+        "lng": -83.78197
+      },
+      "line": "Lit storefronts of the Westgate shops along Jackson Avenue.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.2807,
+          "lng": -83.7812,
+          "name": "Jackson Avenue"
+        },
+        {
+          "lat": 42.28065,
+          "lng": -83.78098,
+          "name": "Jackson Avenue"
+        },
+        {
+          "lat": 42.28076,
+          "lng": -83.78142,
+          "name": "Jackson Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 799,
+        "dude": 799,
+        "gallup": 799,
+        "stadium": 86,
+        "briarwood": 0,
+        "veterans": 86,
+        "nixon": 86,
+        "plymouth": 0,
+        "park": 176
+      }
+    },
+    {
+      "id": "bird-hills",
+      "name": "Bird Hills Nature Area",
+      "kind": "park",
+      "lat": 42.30325,
+      "lng": -83.76603,
+      "street": "Newport Road",
+      "via": {
+        "lat": 42.30325,
+        "lng": -83.76603
+      },
+      "lookAt": {
+        "lat": 42.30341,
+        "lng": -83.76013
+      },
+      "line": "Steep wooded hills close on both sides of Newport Road.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.30325,
+          "lng": -83.76603,
+          "name": "Newport Road"
+        },
+        {
+          "lat": 42.30343,
+          "lng": -83.76604,
+          "name": "Newport Road"
+        },
+        {
+          "lat": 42.30306,
+          "lng": -83.76602,
+          "name": "Newport Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 789,
+        "dude": 789,
+        "gallup": 789,
+        "stadium": 789,
+        "briarwood": 789,
+        "veterans": 0,
+        "nixon": 789,
+        "plymouth": 789,
+        "park": 789
+      }
+    },
+    {
+      "id": "bluffs",
+      "name": "Bluffs Nature Area",
+      "kind": "park",
+      "lat": 42.29431,
+      "lng": -83.74688,
+      "street": "North Main Street",
+      "via": {
+        "lat": 42.29431,
+        "lng": -83.74688
+      },
+      "lookAt": {
+        "lat": 42.29453,
+        "lng": -83.7492
+      },
+      "line": "A wooded bluff rising on the west side of North Main Street.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.29431,
+          "lng": -83.74688,
+          "name": "North Main Street"
+        },
+        {
+          "lat": 42.29449,
+          "lng": -83.74685,
+          "name": "North Main Street"
+        },
+        {
+          "lat": 42.29413,
+          "lng": -83.74691,
+          "name": "North Main Street"
+        }
+      ],
+      "doubleBack": {
+        "ross": 792,
+        "dude": 792,
+        "gallup": 792,
+        "stadium": 792,
+        "briarwood": 792,
+        "veterans": 0,
+        "nixon": 792,
+        "plymouth": 792,
+        "park": 792
+      }
+    },
+    {
+      "id": "dhu-varren",
+      "name": "Dhu Varren Woods",
+      "kind": "park",
+      "lat": 42.31687,
+      "lng": -83.72094,
+      "street": "Dhu Varren Road",
+      "via": {
+        "lat": 42.31687,
+        "lng": -83.72094
+      },
+      "lookAt": {
+        "lat": 42.31538,
+        "lng": -83.7208
+      },
+      "line": "Old woods along Dhu Varren Road on the north edge of town.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.31687,
+          "lng": -83.72094,
+          "name": "Dhu Varren Road"
+        },
+        {
+          "lat": 42.31688,
+          "lng": -83.7207,
+          "name": "Dhu Varren Road"
+        },
+        {
+          "lat": 42.31686,
+          "lng": -83.72121,
+          "name": "Dhu Varren Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 43,
+        "dude": 321,
+        "gallup": 43,
+        "stadium": 789,
+        "briarwood": 789,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "ford-library",
+      "name": "the Ford Presidential Library",
+      "kind": "campus",
+      "lat": 42.28857,
+      "lng": -83.71301,
+      "street": "Beal Avenue",
+      "via": {
+        "lat": 42.28857,
+        "lng": -83.71301
+      },
+      "lookAt": {
+        "lat": 42.28857,
+        "lng": -83.71229
+      },
+      "line": "The low brick and glass presidential library and its lawn on Beal Avenue.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.28857,
+          "lng": -83.71301,
+          "name": "Beal Avenue"
+        },
+        {
+          "lat": 42.28875,
+          "lng": -83.71301,
+          "name": "Beal Avenue"
+        },
+        {
+          "lat": 42.28839,
+          "lng": -83.71301,
+          "name": "Beal Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 178,
+        "stadium": 796,
+        "briarwood": 796,
+        "veterans": 178,
+        "nixon": 178,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "leslie-golf",
+      "name": "Leslie Park Golf Course",
+      "kind": "park",
+      "lat": 42.30712,
+      "lng": -83.72319,
+      "street": "Traver Road",
+      "via": {
+        "lat": 42.30712,
+        "lng": -83.72319
+      },
+      "lookAt": {
+        "lat": 42.30745,
+        "lng": -83.72517
+      },
+      "line": "Rolling fairways and woods along Traver Road.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.30712,
+          "lng": -83.72319,
+          "name": "Traver Road"
+        },
+        {
+          "lat": 42.30729,
+          "lng": -83.72314,
+          "name": "Traver Road"
+        },
+        {
+          "lat": 42.30699,
+          "lng": -83.72323,
+          "name": "Traver Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 790,
+        "dude": 790,
+        "gallup": 0,
+        "stadium": 790,
+        "briarwood": 790,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 790
+      }
+    },
+    {
+      "id": "plymouth-shops",
+      "name": "the Plymouth Road shops",
+      "kind": "downtown",
+      "lat": 42.30254,
+      "lng": -83.70655,
+      "street": "Plymouth Road",
+      "via": {
+        "lat": 42.30254,
+        "lng": -83.70655
+      },
+      "lookAt": {
+        "lat": 42.30372,
+        "lng": -83.70644
+      },
+      "line": "Lit shops and restaurants along Plymouth Road.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.30254,
+          "lng": -83.70655,
+          "name": "Plymouth Road"
+        },
+        {
+          "lat": 42.30255,
+          "lng": -83.70631,
+          "name": "Plymouth Road"
+        },
+        {
+          "lat": 42.30254,
+          "lng": -83.70681,
+          "name": "Plymouth Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 797,
+        "gallup": 0,
+        "stadium": 797,
+        "briarwood": 797,
+        "veterans": 0,
+        "nixon": 85,
+        "plymouth": 74,
+        "park": 797
+      }
+    },
+    {
+      "id": "traverwood",
+      "name": "Traverwood Library",
+      "kind": "campus",
+      "lat": 42.30843,
+      "lng": -83.71382,
+      "street": "Huron Parkway",
+      "via": {
+        "lat": 42.30843,
+        "lng": -83.71382
+      },
+      "lookAt": {
+        "lat": 42.307809,
+        "lng": -83.714521
+      },
+      "line": "A modern library with big windows set in the woods by Huron Parkway.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.30843,
+          "lng": -83.71382,
+          "name": "Huron Parkway"
+        },
+        {
+          "lat": 42.30851,
+          "lng": -83.71394,
+          "name": "Huron Parkway"
+        },
+        {
+          "lat": 42.30834,
+          "lng": -83.71367,
+          "name": "Huron Parkway"
+        }
+      ],
+      "doubleBack": {
+        "ross": 787,
+        "dude": 787,
+        "gallup": 40,
+        "stadium": 787,
+        "briarwood": 787,
+        "veterans": 40,
+        "nixon": 0,
+        "plymouth": 40,
+        "park": 787
+      }
+    },
+    {
+      "id": "arbor-hills",
+      "name": "Arbor Hills",
+      "kind": "downtown",
+      "lat": 42.25724,
+      "lng": -83.69815,
+      "street": "Washtenaw Avenue",
+      "via": {
+        "lat": 42.25724,
+        "lng": -83.69815
+      },
+      "lookAt": {
+        "lat": 42.25664,
+        "lng": -83.69838
+      },
+      "line": "Lit modern storefronts along Washtenaw Avenue.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.25724,
+          "lng": -83.69815,
+          "name": "Washtenaw Avenue"
+        },
+        {
+          "lat": 42.25719,
+          "lng": -83.69793,
+          "name": "Washtenaw Avenue"
+        },
+        {
+          "lat": 42.25729,
+          "lng": -83.69838,
+          "name": "Washtenaw Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 790,
+        "briarwood": 386,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 362,
+        "park": 0
+      }
+    },
+    {
+      "id": "arborland",
+      "name": "Arborland",
+      "kind": "downtown",
+      "lat": 42.25549,
+      "lng": -83.68837,
+      "street": "Washtenaw Avenue",
+      "via": {
+        "lat": 42.25549,
+        "lng": -83.68837
+      },
+      "lookAt": {
+        "lat": 42.2571,
+        "lng": -83.68791
+      },
+      "line": "A big lit shopping centre and its signs along Washtenaw Avenue.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.25549,
+          "lng": -83.68837,
+          "name": "Washtenaw Avenue"
+        },
+        {
+          "lat": 42.25546,
+          "lng": -83.68814,
+          "name": "Washtenaw Avenue"
+        },
+        {
+          "lat": 42.25533,
+          "lng": -83.68812,
+          "name": "Washtenaw Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 783,
+        "dude": 0,
+        "gallup": 51,
+        "stadium": 783,
+        "briarwood": 783,
+        "veterans": 795,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "cobblestone-farm",
+      "name": "Cobblestone Farm",
+      "kind": "park",
+      "lat": 42.24476,
+      "lng": -83.7104,
+      "street": "Packard Road",
+      "via": {
+        "lat": 42.24476,
+        "lng": -83.7104
+      },
+      "lookAt": {
+        "lat": 42.24562,
+        "lng": -83.71058
+      },
+      "line": "An 1844 cobblestone farmhouse and barn set back from Packard Road.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.24476,
+          "lng": -83.7104,
+          "name": "Packard Road"
+        },
+        {
+          "lat": 42.24477,
+          "lng": -83.71016,
+          "name": "Packard Road"
+        },
+        {
+          "lat": 42.24473,
+          "lng": -83.71068,
+          "name": "Packard Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 791,
+        "briarwood": 755,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "county-farm",
+      "name": "County Farm Park",
+      "kind": "park",
+      "lat": 42.25523,
+      "lng": -83.70039,
+      "street": "Platt Road",
+      "via": {
+        "lat": 42.25523,
+        "lng": -83.70039
+      },
+      "lookAt": {
+        "lat": 42.25513,
+        "lng": -83.70537
+      },
+      "line": "Open meadows and gardens of County Farm Park along Platt Road.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.25523,
+          "lng": -83.70039,
+          "name": "Platt Road"
+        },
+        {
+          "lat": 42.25541,
+          "lng": -83.7004,
+          "name": "Platt Road"
+        },
+        {
+          "lat": 42.25505,
+          "lng": -83.70038,
+          "name": "Platt Road"
+        }
+      ],
+      "doubleBack": {
+        "ross": 498,
+        "dude": 498,
+        "gallup": 498,
+        "stadium": 786,
+        "briarwood": 0,
+        "veterans": 498,
+        "nixon": 498,
+        "plymouth": 0,
+        "park": 498
+      }
+    },
+    {
+      "id": "malletts-library",
+      "name": "Malletts Creek Library",
+      "kind": "campus",
+      "lat": 42.24397,
+      "lng": -83.71803,
+      "street": "East Eisenhower Parkway",
+      "via": {
+        "lat": 42.24397,
+        "lng": -83.71803
+      },
+      "lookAt": {
+        "lat": 42.243165,
+        "lng": -83.717982
+      },
+      "line": "A green-roofed library with lit windows on Eisenhower Parkway.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.24397,
+          "lng": -83.71803,
+          "name": "East Eisenhower Parkway"
+        },
+        {
+          "lat": 42.24418,
+          "lng": -83.71803,
+          "name": "East Eisenhower Parkway"
+        },
+        {
+          "lat": 42.2442,
+          "lng": -83.7178,
+          "name": "East Eisenhower Parkway"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 0,
+        "briarwood": 632,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "golf-outing",
+      "name": "the Golf and Outing Club",
+      "kind": "park",
+      "lat": 42.26224,
+      "lng": -83.75022,
+      "street": "South Main Street",
+      "via": {
+        "lat": 42.26224,
+        "lng": -83.75022
+      },
+      "lookAt": {
+        "lat": 42.26228,
+        "lng": -83.74765
+      },
+      "line": "Hilly fairways of a century-old golf club beside South Main Street.",
+      "afterDark": "dark",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.26224,
+          "lng": -83.75022,
+          "name": "South Main Street"
+        },
+        {
+          "lat": 42.26242,
+          "lng": -83.75022,
+          "name": "South Main Street"
+        },
+        {
+          "lat": 42.26206,
+          "lng": -83.75021,
+          "name": "South Main Street"
+        }
+      ],
+      "doubleBack": {
+        "ross": 799,
+        "dude": 799,
+        "gallup": 382,
+        "stadium": 382,
+        "briarwood": 0,
+        "veterans": 382,
+        "nixon": 382,
+        "plymouth": 0,
+        "park": 382
+      }
+    },
+    {
+      "id": "briarwood",
+      "name": "Briarwood Mall",
+      "kind": "downtown",
+      "lat": 42.2436,
+      "lng": -83.74694,
+      "street": "East Eisenhower Parkway",
+      "via": {
+        "lat": 42.2436,
+        "lng": -83.74694
+      },
+      "lookAt": {
+        "lat": 42.24037,
+        "lng": -83.74669
+      },
+      "line": "The city's big lit mall, seen across its car park from Eisenhower Parkway.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.2436,
+          "lng": -83.74694,
+          "name": "East Eisenhower Parkway"
+        },
+        {
+          "lat": 42.24382,
+          "lng": -83.74694,
+          "name": "East Eisenhower Parkway"
+        },
+        {
+          "lat": 42.24383,
+          "lng": -83.7467,
+          "name": "East Eisenhower Parkway"
+        }
+      ],
+      "doubleBack": {
+        "ross": 795,
+        "dude": 795,
+        "gallup": 795,
+        "stadium": 0,
+        "briarwood": 342,
+        "veterans": 0,
+        "nixon": 786,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "yost",
+      "name": "Yost Ice Arena",
+      "kind": "campus",
+      "lat": 42.26759,
+      "lng": -83.74054,
+      "street": "South State Street",
+      "via": {
+        "lat": 42.26759,
+        "lng": -83.74054
+      },
+      "lookAt": {
+        "lat": 42.267571,
+        "lng": -83.741635
+      },
+      "line": "The 1923 brick field house of Yost Ice Arena on South State Street.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.26759,
+          "lng": -83.74054,
+          "name": "South State Street"
+        },
+        {
+          "lat": 42.26777,
+          "lng": -83.74055,
+          "name": "South State Street"
+        },
+        {
+          "lat": 42.26741,
+          "lng": -83.74054,
+          "name": "South State Street"
+        }
+      ],
+      "doubleBack": {
+        "ross": 786,
+        "dude": 786,
+        "gallup": 777,
+        "stadium": 420,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 420,
+        "plymouth": 0,
+        "park": 786
+      }
+    },
+    {
+      "id": "hands-on-museum",
+      "name": "the Hands-On Museum",
+      "kind": "downtown",
+      "lat": 42.28136,
+      "lng": -83.74656,
+      "street": "East Huron Street",
+      "via": {
+        "lat": 42.28136,
+        "lng": -83.74656
+      },
+      "lookAt": {
+        "lat": 42.282172,
+        "lng": -83.746517
+      },
+      "line": "An 1882 brick firehouse with its bell tower at Huron and Fifth.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.28136,
+          "lng": -83.74656,
+          "name": "East Huron Street"
+        },
+        {
+          "lat": 42.28136,
+          "lng": -83.74632,
+          "name": "East Huron Street"
+        },
+        {
+          "lat": 42.28137,
+          "lng": -83.74679,
+          "name": "East Huron Street"
+        }
+      ],
+      "doubleBack": {
+        "ross": 798,
+        "dude": 798,
+        "gallup": 407,
+        "stadium": 0,
+        "briarwood": 78,
+        "veterans": 0,
+        "nixon": 69,
+        "plymouth": 0,
+        "park": 0
+      }
+    },
+    {
+      "id": "hill-auditorium",
+      "name": "Hill Auditorium and Burton Tower",
+      "kind": "campus",
+      "lat": 42.27868,
+      "lng": -83.73708,
+      "street": "North University Avenue",
+      "via": {
+        "lat": 42.27868,
+        "lng": -83.73708
+      },
+      "lookAt": {
+        "lat": 42.27918,
+        "lng": -83.73908
+      },
+      "line": "West along North University to Burton Tower and Hill Auditorium.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.27868,
+          "lng": -83.73708,
+          "name": "North University Avenue"
+        },
+        {
+          "lat": 42.27868,
+          "lng": -83.73683,
+          "name": "North University Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 405,
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 566
+      }
+    },
+    {
+      "id": "law-quad",
+      "name": "the Law Quadrangle",
+      "kind": "campus",
+      "lat": 42.27495,
+      "lng": -83.73926,
+      "street": "South University Avenue",
+      "via": {
+        "lat": 42.27495,
+        "lng": -83.73926
+      },
+      "lookAt": {
+        "lat": 42.27379,
+        "lng": -83.73924
+      },
+      "line": "The stone walls and towers of the Law Quadrangle, floodlit at night.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.27495,
+          "lng": -83.73926,
+          "name": "South University Avenue"
+        },
+        {
+          "lat": 42.27496,
+          "lng": -83.73902,
+          "name": "South University Avenue"
+        },
+        {
+          "lat": 42.27495,
+          "lng": -83.73951,
+          "name": "South University Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 184,
+        "stadium": 184,
+        "briarwood": 184,
+        "veterans": 0,
+        "nixon": 321,
+        "plymouth": 184,
+        "park": 791
+      }
+    },
+    {
+      "id": "south-university",
+      "name": "South University Avenue",
+      "kind": "downtown",
+      "lat": 42.27503,
+      "lng": -83.73313,
+      "street": "South University Avenue",
+      "via": {
+        "lat": 42.27503,
+        "lng": -83.73313
+      },
+      "lookAt": {
+        "lat": 42.2747,
+        "lng": -83.7326
+      },
+      "line": "A busy campus strip of lit cafes and shops.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.27503,
+          "lng": -83.73313,
+          "name": "South University Avenue"
+        },
+        {
+          "lat": 42.27503,
+          "lng": -83.73289,
+          "name": "South University Avenue"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 0,
+        "nixon": 0,
+        "plymouth": 0,
+        "park": 799
+      }
+    },
+    {
+      "id": "state-theatre",
+      "name": "the State Theatre",
+      "kind": "downtown",
+      "lat": 42.27942,
+      "lng": -83.74082,
+      "street": "South State Street",
+      "via": {
+        "lat": 42.27942,
+        "lng": -83.74082
+      },
+      "lookAt": {
+        "lat": 42.279438,
+        "lng": -83.739722
+      },
+      "line": "The neon marquee of the 1942 State Theatre and the lit State Street shops.",
+      "afterDark": "lit",
+      "photo": null,
+      "vias": [
+        {
+          "lat": 42.27942,
+          "lng": -83.74082,
+          "name": "South State Street"
+        },
+        {
+          "lat": 42.2796,
+          "lng": -83.74082,
+          "name": "South State Street"
+        },
+        {
+          "lat": 42.27923,
+          "lng": -83.74081,
+          "name": "South State Street"
+        }
+      ],
+      "doubleBack": {
+        "ross": 0,
+        "dude": 0,
+        "gallup": 0,
+        "stadium": 0,
+        "briarwood": 0,
+        "veterans": 152,
+        "nixon": 321,
+        "plymouth": 0,
+        "park": 353
       }
     }
   ]
