@@ -217,6 +217,12 @@ async function playParts(parts, index, token, text) {
 }
 
 let speechBusy = false;
+let tappedButton = null;
+document.addEventListener("pointerdown", function (event) {
+  const button = event.target && event.target.closest ? event.target.closest("button") : null;
+  tappedButton = button || null;
+}, true);
+
 function startUtterance(text) {
   if (!text || !voiceOn) {
     if (liveUtter === text) liveUtter = "";
@@ -599,9 +605,10 @@ let retryAction = null;
 async function once(work) {
   if (actionBusy) return;
   actionBusy = true;
-  const node = document.activeElement && document.activeElement.closest
+  const focused = document.activeElement && document.activeElement.closest
     ? document.activeElement.closest("button")
     : null;
+  const node = tappedButton || focused;
   if (node) {
     node.disabled = true;
     node.classList.add("is-loading");
@@ -609,6 +616,13 @@ async function once(work) {
   try {
     await work();
     retryAction = null;
+    if (current === script.failed && rideId) {
+      try {
+        ride = await api("/api/rides/" + rideId);
+        phaseFromRide();
+      } catch (error) { /* the next poll shows the ride */ }
+      render();
+    }
   } catch (error) {
     retryAction = work;
     quoting = false;
@@ -711,9 +725,23 @@ function sameSpot(a, b) {
   return !!(a && b && a.lat != null && b.lat != null && hav(a, b) < 30);
 }
 
+function unnamedStart(name) {
+  const text = String(name || "").trim();
+  return !text || text === "on this street" || text === "a pinned place";
+}
+
+function startLabel(point) {
+  return unnamedStart(point && point.name) ? "Your location" : String(point.name);
+}
+
+function startPin(point) {
+  if (!point || unnamedStart(point.name) || point.pin === "this street" || point.pin === "Pickup") return "Your location";
+  return point.pin || shortFor(point.name);
+}
+
 function heardPlace(body) {
   const phrase = body && body.name && body.name !== "a pinned place" ? body.name : "";
-  if (!phrase) return { name: "on this street", pin: "Pickup" };
+  if (unnamedStart(phrase)) return { name: "", pin: "Your location" };
   if (phrase.indexOf("near ") === 0) return { name: phrase, pin: phrase.slice(5) };
   if (phrase.indexOf("on ") === 0) return { name: phrase, pin: phrase.slice(3) };
   return { name: phrase, pin: shortFor(phrase) };
@@ -1153,7 +1181,7 @@ function mapSpec(mode) {
   return {
     pickup: (ride && ride.pickupPoint) || pickup,
     destination: (ride && ride.destinationPoint) || destination,
-    pickupName: mode === "where" ? (located ? script.youAreHere : script.pickupPin) : ((pickup && pickup.pin) || shortFor((ride && ride.pickupName) || (pickup && pickup.name))),
+    pickupName: mode === "where" ? (located ? script.youAreHere : startPin(pickup)) : startPin(pickup),
     destinationName: (destination && destination.pin) || shortFor((ride && ride.destination) || (destination && destination.name)),
     routes: routes,
     driver: driver,
@@ -1516,7 +1544,7 @@ function tripHead() {
   const show = destination && phase !== "where" && phase !== "choose" && phase !== "intro" && !placing;
   trip.hidden = !show;
   if (!show) return;
-  document.getElementById("trip-name").textContent = (pickup.name || "") + " to " + (destination.name || "");
+  document.getElementById("trip-name").textContent = startLabel(pickup) + " to " + (destination.name || "");
   const chosen = ride && ride.chosen ? (optionNamed(ride.chosen) || {}) : null;
   if (chosen) {
     document.getElementById("trip-meta").textContent = Desk.duration(chosen.minutes || ride.scenicMinutes) + " on " + inSentence(ride.chosen);
@@ -1538,7 +1566,9 @@ function paintWho(working) {
   document.getElementById("work-dot").hidden = intro || !working;
   const secs = document.getElementById("secs");
   secs.hidden = intro;
-  secs.textContent = !intro && working && ride ? (ride.seconds || 0) + " s" : "";
+  const waited = ride ? Math.max(0, Math.round(Number(ride.seconds) || 0)) : 0;
+  const stepped = waited < 10 ? "" : (waited - (waited % 5)) + " seconds";
+  secs.textContent = !intro && working && ride ? stepped : "";
   const node = document.getElementById("sentence");
   node.textContent = shownText(current);
   if (sentenceRise) {
@@ -1591,8 +1621,7 @@ function render() {
     const row = document.createElement("div");
     row.className = "from-row";
     row.innerHTML = "<i></i><span>From </span><b></b>";
-    const fromName = pickup && pickup.name && pickup.name !== "on this street" ? pickup.name : "Your location";
-    row.querySelector("b").textContent = fromName;
+    row.querySelector("b").textContent = startLabel(pickup);
     const change = document.createElement("button");
     change.type = "button";
     change.textContent = script.change;
@@ -1861,10 +1890,12 @@ function cancelControl() {
   }
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "text-btn cancel-ride";
+  button.className = "cancel-ride";
   button.textContent = script.cancelRide;
   button.addEventListener("click", function () { cancelAsk = true; render(); });
-  replies.appendChild(button);
+  const foot = sheetFoot();
+  if (foot) foot.appendChild(button);
+  else replies.appendChild(button);
 }
 
 async function doCancel() {
@@ -2071,7 +2102,10 @@ async function playIntro(onlyName) {
   if (!onlyName) {
     const straight = directOption();
     const minutes = straight ? straight.minutes : (ride.directMinutes || "");
-    const line = fill(script.straight, { minutes: Desk.duration(minutes) });
+    const alone = scenicOptions().length === 0;
+    const line = alone
+      ? (script.directOnly || "I can only offer the direct drive right now.")
+      : fill(script.straight, { minutes: Desk.duration(minutes) });
     phase = "intro";
     setSentence(line, "");
     document.getElementById("route-name").textContent = straight ? straight.name : "";
@@ -2084,7 +2118,8 @@ async function playIntro(onlyName) {
     pitch.className = "pitch";
     pitch.textContent = shownText(line);
     replies.appendChild(pitch);
-    chips([script.take, script.next, script.seeAll], function (label) {
+    const labels = alone ? [script.take, script.seeAll] : [script.take, script.next, script.seeAll];
+    chips(labels, function (label) {
       if (label === script.take) once(function () { return book(straight ? straight.name : ""); });
       else if (label === script.seeAll) { introToken += 1; finishIntro(300); }
       else if (skipIntro) skipIntro();
@@ -2257,7 +2292,7 @@ async function poll() {
     ride = await api("/api/rides/" + rideId);
   } catch (error) {
     pollFails += 1;
-    if (pollFails >= 2) {
+    if (pollFails >= 2 && current !== script.failed) {
       current = script.offline;
       fact = "";
       const node = document.getElementById("sentence");
@@ -2579,7 +2614,10 @@ async function boot() {
   if (rideId) {
     ride = await api("/api/rides/" + rideId);
     pickup = ride.pickupPoint || { name: ride.pickupName };
-    if (pickup) { pickup.name = ride.pickupName || pickup.name; pickup.pin = shortFor(pickup.name); }
+    if (pickup) {
+      pickup.name = ride.pickupName || pickup.name;
+      pickup.pin = unnamedStart(pickup.name) ? "Your location" : shortFor(pickup.name);
+    }
     destination = ride.destinationPoint || null;
     if (destination) { destination.name = ride.destination; destination.pin = shortFor(ride.destination); }
     quoteBody = { path: ride.directPath, minutes: ride.directMinutes };

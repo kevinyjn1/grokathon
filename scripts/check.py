@@ -463,6 +463,7 @@ def run_cases(customer, crew, public_port):
         ("new flow", new_flow),
         ("repair answer", repair_answers),
         ("tunnel heal", tunnel_heals),
+        ("speech lines", speech_lines),
     ):
         try:
             fn(customer, crew)
@@ -2457,6 +2458,74 @@ def tunnel_heals(customer, crew):
             os.environ["LEDGER_PATH"] = saved_ledger
         os.unlink(handle.name)
     print("pass tunnel heal")
+
+
+def speech_lines(customer, crew):
+    """Every sentence the page speaks for this ride is allowed, including the direct drive."""
+    from serve import _shown_lines, _speech_parts
+
+    ride = {
+        "pickupName": "Ross School of Business",
+        "directMinutes": 8,
+        "reason": "I can only offer the direct drive right now.",
+        "riderLine": "Maya is on the way.",
+        "remembered": "Last time you liked the park.",
+        "question": "Want the lit street?",
+        "driverName": "Maya",
+        "chosen": "The lit street",
+        "price": 19,
+        "options": [{"name": "The lit street", "pitch": "Grok wrote this pitch.", "line": "Along the lit street."}],
+    }
+    program = r"""
+const fs = require("fs");
+global.window = global;
+const node = () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild() {}, setAttribute() {}, append() {} });
+global.document = { body: { classList: { contains() { return false; } }, appendChild() {} }, getElementById() { return null; }, createElement: node };
+global.matchMedia = () => ({ matches: false });
+window.matchMedia = global.matchMedia;
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const script = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const ride = JSON.parse(process.argv[3]);
+process.stdout.write(JSON.stringify(Desk.speechLines(script, ride)));
+"""
+    run = subprocess.run(
+        [os.environ.get("NODE", "node"), "-e", program, str(ROOT / "ui.js"), str(ROOT / "bot" / "script.json"), json.dumps(ride)],
+        cwd=ROOT, capture_output=True, text=True, timeout=20,
+    )
+    assert run.returncode == 0, run.stderr
+    page = json.loads(run.stdout)
+    row = {
+        "pickup_name": ride["pickupName"],
+        "direct_minutes": ride["directMinutes"],
+        "options_json": json.dumps({"reason": ride["reason"], "options": ride["options"]}),
+        "rider_line": ride["riderLine"],
+        "remembered": ride["remembered"],
+        "asked": ride["question"],
+        "driver_name": ride["driverName"],
+        "chosen_name": ride["chosen"],
+        "route_choice": "scenic",
+        "scenic_price": ride["price"],
+        "direct_price": ride["price"],
+    }
+    script = json.loads((ROOT / "bot" / "script.json").read_text())
+    allowed = set()
+    for line in _shown_lines(script, row):
+        allowed.update(_speech_parts(line))
+    missing = []
+    for line in page:
+        for part in _speech_parts(line):
+            if part not in allowed:
+                missing.append(part)
+    assert not missing, missing[:6]
+    assert "Or straight there." in allowed and "8 minutes, no extra time." in allowed
+    bare = dict(ride)
+    bare["pickupName"] = ""
+    bare_run = subprocess.run(
+        [os.environ.get("NODE", "node"), "-e", program, str(ROOT / "ui.js"), str(ROOT / "bot" / "script.json"), json.dumps(bare)],
+        cwd=ROOT, capture_output=True, text=True, timeout=20,
+    )
+    assert "Hi. Where to?" in json.loads(bare_run.stdout)
+    print("pass speech lines")
 
 
 def quote(customer):

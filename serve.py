@@ -116,15 +116,19 @@ def _shown_lines(script, ride):
                 lines.append(option["pitch"])
             if isinstance(option, dict) and option.get("line"):
                 lines.append(option["line"])
-    pickup = ride.get("pickup_name") or ""
-    if pickup:
+    pickup = (ride.get("pickup_name") or "").strip()
+    if not pickup or pickup == "on this street":
+        lines.append(script.get("whereBare") or "Hi. Where to?")
+    elif re.match(r"^(near |at |on )", pickup, re.I):
+        lines.append(f"Hi. You're {pickup}. Where to?")
+    else:
         lines.append(f"Hi. You're at {pickup}. Where to?")
         lines.append(f"Hi. You're near {pickup}. Where to?")
-    else:
-        lines.append(script.get("whereBare") or "Hi. Where to?")
     direct = _minute_word(ride.get("direct_minutes"))
     if direct:
         lines.append(f"Straight there is {direct}. How much time can you spare for a nicer drive?")
+        straight = script.get("straight") or "Or straight there. {minutes}, no extra time."
+        lines.append(straight.replace("{minutes}", direct))
     driver = ride.get("driver_name") or ""
     if driver:
         lines.append(f"{driver} is on the way.")

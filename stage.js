@@ -134,7 +134,8 @@ function paintCard(ride, kind) {
       if (chosen) {
         const same = !suggested || suggested === chosen;
           const spoken = String(chosen).startsWith("The ") ? "the" + String(chosen).slice(3) : chosen;
-          body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(spoken)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
+          const hinted = String(suggested || "").startsWith("The ") ? "the" + String(suggested).slice(3) : suggested;
+          body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(spoken)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(hinted) + "."}</p>`;
       } else {
         body.innerHTML = `${lookedUp(ride)}<p class="t17">Suggested ${Desk.clean(suggested || "")}</p><p class="office-quote">${Desk.clean(ride.reason || "")}</p><p class="t12 on-muted">Sent ${count} options to the customer app</p>`;
       }
@@ -285,9 +286,13 @@ function fitStage() {
 }
 
 const stageReady = { rider: false, crew: false };
+let launchTimer = 0;
 function noteReady(role) {
   if (role === "rider" || role === "crew") stageReady[role] = true;
-  if (stageReady.rider && stageReady.crew && window.Desk && Desk.launchReady) Desk.launchReady();
+  if (stageReady.rider && stageReady.crew && window.Desk && Desk.launchReady) {
+    clearTimeout(launchTimer);
+    Desk.launchReady();
+  }
 }
 
 async function boot() {
@@ -315,6 +320,11 @@ async function boot() {
   const flightQuery = flight === "3d" || flight === "2d" ? `&flight=${flight}` : "";
   document.getElementById("customer-frame").src = `/?frame=1${atQuery}${flightQuery}${ride}`;
   document.getElementById("crew-frame").src = `${crewBase}/?frame=1`;
+  launchTimer = setTimeout(() => {
+    if (!stageReady.rider && window.Desk && Desk.launchFail) {
+      Desk.launchFail(() => location.reload(), "I can't reach the office.");
+    }
+  }, 6000);
   ensureCard("intake");
   ensureCard("dispatch");
   await load();

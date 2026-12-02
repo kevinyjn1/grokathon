@@ -109,6 +109,7 @@
   const SPEECH_BRACKET = /\[(long-pause|pause|laugh|chuckle|giggle|cry|sigh|breath|inhale|exhale|tsk|tongue-click|lip-smack|hum-tune)\]/gi;
   const SPEECH_WRAP = /<\/?(whisper|soft|loud|emphasis|build-intensity|decrease-intensity|slow|fast|higher-pitch|lower-pitch|singing|sing-song)>/gi;
   const clipCache = new Map();
+  const clipFailed = new Map();
   let audioCtx = null;
 
   function prepareSpeech(raw) {
@@ -213,6 +214,8 @@
 
   function fetchClip(text) {
     const key = `${VOICE_ID}\n${VOICE_LANGUAGE}\n${text}`;
+    const failedAt = clipFailed.get(key);
+    if (failedAt && Date.now() - failedAt < 60000) return Promise.reject(new Error("TTS request failed"));
     const hit = clipCache.get(key);
     if (hit) return hit;
     const job = fetch("/api/tts", {
@@ -230,6 +233,7 @@
       return response.blob();
     }).catch((error) => {
       clipCache.delete(key);
+      clipFailed.set(key, Date.now());
       throw error;
     });
     if (clipCache.size > 40) clipCache.delete(clipCache.keys().next().value);
@@ -334,6 +338,48 @@
     return blob.arrayBuffer().then((raw) => ctx.decodeAudioData(raw.slice(0))).then((buffer) => startBuffer(ctx, buffer)).catch(() => playWithElement(blob));
   }
 
+  function speechLines(script, ride) {
+    const lines = [];
+    const add = (value) => {
+      const text = String(value || "").trim();
+      if (text) lines.push(text);
+    };
+    const fill = (template, values) => String(template || "").replace(/\{(\w+)\}/g, (_, name) => (
+      values[name] == null ? "" : values[name]
+    ));
+    [
+      "whereBare", "samePlace", "lost", "outside", "mood", "talk", "looking", "slow", "silent",
+      "booked", "holdingFact", "another", "directOnly", "failed", "offline", "cancelAsk",
+    ].forEach((key) => add(script && script[key]));
+    const pickup = String((ride && ride.pickupName) || "").trim();
+    if (!pickup || pickup === "on this street") add((script && script.whereBare) || "Hi. Where to?");
+    else if (/^(near |at |on )/i.test(pickup)) add(`Hi. You're ${pickup}. Where to?`);
+    else add(`Hi. You're at ${pickup}. Where to?`);
+    if (ride && ride.directMinutes != null && ride.directMinutes !== "") {
+      const minutes = duration(ride.directMinutes);
+      add(fill(script && script.time, { minutes }));
+      add(fill(script && script.straight, { minutes }));
+    }
+    (ride && ride.options || []).forEach((option) => {
+      add(option && option.pitch);
+      add(option && option.line);
+    });
+    add(ride && ride.reason);
+    add(ride && ride.riderLine);
+    add(ride && ride.remembered);
+    add(ride && ride.question);
+    add(ride && ride.asked);
+    if (ride && ride.driverName) add(fill(script && script.accepted, { driver: ride.driverName }));
+    const chosen = String((ride && ride.chosen) || "");
+    if (/^straight there$/i.test(chosen)) add("You're going straight there.");
+    else if (chosen) {
+      const spoken = chosen.indexOf("The ") === 0 ? `the${chosen.slice(3)}` : chosen;
+      add(fill(script && script.started, { route: spoken }));
+    }
+    if (ride && ride.price != null && ride.price !== "") add(fill(script && script.arrived, { price: ride.price }));
+    return lines;
+  }
+
   function mountLaunch() {
     if (document.getElementById("launch")) return;
     const here = document.body.classList.contains("stage-page") || document.getElementById("sentence");
@@ -341,7 +387,7 @@
     const node = document.createElement("div");
     node.id = "launch";
     node.className = "launch";
-    node.innerHTML = '<div class="launch-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M12 34C18 34 18 14 24 24C30 34 30 14 36 14" fill="none" stroke="#f2f6f1" stroke-width="3" stroke-linecap="round"/><circle cx="12" cy="34" r="3.2" fill="#f2f6f1"/><circle cx="36" cy="14" r="3.2" fill="#f2f6f1"/></svg></div><p class="launch-name">The Long Way</p><p class="launch-error" hidden></p><button type="button" class="launch-again" hidden>Try again</button>';
+    node.innerHTML = '<div class="launch-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M11.3 35.7C25.5 35.7 18.5 16.2 37.3 16.2" fill="none" stroke="#f2f6f1" stroke-width="3.2" stroke-linecap="round"/><circle cx="11.3" cy="35.7" r="2.5" fill="#f2f6f1"/><circle cx="37.3" cy="16.2" r="2.5" fill="#f2f6f1"/></svg></div><p class="launch-name">The Long Way</p><p class="launch-error" hidden></p><button type="button" class="launch-again" hidden>Try again</button>';
     document.body.appendChild(node);
   }
 
@@ -368,7 +414,7 @@
 
   window.Desk = {
     clean, money, age, clockNow, runId, reduced, strip, duration, extraTime, placeLabel,
-    prepareSpeech, speechParts, fetchClip, unlockAudio, playBlob, fallbackUtterance,
+    prepareSpeech, speechParts, speechLines, fetchClip, unlockAudio, playBlob, fallbackUtterance,
     mountLaunch, launchReady, launchFail,
   };
 })();

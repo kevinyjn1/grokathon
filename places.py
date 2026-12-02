@@ -221,7 +221,7 @@ def near(lat, lng):
         return street
     if nearest_place and nearest_place.get("street"):
         return f"on {nearest_place['street']}"
-    return "on this street"
+    return ""
 
 
 def _reverse_street(lat, lng):
