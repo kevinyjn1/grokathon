@@ -206,9 +206,20 @@
   function show(next) {
     if (next === tab) return;
     tab = next;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.querySelectorAll(".tab-panel").forEach((panel) => {
-      panel.hidden = panel.dataset.tab !== next;
+      const on = panel.dataset.tab === next;
+      panel.classList.toggle("is-on", on);
+      if (reduced) panel.hidden = !on;
+      else if (on) panel.hidden = false;
     });
+    if (!reduced) {
+      setTimeout(() => {
+        document.querySelectorAll(".tab-panel").forEach((panel) => {
+          panel.hidden = !panel.classList.contains("is-on");
+        });
+      }, 160);
+    }
     document.querySelectorAll(".tabbar .tab").forEach((button) => {
       button.classList.toggle("on", button.dataset.tab === next);
     });

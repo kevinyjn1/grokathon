@@ -268,7 +268,9 @@ async function boot() {
   const at = query.get("at");
   const ride = follow ? `&ride=${encodeURIComponent(follow)}` : "";
   const atQuery = at ? `&at=${encodeURIComponent(at)}` : "&at=ross";
-  document.getElementById("customer-frame").src = `/?frame=1${atQuery}${ride}`;
+  const flight = query.get("flight");
+  const flightQuery = flight === "3d" || flight === "2d" ? `&flight=${flight}` : "";
+  document.getElementById("customer-frame").src = `/?frame=1${atQuery}${flightQuery}${ride}`;
   document.getElementById("crew-frame").src = `${crewBase}/?frame=1`;
   ensureCard("intake");
   ensureCard("dispatch");

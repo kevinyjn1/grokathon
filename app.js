@@ -20,6 +20,13 @@ let mapsOn = false;
 let searching = false;
 let editing = "dest";
 let placing = "";
+let centerPick = false;
+let centerNamed = null;
+let movingMap = false;
+let sheetLow = false;
+let sheetDrag = false;
+let booking = false;
+let approachFor = "";
 let drove = false;
 let quoting = false;
 let plainToken = 0;
@@ -648,7 +655,10 @@ function sizeSheet() {
   const barH = bar.hidden ? 0 : 12 + bar.offsetHeight;
   const footH = foot ? foot.offsetHeight : 0;
   const wanted = grab + body.scrollHeight + footH + barH + pad;
-  const next = Math.min(440, wanted);
+  const open = Math.min(440, wanted);
+  const next = !sheetDrag && sheetLow ? Math.min(132, open) : open;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  sheet.style.transition = reducedMotion || sheetDrag ? "none" : "height 240ms ease";
   sheet.style.height = next + "px";
   body.style.maxHeight = Math.max(80, next - grab - footH - barH - pad) + "px";
   const lift = (next + 28) + "px";
@@ -672,9 +682,15 @@ function viewChips(left, place) {
 }
 
 function setSentence(text, nextFact) {
+  const changed = text !== current && !!text;
   current = text;
   fact = nextFact || "";
+  if (changed) {
+    sheetLow = false;
+    sentenceRise = true;
+  }
 }
+let sentenceRise = false;
 
 function spot(id) {
   return ((ride && ride.spots) || []).find(function (item) { return item.id === id; });
@@ -813,7 +829,11 @@ function showSearch(which) {
   searching = true;
   editing = which;
   placing = "";
-  document.getElementById("search").hidden = false;
+  const screen = document.getElementById("search");
+  screen.hidden = false;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reducedMotion) screen.classList.add("open");
+  else requestAnimationFrame(function () { screen.classList.add("open"); });
   document.getElementById("sheet").hidden = true;
   document.getElementById("search-title").textContent = script.planTitle;
   startSay.value = pickup ? pickup.name : "";
@@ -825,7 +845,10 @@ function showSearch(which) {
 
 function closeSearch() {
   searching = false;
-  document.getElementById("search").hidden = true;
+  const screen = document.getElementById("search");
+  screen.classList.remove("open");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setTimeout(function () { screen.hidden = true; }, reducedMotion ? 0 : 200);
   document.getElementById("sheet").hidden = false;
   render();
 }
@@ -871,11 +894,49 @@ function paintResults() {
 
 function armMap() {
   placing = editing;
+  centerPick = true;
+  centerNamed = null;
+  movingMap = true;
   searching = false;
   document.getElementById("search").hidden = true;
   document.getElementById("sheet").hidden = false;
-  setSentence(placing === "start" ? script.tapPickup : script.tapDest, "");
+  setSentence(placing === "start" ? script.movePickup : script.moveDest, "");
+  const pin = document.getElementById("center-pin");
+  if (pin) pin.hidden = false;
+  if (window.LongMap && LongMap.aiming) LongMap.aiming(true);
   render();
+}
+
+function stopAiming() {
+  centerPick = false;
+  movingMap = false;
+  centerNamed = null;
+  const pin = document.getElementById("center-pin");
+  if (pin) pin.hidden = true;
+  if (window.LongMap && LongMap.aiming) LongMap.aiming(false);
+}
+
+function confirmCenter() {
+  if (!centerNamed) return;
+  const named = centerNamed;
+  const other = placing === "start" ? destination : pickup;
+  if (sameSpot(named, other)) { fact = script.samePlace; render(); return; }
+  if (placing === "start") pickup = named;
+  else destination = named;
+  stopAiming();
+  placing = "";
+  if (pickup && destination) quoteBoth();
+  else {
+    setSentence(fill(script.where, { place: pickup.name }), "");
+    render();
+  }
+}
+
+function cancelAim() {
+  const which = placing || editing;
+  stopAiming();
+  placing = "";
+  showSearch(which === "start" ? "start" : "dest");
 }
 
 async function pickEnd(place) {
@@ -903,6 +964,7 @@ async function pickEnd(place) {
 }
 
 async function quoteBoth() {
+  if (centerPick) stopAiming();
   if (sameSpot(pickup, destination)) {
     searching = false;
     placing = "";
@@ -980,6 +1042,7 @@ function mapSpec(mode) {
 function drawMap(mode) {
   const spec = mapSpec(mode);
   viewChips(spec.chip, "");
+  if (window.LongMap && LongMap.noteStep) LongMap.noteStep(phase + ":" + mode);
   if (googleUp() && LongMap.draw(spec)) return;
   plainDraw(spec);
 }
@@ -1330,6 +1393,12 @@ function paintWho(working) {
   secs.textContent = !intro && working && ride ? (ride.seconds || 0) + " s" : "";
   const node = document.getElementById("sentence");
   node.textContent = current;
+  if (sentenceRise) {
+    sentenceRise = false;
+    node.classList.remove("rise");
+    void node.offsetWidth;
+    node.classList.add("rise");
+  }
   node.classList.toggle("plain", phase === "choose");
   document.getElementById("fact").textContent = fact || "";
   const bar = document.getElementById("answer");
@@ -1355,6 +1424,15 @@ function render() {
   let mode = destination ? "quote" : "where";
   if (quoting) {
     mode = destination ? "quote" : "where";
+  } else if (centerPick) {
+    mode = placing === "dest" && destination ? "quote" : (destination ? "quote" : "where");
+    mainButton(placing === "start" ? script.setPickup : script.setDest, confirmCenter);
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "text-btn";
+    cancel.textContent = script.cancel;
+    cancel.addEventListener("click", cancelAim);
+    replies.appendChild(cancel);
   } else if (placing) {
     mode = destination ? "quote" : "where";
   } else if (phase === "where") {
@@ -1461,6 +1539,8 @@ function chooseActions() {
   choose.type = "button";
   choose.className = "main-btn";
   choose.textContent = fill(script.choose, { name: selected });
+  choose.disabled = booking;
+  choose.classList.toggle("is-loading", booking);
   choose.addEventListener("click", function () { book(selected); });
   row.append(watch, choose);
   const foot = sheetFoot();
@@ -1600,7 +1680,12 @@ async function retryRide() {
 }
 
 async function book(name) {
+  if (booking) return;
+  booking = true;
+  const live = document.querySelector(".choose-row .main-btn");
+  if (live) { live.disabled = true; live.classList.add("is-loading"); }
   introToken += 1;
+  try {
   if (window.LongMap && LongMap.fadeOut) await LongMap.fadeOut(300);
   else if (window.LongMap) LongMap.stopTurn();
   await api("/api/rides/" + rideId + "/choose", {
@@ -1611,6 +1696,9 @@ async function book(name) {
   setSentence(script.booked, "");
   phase = "finding";
   viewChips("", "");
+  } finally {
+    booking = false;
+  }
   render();
 }
 
@@ -1819,11 +1907,26 @@ function routeSpec(option, places, straight) {
 
 function paintProgress(path, fraction) {
   const bar = document.getElementById("progress");
-  if (bar) {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (bar && reducedMotion) {
     bar.hidden = false;
+    bar.style.transition = "none";
     bar.style.width = (Math.max(0, Math.min(1, fraction || 0)) * 100) + "%";
   }
   drawMini(path, fraction || 0);
+}
+
+function runProgress(ms) {
+  const bar = document.getElementById("progress");
+  if (!bar) return;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  bar.hidden = false;
+  if (reducedMotion) return;
+  bar.style.transition = "none";
+  bar.style.width = "0%";
+  void bar.offsetWidth;
+  bar.style.transition = "width " + Math.max(400, ms) + "ms linear";
+  bar.style.width = "100%";
 }
 
 async function showRouteStill(spec) {
@@ -1845,6 +1948,7 @@ async function playRoutePicture(option, places, token, reduced, straight) {
   const spec = routeSpec(option, places, straight);
   const path = spec.path;
   document.getElementById("progress").hidden = false;
+  runProgress(previewMs(path, spec.straight) + (spec.straight ? 0 : 8000));
   if (path.length < 2) {
     await showRouteStill(spec);
     await hold(reduced ? 3000 : 800);
@@ -1862,7 +1966,8 @@ async function playRoutePicture(option, places, token, reduced, straight) {
     paintProgress(path, fraction * flightShare);
   }
   let played = false;
-  if (googleUp() && LongMap.flyRoute && !LongMap.preferFlat()) {
+  const forceFlight = params.get("flight");
+  if (forceFlight !== "2d" && googleUp() && LongMap.flyRoute && (forceFlight === "3d" || !LongMap.preferFlat())) {
     played = await LongMap.flyRoute(Object.assign({ onProgress: onFlight }, spec));
   }
   if (token !== introToken) return false;
@@ -2007,7 +2112,87 @@ async function poll() {
     render();
   }
   if (window.LongWayPhone && ride) window.LongWayPhone.note(ride);
+  syncApproach();
   pollBusy = false;
+}
+
+function syncApproach() {
+  if (!ride || !ride.driver || ride.driver.lat == null) return;
+  if (phase !== "assigned" && phase !== "accepted") return;
+  const key = ride.id + ":" + (ride.driver.name || "");
+  if (approachFor === key) return;
+  approachFor = key;
+  const path = ride.approachPath;
+  if (googleUp() && path && path.length > 1 && LongMap.approach) LongMap.approach(path, 30000);
+}
+
+async function nameCenter() {
+  if (!centerPick || !window.LongMap || !LongMap.center) return;
+  const point = LongMap.center();
+  if (!point) return;
+  movingMap = false;
+  if (!inBox(point)) { fact = script.outside; centerNamed = null; render(); return; }
+  const near = await api("/api/places/near?lat=" + point.lat + "&lng=" + point.lng).catch(function () { return {}; });
+  if (!centerPick) return;
+  const heard = heardPlace(near);
+  centerNamed = { lat: point.lat, lng: point.lng, name: heard.name, pin: heard.pin, picked: true };
+  setSentence(heard.name, "");
+  render();
+}
+
+function bindSheet() {
+  const sheet = document.getElementById("sheet");
+  const grab = sheet && sheet.querySelector(".grabber");
+  if (!sheet || !grab || grab.dataset.bound) return;
+  grab.dataset.bound = "1";
+  let startY = 0;
+  let startH = 0;
+  let lastY = 0;
+  let lastT = 0;
+  let vel = 0;
+  let moved = false;
+  let pointer = null;
+  function down(event) {
+    if (event.button != null && event.button !== 0) return;
+    pointer = event.pointerId;
+    startY = lastY = event.clientY;
+    startH = sheet.getBoundingClientRect().height;
+    lastT = performance.now();
+    vel = 0;
+    moved = false;
+    sheetDrag = true;
+    sheet.style.transition = "none";
+    if (grab.setPointerCapture) grab.setPointerCapture(pointer);
+  }
+  function move(event) {
+    if (pointer == null || event.pointerId !== pointer) return;
+    if (Math.abs(event.clientY - startY) > 4) moved = true;
+    const now = performance.now();
+    vel = (lastY - event.clientY) / Math.max(1, now - lastT);
+    lastY = event.clientY;
+    lastT = now;
+    const next = Math.max(132, Math.min(440, startH + (startY - event.clientY)));
+    sheet.style.height = next + "px";
+  }
+  function up(event) {
+    if (pointer == null || event.pointerId !== pointer) return;
+    pointer = null;
+    sheetDrag = false;
+    if (!moved) { sheetLow = !sheetLow; sizeSheet(); return; }
+    const height = sheet.getBoundingClientRect().height;
+    const open = Math.min(440, (document.getElementById("sheet-body").scrollHeight || 0) + 160);
+    if (vel > 0.4) sheetLow = false;
+    else if (vel < -0.4) sheetLow = true;
+    else sheetLow = Math.abs(height - 132) <= Math.abs(height - open);
+    sizeSheet();
+  }
+  [grab, document.getElementById("who")].forEach(function (node) {
+    if (!node) return;
+    node.addEventListener("pointerdown", down);
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
+  });
 }
 
 function onSend(event) {
@@ -2076,7 +2261,7 @@ async function locate() {
 }
 
 async function onMap(lat, lng) {
-  if (!placing) return;
+  if (!placing || centerPick) return;
   const point = { lat: lat, lng: lng };
   if (!inBox(point)) { fact = script.outside; render(); return; }
   const near = await api("/api/places/near?lat=" + lat + "&lng=" + lng).catch(function () { return {}; });
@@ -2232,7 +2417,28 @@ window.addEventListener("beforeunload", haltSpeech);
 ensureVoiceMark();
 paintSpeaker();
 document.getElementById("locate").addEventListener("click", function () {
+  if (window.LongMap && LongMap.refit) LongMap.refit();
   if (mapsOn && pickup && LongMap.draw) drawMap(destination ? "quote" : "where");
-  if (!rideId && (phase === "where" || !destination)) useMyLocation();
+  if (!rideId && (phase === "where" || !destination) && !centerPick) useMyLocation();
 });
+document.getElementById("minimap").addEventListener("click", function () {
+  if (window.LongMap && LongMap.swapView) LongMap.swapView();
+});
+if (window.LongMap && LongMap.onMove) {
+  LongMap.onMove(function () {
+    if (!centerPick) return;
+    movingMap = true;
+    setSentence(placing === "start" ? script.movePickup : script.moveDest, "");
+    const node = document.getElementById("sentence");
+    if (node) node.textContent = current;
+  });
+}
+if (window.LongMap && LongMap.onIdle) {
+  LongMap.onIdle(function () {
+    if (!centerPick) return;
+    clearTimeout(window._aim);
+    window._aim = setTimeout(nameCenter, 400);
+  });
+}
+bindSheet();
 boot();

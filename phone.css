@@ -48,7 +48,9 @@ html.phone-root, html.phone-root body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  transition: opacity 160ms linear;
 }
+.tab-panel:not(.is-on) { opacity: 0; }
 
 .phone-app .rider-screen { height: 100%; border-radius: 0; }
 .phone-app .sheet { max-height: calc(100% - 96px); }

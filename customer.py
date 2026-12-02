@@ -326,6 +326,9 @@ def decorate(ride):
             "car": driver.get("car") if driver else "",
             "talk": driver.get("talk") if driver else "",
         }
+        if driver and driver.get("waitLat") is not None:
+            leg = route_leg((driver["waitLat"], driver["waitLng"]), origin)
+            body["approachPath"] = _path(leg)
     return body
 
 

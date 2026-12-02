@@ -21,6 +21,16 @@
   let lines = [];
   let turnToken = 0;
   let onPick = null;
+  let onIdle = null;
+  let onMove = null;
+  let riderMoved = false;
+  let stepKey = "";
+  let flying = false;
+  let centerMode = false;
+  let approachLive = false;
+  let approachToken = 0;
+  let gliding = false;
+  const flightForce = new URLSearchParams(location.search).get("flight");
 
   const styles = [
     { featureType: "poi", stylers: [{ visibility: "off" }] },
@@ -131,7 +141,7 @@
           styles: styles,
           disableDefaultUI: true,
           clickableIcons: false,
-          gestureHandling: "none",
+          gestureHandling: "greedy",
           keyboardShortcuts: false,
           streetViewControl: false,
           backgroundColor: "#e7eee6",
@@ -142,8 +152,19 @@
         panoB = makePano(StreetViewPanorama, document.getElementById("pano-b"));
         service = new StreetViewService();
         map.addListener("click", function (event) {
-          if (onPick) onPick(event.latLng.lat(), event.latLng.lng());
+          if (onPick && !centerMode) onPick(event.latLng.lat(), event.latLng.lng());
         });
+        map.addListener("dragstart", function () {
+          if (!flying) riderMoved = true;
+          if (onMove) onMove();
+        });
+        map.addListener("idle", function () { if (onIdle) onIdle(); });
+        const box = document.getElementById("gmap");
+        if (box) {
+          box.addEventListener("touchstart", function (event) {
+            if (!flying && event.touches && event.touches.length > 1) riderMoved = true;
+          }, { passive: true });
+        }
         resolve(true);
       }).catch(function () {
         failed = true;
@@ -292,8 +313,10 @@
     return { top: cover.top, right: cover.right, bottom: cover.bottom, left: cover.left };
   }
 
-  function fit(points, zoom) {
-    if (!map) return;
+  let lastFit = { points: [], zoom: 0 };
+  function fit(points, zoom, force) {
+    lastFit = { points: points || [], zoom: zoom || 0 };
+    if (!map || (riderMoved && !force)) return;
     google.maps.event.trigger(map, "resize");
     if (zoom && points[0]) {
       map.setZoom(zoom);
@@ -304,6 +327,11 @@
     const bounds = new google.maps.LatLngBounds();
     points.forEach(function (point) { if (point) bounds.extend(point); });
     if (!bounds.isEmpty()) map.fitBounds(bounds, padding());
+  }
+
+  function lockMap(on) {
+    flying = !!on;
+    if (map) map.setOptions({ gestureHandling: on ? "none" : "greedy", draggable: !on });
   }
 
   function heading(from, to) {
@@ -600,20 +628,7 @@
         ctx.stroke();
       }
       const here = this.mode === "driver" ? this.carPoint : (this.samples ? pointAt(this.samples, this.dist || 0) : null);
-      if (!here) return;
-      const carPx = proj.fromLatLngToDivPixel(new google.maps.LatLng(here.lat, here.lng));
-      if (!carPx) return;
-      const x = carPx.x - left;
-      const y = carPx.y - top;
-      ctx.beginPath();
-      ctx.arc(x, y, 11, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = GREEN;
-      ctx.stroke();
-      ctx.fillStyle = GREEN;
-      ctx.fillRect(x - 6, y - 3, 12, 6);
+      if (here) placeCar({ lat: here.lat, lng: here.lng });
     };
     Film.prototype.onRemove = function () {
       if (this.canvas) this.canvas.remove();
@@ -669,9 +684,10 @@
       map: map,
       path: spec.path,
       strokeOpacity: 0,
-      icons: [{ icon: dotIcon("#ffffff", 3.2, 0.55), offset: "0", repeat: "16px" }],
+      icons: [{ icon: dotIcon(GREEN, 3.2, 0.55), offset: "0", repeat: "16px" }],
       zIndex: 1,
     }));
+    lockMap(!!spec.intro);
     fit(spec.path, 0);
     const board = ensureFilm();
     board.samples = samples;
@@ -683,9 +699,10 @@
       : easedMarks(total, reduced ? 0 : (spec.ms || 4000));
     const from = spec.fromDist || 0;
     return new Promise(function (resolve) {
-      if (reduced || !marks[marks.length - 1].t) {
+        if (reduced || !marks[marks.length - 1].t) {
         board.dist = total;
         board.paint();
+        lockMap(false);
         if (spec.onProgress) spec.onProgress(1);
         resolve(true);
         return;
@@ -693,8 +710,9 @@
       const origin = timeAtDist(marks, from);
       const started = performance.now();
       function frame(now) {
-        if (token !== motionToken) { resolve(false); return; }
+        if (token !== motionToken) { lockMap(false); resolve(false); return; }
         if (skipped(spec)) {
+          lockMap(false);
           fadeOut(300).then(function () { resolve("skip"); });
           return;
         }
@@ -704,7 +722,7 @@
         board.paint();
         if (spec.onProgress) spec.onProgress(dist / total);
         if (dist < total - 0.5) requestAnimationFrame(frame);
-        else resolve(true);
+        else { lockMap(false); resolve(true); }
       }
       requestAnimationFrame(frame);
     });
@@ -872,20 +890,20 @@
     if (map) google.maps.event.trigger(map, "resize");
   }
 
-  function waitSteady(el) {
+  function waitSteady(el, ms) {
     return new Promise(function (resolve) {
       let done = false;
-      function finish() {
+      function finish(ok) {
         if (done) return;
         done = true;
         el.removeEventListener("gmp-steadychange", onSteady);
-        resolve();
+        resolve(!!ok);
       }
       function onSteady(event) {
-        if (event && event.isSteady) finish();
+        if (event && event.isSteady) finish(true);
       }
       el.addEventListener("gmp-steadychange", onSteady);
-      setTimeout(finish, 2500);
+      setTimeout(function () { finish(false); }, ms || 4000);
     });
   }
 
@@ -980,7 +998,7 @@
   }
 
   async function flyRoute(spec) {
-    if (flatForVisit || failed || !spec.path || spec.path.length < 2) return false;
+    if (flightForce === "2d" || (flatForVisit && flightForce !== "3d") || failed || !spec.path || spec.path.length < 2) return false;
     const samples = measurePath(spec.path);
     const total = samples[samples.length - 1].dist || 1;
     const straight = !!spec.straight;
@@ -993,40 +1011,18 @@
     paint3d(spec.path, straight ? [] : (spec.places || []));
     showBase();
     const token = ++motionToken;
-    let frames = 0;
-    const fpsStart = performance.now();
-    let fpsValue = null;
-    function count(now) {
-      if (token !== motionToken) return;
-      frames += 1;
-      if (fpsValue == null && now - fpsStart >= 2000) fpsValue = frames / ((now - fpsStart) / 1000);
-      if (fpsValue == null) requestAnimationFrame(count);
-    }
-    requestAnimationFrame(count);
+    lockMap(true);
     fadeIn(map3dBox, 500);
-    const gate = await new Promise(function (resolve) {
-      let settled = false;
-      function finish(kind) { if (!settled) { settled = true; resolve(kind); } }
-      waitSteady(el).then(function () { finish("ready"); });
-      function tick() {
-        if (settled) return;
-        if (token !== motionToken) { finish("dead"); return; }
-        if (skipped(spec)) { finish("skip"); return; }
-        if (map3dRefused) { finish("refused"); return; }
-        setTimeout(tick, 40);
-      }
-      tick();
-    });
-    if (gate === "dead") return false;
-    if (gate === "skip") { await fadeOut(300); return "skip"; }
-    if (gate === "refused" || map3dRefused) {
-      flatForVisit = true;
-      notePreview("B", "refused", fpsValue);
+    const steady = await waitSteady(el, 4000);
+    if (token !== motionToken) { lockMap(false); return false; }
+    if (skipped(spec)) { lockMap(false); await fadeOut(300); return "skip"; }
+    if (map3dRefused || (!steady && flightForce !== "3d")) {
+      if (flightForce !== "3d") flatForVisit = true;
+      lockMap(false);
+      notePreview("B", map3dRefused ? "refused" : "steady", null);
       await fadeOut(500);
       return driveRoute(Object.assign({}, spec, { intro: true, fromDist: 0 }));
     }
-    const coverWait = Math.max(0, 500 - (performance.now() - fpsStart));
-    if (coverWait) await new Promise(function (resolve) { setTimeout(resolve, coverWait); });
     ["pano", "pano-b"].forEach(function (id) {
       const node = document.getElementById(id);
       if (!node) return;
@@ -1038,6 +1034,10 @@
     let head = face;
     let last = performance.now();
     const flyStart = performance.now();
+    let fpsFrames = 0;
+    let fpsBucket = flyStart;
+    let fpsValue = null;
+    let opened = false;
     const outcome = await new Promise(function (resolve) {
       let settled = false;
       function finish(kind) { if (!settled) { settled = true; resolve(kind); } }
@@ -1046,7 +1046,20 @@
         if (token !== motionToken) { finish("dead"); return; }
         if (skipped(spec)) { finish("skip"); return; }
         if (map3dRefused) { finish("refused"); return; }
-        if (fpsValue != null && fpsValue < 24) { finish("fps"); return; }
+        fpsFrames += 1;
+        const flown = now - flyStart;
+        if (!opened && flown >= 2000) {
+          fpsValue = fpsFrames / (flown / 1000);
+          opened = true;
+          fpsFrames = 0;
+          fpsBucket = now;
+          if (flightForce !== "3d" && fpsValue < 24) { finish("fps"); return; }
+        } else if (opened && now - fpsBucket >= 1000) {
+          fpsValue = fpsFrames / ((now - fpsBucket) / 1000);
+          fpsFrames = 0;
+          fpsBucket = now;
+          if (flightForce !== "3d" && fpsValue < 24) { finish("fps"); return; }
+        }
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
         const dist = distAtTime(marks, now - flyStart);
@@ -1069,6 +1082,7 @@
       }
       requestAnimationFrame(frame);
     });
+    lockMap(false);
     if (outcome === "done") {
       if (!preview.kind) notePreview("A", "ok", fpsValue);
       else if (fpsValue != null && preview.fps == null) notePreview(preview.kind, preview.reason, fpsValue);
@@ -1076,7 +1090,7 @@
     }
     if (outcome === "skip") { await fadeOut(300); return "skip"; }
     if (outcome === "dead") return false;
-    flatForVisit = true;
+    if (flightForce !== "3d") flatForVisit = true;
     notePreview("B", outcome === "fps" ? "fps" : "refused", fpsValue);
     const distNow = distAtTime(marks, Math.max(0, performance.now() - flyStart));
     const running = driveRoute(Object.assign({}, spec, { intro: true, fromDist: distNow }));
@@ -1146,7 +1160,18 @@
     };
   }
 
+  let handUntil = 0;
+  function watchHands(box) {
+    if (!box || box.dataset.hands) return;
+    box.dataset.hands = "1";
+    box.addEventListener("pointerdown", function () { handUntil = Infinity; });
+    function lift() { if (handUntil === Infinity) handUntil = performance.now() + 2000; }
+    box.addEventListener("pointerup", lift);
+    box.addEventListener("pointercancel", lift);
+  }
+
   function posePano(motion, now) {
+    if (now < handUntil) return;
     const elapsed = now - motion.started;
     const u = ease01(Math.min(1, elapsed / 3500));
     let offset = motion.turn * u;
@@ -1176,6 +1201,7 @@
       });
     });
     const token = ++motionToken;
+    gliding = true;
     const viewers = [pano, panoB];
     const boxes = [document.getElementById("pano"), document.getElementById("pano-b")];
     let front = 0;
@@ -1185,9 +1211,12 @@
     const motions = [];
     function alive() { return token === motionToken; }
     function poser() {
-      if (!alive()) return;
+      if (!gliding || !alive()) return;
       const now = performance.now();
-      motions.forEach(function (motion) { posePano(motion, now); });
+      motions.forEach(function (motion) {
+        if (motion.box && motion.box.hidden) return;
+        posePano(motion, now);
+      });
       requestAnimationFrame(poser);
     }
     requestAnimationFrame(poser);
@@ -1206,12 +1235,15 @@
     }
     const first = await takeNext();
     if (!first || !alive()) return false;
+    boxes.forEach(watchHands);
     let current = mountPano(viewers[front], boxes[front], first, first.place, samples);
     current.dist = first.dist;
     motions.push(current);
     lastId = first.id;
     boxes[front].style.zIndex = "6";
     if (spec.onView) spec.onView(first.place);
+    streetBox = boxes[front];
+    streetUp = true;
     await fadeIn(boxes[front], 500);
     if (!alive()) return false;
     if (skipped(spec)) { await fadeOut(300); return "skip"; }
@@ -1261,9 +1293,54 @@
       if (elapsed >= 3500 && !pending && !loading && cursor >= queue.length) break;
       await new Promise(function (resolve) { setTimeout(resolve, 40); });
     }
-    if (!alive()) return false;
+    gliding = false;
     if (spec.onProgress) spec.onProgress(1);
+    await fadeOut(500);
+    hideViewer(pano);
+    hideViewer(panoB);
     return true;
+  }
+
+  function approach(path, ms) {
+    if (!map || !path || path.length < 2) return;
+    const token = ++approachToken;
+    approachLive = true;
+    const samples = measurePath(path);
+    const total = samples[samples.length - 1].dist || 1;
+    const started = performance.now();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const span = reduced ? 0 : (ms || 30000);
+    function frame(now) {
+      if (token !== approachToken) return;
+      const t = span ? Math.min(1, (now - started) / span) : 1;
+      const pos = pointAt(samples, total * t);
+      if (pos) placeCar(pos);
+      if (t < 1) requestAnimationFrame(frame);
+      else approachLive = false;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  let streetUp = false;
+  let streetBox = null;
+  function swapView() {
+    if (!streetBox) return;
+    streetUp = !streetUp;
+    const viewer = streetBox.id === "pano-b" ? panoB : pano;
+    const gmap = document.getElementById("gmap");
+    if (streetUp) {
+      if (gmap) gmap.hidden = true;
+      streetBox.hidden = false;
+      streetBox.classList.add("on");
+      if (viewer) viewer.setVisible(true);
+    } else {
+      streetBox.classList.remove("on");
+      streetBox.hidden = true;
+      hideViewer(viewer);
+      if (gmap) gmap.hidden = false;
+      if (map) google.maps.event.trigger(map, "resize");
+      fit(lastFit.points, 0, true);
+    }
   }
 
   let driverFrom = null;
@@ -1311,8 +1388,25 @@
     load: boot,
     listen: function (fn) { onPick = fn; },
     drag: function (on) {
-      if (map) map.setOptions({ gestureHandling: on ? "auto" : "none", draggable: !!on });
+      if (map) map.setOptions({ gestureHandling: on ? "greedy" : "none", draggable: !!on });
     },
+    noteStep: function (key) {
+      if (key !== stepKey) { stepKey = key; riderMoved = false; }
+    },
+    refit: function () {
+      riderMoved = false;
+      fit(lastFit.points, lastFit.zoom, true);
+    },
+    center: function () {
+      if (!map) return null;
+      const point = map.getCenter();
+      return point ? { lat: point.lat(), lng: point.lng() } : null;
+    },
+    onIdle: function (fn) { onIdle = fn; },
+    onMove: function (fn) { onMove = fn; },
+    aiming: function (on) { centerMode = !!on; },
+    approach: approach,
+    swapView: swapView,
     showMap: showMap,
     draw: function (spec) {
       if (failed || !map) return false;
@@ -1342,7 +1436,7 @@
       }
       if (spec.pickup) pin(spec.pickup, "pickup", spec.pickupName || "");
       if (spec.destination) pin(spec.destination, "destination", spec.destinationName || "");
-      if (spec.driver) moveDriver(spec.driver, spec.driverName || "");
+      if (spec.driver && !approachLive) placeCar(spec.driver);
       const points = [spec.pickup, spec.destination, spec.driver].filter(Boolean);
       (spec.routes || []).forEach(function (route) { (route.path || []).forEach(function (point) { points.push(point); }); });
       fit(spec.zoom ? [spec.pickup] : points, spec.zoom || 0);
