@@ -83,13 +83,12 @@ class Crew(Desk):
     def do_GET(self):
         path = self.url_path()
         if path == "/api/health":
-            port = env("CUSTOMER_PORT") or "8642"
             self.send_json(
                 200,
                 {
                     "ok": True,
                     "role": "crew",
-                    "customer": f"http://127.0.0.1:{port}",
+                    "customer": self.other_base("customer"),
                     "tunnel": tunnel_view(),
                     "practice": env("PRACTICE") == "1",
                 },

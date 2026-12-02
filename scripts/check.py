@@ -204,18 +204,25 @@ def pick_driver(body):
     return free[0]
 
 
-def call(method, url, body=None, host=None):
+def call(method, url, body=None, host=None, headers=None):
+    status, _headers, payload = call_head(method, url, body, host, headers)
+    return status, payload
+
+
+def call_head(method, url, body=None, host=None, headers=None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method=method)
     if body is not None:
         req.add_header("Content-Type", "application/json")
     if host:
         req.add_header("Host", host)
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
     try:
         with urllib.request.urlopen(req, timeout=5) as response:
-            return response.status, read_body(response.read())
+            return response.status, dict(response.headers), read_body(response.read())
     except urllib.error.HTTPError as err:
-        return err.code, read_body(err.read())
+        return err.code, dict(err.headers), read_body(err.read())
 
 
 def read_body(raw):
@@ -1112,6 +1119,46 @@ def desk_fields(customer, crew):
     assert status == 200, status
     status, crew_health = call("GET", f"{crew}/api/health")
     assert status == 200 and crew_health.get("customer") == customer, crew_health
+    name = "ride.example.ts.net"
+    forwarded = {"X-Forwarded-Host": name, "X-Forwarded-Proto": "https"}
+    status, headers, body = call_head(
+        "GET", f"{customer}/api/health", headers={**forwarded, "Origin": f"https://{name}"}
+    )
+    assert status == 200 and body.get("crew") == f"https://{name}:8443", body
+    assert headers.get("Access-Control-Allow-Origin") == f"https://{name}"
+    status, headers, body = call_head(
+        "GET",
+        f"{customer}/api/health",
+        headers={**forwarded, "Origin": f"https://{name}:8443"},
+    )
+    assert headers.get("Access-Control-Allow-Origin") == f"https://{name}:8443"
+    status, headers, body = call_head(
+        "GET",
+        f"{crew}/api/health",
+        headers={
+            "X-Forwarded-Host": f"{name}:8443",
+            "X-Forwarded-Proto": "https",
+            "Origin": f"https://{name}",
+        },
+    )
+    assert body.get("customer") == f"https://{name}", body
+    assert headers.get("Access-Control-Allow-Origin") == f"https://{name}"
+    status, headers, _body = call_head(
+        "GET",
+        f"{customer}/api/health",
+        headers={**forwarded, "Origin": "https://evil.example"},
+    )
+    assert not headers.get("Access-Control-Allow-Origin")
+    status, headers, _body = call_head(
+        "GET", f"{customer}/api/health", headers={"Origin": "http://127.0.0.1:9999"}
+    )
+    assert headers.get("Access-Control-Allow-Origin") == "http://127.0.0.1:9999"
+    import launch
+
+    assert launch.unknown_arguments(["--phone"]) == []
+    assert launch.unknown_arguments(["--phone-off"]) == []
+    assert launch.unknown_arguments(["--practice", "--phone"]) == []
+    assert launch.unknown_arguments(["--bogus"]) == ["--bogus"]
     print("pass desk fields")
 
 

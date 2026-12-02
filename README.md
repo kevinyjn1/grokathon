@@ -14,6 +14,8 @@ Crew: http://127.0.0.1:8643
 
 Both on one screen: http://127.0.0.1:8642/stage
 
+On a phone, `python3 launch.py --phone` (or with `--practice`) serves the customer app at `https://<tailscale-name>` and the crew app at `https://<tailscale-name>:8443`. Open `https://<tailscale-name>/phone`. Add `https://<tailscale-name>/*` to the Google key. `python3 launch.py --phone-off` turns those two proxies off. The callback tunnel stays as it is.
+
 When a driver has started the ride, the car on the rider's map runs the chosen route once in 40 seconds. That speed is a demonstration, not the real drive.
 
 The launcher refuses a taken port and names the process that holds it. It does not stop that process.

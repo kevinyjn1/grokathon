@@ -5,7 +5,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
-from office import ROOT
+from office import ROOT, env
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -53,9 +53,38 @@ class Desk(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def public_name(self):
+        """The Tailscale name when Serve forwarded this request. Empty on 127.0.0.1."""
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if proto != "https":
+            return ""
+        raw = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+        raw = raw.split(",")[0].strip().lower()
+        if not raw or raw.startswith("["):
+            return ""
+        name = raw.split(":")[0]
+        if name in {"", "127.0.0.1", "localhost"}:
+            return ""
+        return name
+
+    def other_base(self, which):
+        """Where the other app is, for the way this request arrived."""
+        name = self.public_name()
+        if name:
+            if which == "crew":
+                return f"https://{name}:8443"
+            return f"https://{name}"
+        if which == "crew":
+            port = env("CREW_PORT") or "8643"
+            return f"http://127.0.0.1:{port}"
+        port = env("CUSTOMER_PORT") or "8642"
+        return f"http://127.0.0.1:{port}"
+
     def cors(self):
         origin = self.headers.get("Origin", "")
-        if origin.startswith("http://127.0.0.1:"):
+        name = self.public_name()
+        https = {f"https://{name}", f"https://{name}:8443"} if name else set()
+        if origin.startswith("http://127.0.0.1:") or origin in https:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")

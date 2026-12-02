@@ -26,13 +26,12 @@ class Customer(Desk):
     def do_GET(self):
         path = self.url_path()
         if path == "/api/health":
-            port = env("CREW_PORT") or "8643"
             self.send_json(
                 200,
                 {
                     "ok": True,
                     "role": "customer",
-                    "crew": f"http://127.0.0.1:{port}",
+                    "crew": self.other_base("crew"),
                     "tunnel": tunnel_view(),
                     "practice": env("PRACTICE") == "1",
                 },
