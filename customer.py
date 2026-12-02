@@ -61,7 +61,10 @@ class Customer(Desk):
             self.send_json(200, {"pickup": "Ross", "routes": public_catalog()})
             return
         if path == "/api/rides":
-            self.send_json(200, {"rides": [present(ride) for ride in list_rides()]})
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            key = query.get("riderKey", [""])[0]
+            own = [present(ride) for ride in list_rides() if key and (ride.get("rider_key") or "") == key]
+            self.send_json(200, {"rides": own})
             return
         if path.startswith("/api/rides/"):
             ride = get_ride(path[len("/api/rides/") :])
@@ -80,6 +83,9 @@ class Customer(Desk):
             self.serve_file("phone.html")
             return
         if path == "/kit":
+            if env("PRACTICE") != "1":
+                self.send_json(404, {"error": "Not found"})
+                return
             self.serve_file("kit.html")
             return
         self.serve_file(path.lstrip("/"))
@@ -110,6 +116,10 @@ class Customer(Desk):
         if path.startswith("/api/rides/") and path.endswith("/choose"):
             ride_id = path[len("/api/rides/") : -len("/choose")]
             self.send_json(*choose(ride_id, body))
+            return
+        if path.startswith("/api/rides/") and path.endswith("/cancel"):
+            ride_id = path[len("/api/rides/") : -len("/cancel")]
+            self.send_json(*cancel_ride(ride_id))
             return
         self.send_json(404, {"error": "Not found"})
 
@@ -249,6 +259,16 @@ def reply(ride_id, body):
     update_ride(ride_id, status="planning", replied=text.strip()[:500])
     spawn(fire_intake_for, ride_id)
     return 200, present(get_ride(ride_id))
+
+
+def cancel_ride(ride_id):
+    ride = get_ride(ride_id)
+    if not ride:
+        return 404, {"error": "Ride not found"}
+    if ride["status"] in {"started", "completed", "cancelled"}:
+        return 409, {"error": "This ride can no longer be cancelled."}
+    update_ride(ride_id, status="cancelled", rider_message="Cancelled by the rider", driver_name=None)
+    return 200, decorate(get_ride(ride_id))
 
 
 def retry(ride_id):

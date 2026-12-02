@@ -202,6 +202,11 @@ def _route(ride, body):
             extra = routed["minutes"] - direct_minutes
             if extra < 0:
                 extra = 0
+            if extra < 2:
+                return "refuse", (
+                    "This option is the direct drive under another name. "
+                    "Use places that add at least 3 minutes."
+                )
             if extra > spare + 2:
                 return "refuse", (
                     f"{name} takes {extra} extra minutes and the rider has {spare}. "

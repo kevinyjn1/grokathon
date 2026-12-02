@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
@@ -32,6 +33,9 @@ ALLOWED = {
     "phone.css",
     "manifest.webmanifest",
     "apple-touch-icon.png",
+    "favicon.png",
+    "icon-192.png",
+    "icon-512.png",
     "bot/script.json",
     "route.json",
     "photos/arboretum.jpg",
@@ -88,6 +92,12 @@ class Desk(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(10)
+
+    def handle_error(self):
+        err = sys.exc_info()[1]
+        if isinstance(err, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error()
 
     def log_message(self, fmt, *args):
         line = TOKEN.sub(r"\1[token]", fmt % args)

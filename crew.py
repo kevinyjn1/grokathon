@@ -162,6 +162,46 @@ class Crew(Desk):
         self.send_json(*advance(path[len("/api/jobs/") :], body))
 
 
+def refuse_or_direct(ride, message):
+    """A second refused route becomes the direct drive, so the rider is not stranded."""
+    from ledger import connect
+
+    with connect() as conn:
+        prior = conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM runs
+            WHERE ride = ? AND kind = 'intake' AND outcome LIKE 'refused:%'
+            """,
+            (ride["id"],),
+        ).fetchone()["n"]
+    route_refusal = "turn around" in message or "direct drive under another name" in message
+    if prior >= 1 and route_refusal:
+        direct = {
+            "name": "Straight there",
+            "pitch": "Straight to the door, with the town going by the window.",
+            "via": [],
+            "places": [],
+            "minutes": ride["direct_minutes"],
+            "extraMinutes": 0,
+            "price": ride["direct_price"],
+            "line": f"{ride['direct_minutes']} minutes",
+        }
+        reason = "I can only offer the direct drive right now."
+        blob = json.dumps({"options": [direct], "recommend": direct["name"], "reason": reason})
+        update_ride(
+            ride["id"],
+            status="choosing",
+            options_json=blob,
+            rider_line=reason,
+            error=None,
+            crew_error=None,
+            rider_message=None,
+        )
+        note_answer(ride["id"], "intake", "direct")
+        return 200, present(get_ride(ride["id"]))
+    return reject(ride["id"], message, kind="intake")
+
+
 def reject(ride_id, message, rider=OFFICE, kind="dispatch"):
     update_ride(ride_id, error=rider, crew_error=message, rider_message=rider)
     note_answer(ride_id, kind, f"refused: {message}")
@@ -220,6 +260,12 @@ def apply_intake(token, body):
             conn.rollback()
             return early
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
+        if ride["status"] == "cancelled":
+            if not claim(conn, token, ride["id"], "intake", fresh):
+                conn.rollback()
+                return 200, {"ok": True}
+            conn.commit()
+            return 200, {"ok": True}
         if ride["status"] not in {"planning", "asking"}:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
@@ -238,12 +284,18 @@ def apply_intake(token, body):
             conn.rollback()
             return early
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
+        if ride["status"] == "cancelled":
+            if not claim(conn, token, ride["id"], "intake", fresh):
+                conn.rollback()
+                return 200, {"ok": True}
+            conn.commit()
+            return 200, {"ok": True}
         if ride["status"] not in {"planning", "asking"}:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}
         if kind == "refuse":
             conn.rollback()
-            return reject(ride["id"], payload, kind="intake")
+            return refuse_or_direct(ride, payload)
         if kind == "fail":
             if not claim(conn, token, ride["id"], "intake", fresh):
                 conn.rollback()
@@ -367,6 +419,12 @@ def apply_dispatch(token, body):
             conn.rollback()
             return early
         ride = dict(conn.execute("SELECT * FROM rides WHERE id = ?", (row["ride_id"],)).fetchone())
+        if ride["status"] == "cancelled":
+            if not claim(conn, token, ride["id"], "dispatch", fresh):
+                conn.rollback()
+                return 200, {"ok": True}
+            conn.commit()
+            return 200, {"ok": True}
         if ride["status"] not in {"boarded", "dispatching"}:
             conn.rollback()
             return 409, {"error": f"This ride is already {ride['status']}."}

@@ -129,7 +129,8 @@
         const suggested = ride.recommend;
         if (chosen) {
           const same = !suggested || suggested === chosen;
-          body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(chosen)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
+          const spoken = String(chosen).startsWith("The ") ? "the" + String(chosen).slice(3) : chosen;
+          body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(spoken)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
         } else {
           const rows = (ride.checked || []).map((item) => `<p class="t13">• ${Desk.clean(item.fact || "")}</p>`).join("");
           body.innerHTML = `${rows}<p class="t17">Suggested ${Desk.clean(suggested || "")}</p><p class="t13">${Desk.clean(ride.reason || "")}</p>`;
@@ -149,7 +150,8 @@
     const pill = document.getElementById("pg-pill");
     if (pill) {
       const open = runOpen(ride);
-      pill.textContent = open ? "Working" : "Idle";
+      const finished = ride && (ride.status === "completed" || ride.status === "cancelled");
+      pill.textContent = open ? "Working" : finished ? "Finished" : "Idle";
       pill.className = open ? "pill working" : "pill idle";
     }
     ["booking", "drive", "roster", "pickup"].forEach((name) => {

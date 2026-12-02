@@ -4,7 +4,19 @@
     if (value == null || value !== value) return "";
     const text = String(value);
     if (text === "undefined" || text === "null" || text === "NaN") return "";
-    return text;
+    return text.replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  function duration(value) {
+    const number = Math.max(0, Math.round(Number(value) || 0));
+    return number === 1 ? "1 minute" : `${number} minutes`;
+  }
+
+  function extraTime(value) {
+    const number = Math.max(0, Math.round(Number(value) || 0));
+    return number ? duration(number) : "no extra time";
   }
 
   function money(value) {
@@ -282,8 +294,41 @@
     return blob.arrayBuffer().then((raw) => ctx.decodeAudioData(raw.slice(0))).then((buffer) => startBuffer(ctx, buffer)).catch(() => playWithElement(blob));
   }
 
+  function mountLaunch() {
+    if (document.getElementById("launch")) return;
+    const here = document.body.classList.contains("stage-page") || document.getElementById("sentence");
+    if (!here) return;
+    const node = document.createElement("div");
+    node.id = "launch";
+    node.className = "launch";
+    node.innerHTML = '<div class="launch-mark" aria-hidden="true"></div><p class="launch-name">The Long Way</p><p class="launch-error" hidden></p><button type="button" class="launch-again" hidden>Try again</button>';
+    document.body.appendChild(node);
+  }
+
+  function launchReady() {
+    const node = document.getElementById("launch");
+    if (!node || node.classList.contains("gone")) return;
+    const reducedMotion = reduced();
+    if (reducedMotion) { node.remove(); return; }
+    node.classList.add("gone");
+    setTimeout(() => { if (node.parentNode) node.remove(); }, 300);
+  }
+
+  function launchFail(again) {
+    const node = document.getElementById("launch");
+    if (!node) return;
+    const error = node.querySelector(".launch-error");
+    const button = node.querySelector(".launch-again");
+    if (error) { error.hidden = false; error.textContent = "I can't reach the office."; }
+    if (button) {
+      button.hidden = false;
+      button.onclick = () => { if (again) again(); };
+    }
+  }
+
   window.Desk = {
-    clean, money, age, clockNow, runId, reduced, strip,
+    clean, money, age, clockNow, runId, reduced, strip, duration, extraTime,
     prepareSpeech, speechParts, fetchClip, unlockAudio, playBlob, fallbackUtterance,
+    mountLaunch, launchReady, launchFail,
   };
 })();

@@ -133,7 +133,8 @@ function paintCard(ride, kind) {
       const suggested = ride.recommend;
       if (chosen) {
         const same = !suggested || suggested === chosen;
-        body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(chosen)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
+          const spoken = String(chosen).startsWith("The ") ? "the" + String(chosen).slice(3) : chosen;
+          body.innerHTML = `<p class="t17">The rider chose ${Desk.clean(spoken)}</p><p class="t13">${same ? "Grok suggested it." : "Grok suggested " + Desk.clean(suggested) + "."}</p>`;
       } else {
         body.innerHTML = `${lookedUp(ride)}<p class="t17">Suggested ${Desk.clean(suggested || "")}</p><p class="office-quote">${Desk.clean(ride.reason || "")}</p><p class="t12 on-muted">Sent ${count} options to the customer app</p>`;
       }
@@ -155,15 +156,16 @@ function paint() {
     title.textContent = "Waiting for a ride";
     pill.textContent = "Idle";
     pill.className = "pill idle";
-    line.textContent = "Grok runs two workflows for every ride. Each starts with a webhook from an app and ends with Grok's answer.";
+    line.textContent = "Grok runs two workflows for every ride. Each starts when an app asks, and ends with Grok's answer.";
   } else {
     title.textContent = `Ride to ${ride.destination}`;
     const working = ["planning", "dispatching", "boarded"].includes(ride.status);
     const choosing = ride.status === "choosing" || ride.status === "asking";
-    pill.textContent = working ? "Working" : choosing ? "Rider is choosing" : ride.status === "holding" ? "Waiting" : "Done";
+    const done = ride.status === "completed";
+    pill.textContent = working ? "Working" : choosing ? "Rider is choosing" : ride.status === "holding" ? "Waiting" : done ? "Done" : "Idle";
     pill.className = working || ride.status === "holding" ? "pill wait" : choosing ? "pill idle" : "pill assigned";
     const asked = (ride.events || []).find((item) => item.name === "Request received");
-    line.textContent = `Asked at ${asked ? asked.time : ""}. Each workflow starts with a webhook from an app and ends with Grok's answer.`;
+    line.textContent = `Asked at ${asked ? asked.time : ""}. Each workflow starts when an app asks, and ends with Grok's answer.`;
   }
   ["booking", "drive", "roster", "pickup"].forEach((name) => {
     const arrow = document.querySelector(`[data-arrow="${name}"]`);
@@ -251,17 +253,44 @@ document.getElementById("panel").addEventListener("click", (event) => {
 });
 
 window.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "longway-ready") {
+    noteReady(event.data.role);
+    return;
+  }
   if (event.origin !== location.origin) return;
   if (!event.data || event.data.type !== "longway" || !event.data.rideId) return;
   follow = event.data.rideId;
   load();
 });
 
+function fitStage() {
+  const stage = document.querySelector(".stage");
+  if (!stage) return;
+  const scale = Math.min(1, window.innerWidth / 1440, window.innerHeight / 900);
+  stage.style.transform = `scale(${scale})`;
+}
+
+const stageReady = { rider: false, crew: false };
+function noteReady(role) {
+  if (role === "rider" || role === "crew") stageReady[role] = true;
+  if (stageReady.rider && stageReady.crew && window.Desk && Desk.launchReady) Desk.launchReady();
+}
+
 async function boot() {
-  const health = await fetch("/api/health").then((response) => response.json());
+  if (window.Desk && Desk.mountLaunch) Desk.mountLaunch();
+  fitStage();
+  window.addEventListener("resize", fitStage);
+  let health;
+  try {
+    health = await fetch("/api/health").then((response) => response.json());
+  } catch (error) {
+    if (window.Desk && Desk.launchFail) Desk.launchFail(() => location.reload());
+    return;
+  }
   crewBase = health.crew || "";
   if (!crewBase) {
     document.getElementById("g-line").textContent = "The crew address is missing.";
+    if (window.Desk && Desk.launchFail) Desk.launchFail(() => location.reload());
     return;
   }
   const query = new URLSearchParams(location.search);

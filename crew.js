@@ -60,6 +60,7 @@ function pillsFor(job) {
 }
 
 function lineFor(job) {
+  if (job.status === "cancelled") return "Cancelled by the rider";
   if (job.driverName && job.pickupTime) return `${job.driverName}, pickup ${job.pickupTime}`;
   if (job.status === "holding") return "Waiting for a driver";
   if (job.error === "Grok is taking longer than usual." || job.error === "Grok has not answered.") return job.error;
@@ -70,8 +71,8 @@ function lineFor(job) {
 
 function syncJobs() {
   const box = document.getElementById("jobs");
-  const open = jobs.filter((job) => job.status !== "completed");
-  const finished = jobs.filter((job) => job.status === "completed");
+  const open = jobs.filter((job) => job.status !== "completed" && job.status !== "cancelled");
+  const finished = jobs.filter((job) => job.status === "completed" || job.status === "cancelled");
   text("job-count", `${open.length} tonight`);
   const keep = new Set();
   open.forEach((job) => {
@@ -123,7 +124,9 @@ function syncJobs() {
       done.innerHTML = '<i class="bar"></i><span class="job-main"><span class="t17">Finished tonight</span><span class="t13 muted" data-count></span></span>';
       box.appendChild(done);
     }
-    if (phone) done.querySelector(".t17").textContent = `Finished tonight: ${finished.length}`;
+    const cancelledOnly = finished.every((job) => job.status === "cancelled");
+    const folded = cancelledOnly ? "Cancelled by the rider" : "Finished tonight";
+    if (phone) done.querySelector(".t17").textContent = cancelledOnly ? folded : `Finished tonight: ${finished.length}`;
     done.querySelector("[data-count]").textContent = phone ? "" : (finished.length === 1 ? "1 ride" : `${finished.length} rides`);
   }
   box.querySelectorAll(".job").forEach((row) => {
@@ -146,7 +149,7 @@ function syncDrivers() {
       row = document.createElement("div");
       row.className = "driver";
       row.dataset.name = driver.name;
-      row.innerHTML = '<button type="button" class="avatar" data-pick></button><div><button type="button" class="t17" data-pick data-label></button><div class="t12 muted" data-detail></div></div><div class="seg small" data-shift><button type="button" data-value="free">Free</button><button type="button" data-value="busy">Busy 30</button><button type="button" data-value="off">Off</button></div>';
+      row.innerHTML = '<span class="avatar"></span><div><span class="t17" data-label></span><div class="t12 muted" data-detail></div></div><div class="seg small" data-shift><button type="button" data-value="free">Free</button><button type="button" data-value="busy">Busy 30</button><button type="button" data-value="off">Off</button></div>';
       box.appendChild(row);
     }
     row.classList.toggle("is-on", driver.name === selected);
@@ -380,7 +383,35 @@ function drawDriver(job) {
 }
 
 function plainDriver(holder, job) {
-  holder.innerHTML = '<svg viewBox="0 0 280 220"><line x1="40" y1="170" x2="230" y2="50" stroke="#12251f" stroke-width="2"/></svg>';
+  holder.replaceChildren();
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 280 220");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  line.setAttribute("x1", "48");
+  line.setAttribute("y1", "160");
+  line.setAttribute("x2", "220");
+  line.setAttribute("y2", "56");
+  line.setAttribute("stroke", "#12251f");
+  line.setAttribute("stroke-width", "2");
+  svg.appendChild(line);
+  [[48, 160, "#ffffff", "#12251f", (job && job.pickupName) || "Pickup"], [220, 56, "#1f6f62", "#ffffff", (job && job.destination) || "Drop-off"]].forEach((pin) => {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("cx", pin[0]);
+    dot.setAttribute("cy", pin[1]);
+    dot.setAttribute("r", "8");
+    dot.setAttribute("fill", pin[2]);
+    dot.setAttribute("stroke", pin[3]);
+    dot.setAttribute("stroke-width", "3");
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", pin[0] + 12);
+    label.setAttribute("y", pin[1] + 4);
+    label.setAttribute("fill", "#12251f");
+    label.setAttribute("font-size", "12");
+    label.setAttribute("font-weight", "600");
+    label.textContent = pin[4];
+    svg.append(dot, label);
+  });
+  holder.appendChild(svg);
 }
 
 function loadDriverMap(key, holder) {
@@ -639,6 +670,7 @@ async function boot() {
   if (!phone) crewShown = true;
   await refresh();
   setInterval(refresh, 2000);
+  if (window.parent !== window) window.parent.postMessage({ type: "longway-ready", role: "crew" }, "*");
 }
 
 boot();

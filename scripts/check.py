@@ -1124,7 +1124,7 @@ def desk_fields(customer, crew):
     status, health = call("GET", f"{customer}/api/health")
     assert status == 200 and health.get("crew") == crew, health
     status, _body = call("GET", f"{customer}/kit")
-    assert status == 200, status
+    assert status == 404, status
     status, crew_health = call("GET", f"{crew}/api/health")
     assert status == 200 and crew_health.get("customer") == customer, crew_health
     name = "ride.example.ts.net"

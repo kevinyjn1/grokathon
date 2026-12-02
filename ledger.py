@@ -829,6 +829,7 @@ def present(ride, now=None, crew=False):
         "accepted": ride["accepted_at"],
         "started": ride["started_at"],
         "completed": ride["completed_at"],
+        "cancelled": ride["created_at"],
     }.get(status, ride["created_at"])
     seconds = max(0, int(now - since)) if since else 0
     slow_at, late_at = wait_limits(status)
@@ -876,6 +877,7 @@ def present(ride, now=None, crew=False):
         "accepted": "Accepted",
         "started": "Started",
         "completed": "Completed",
+        "cancelled": "Cancelled",
     }.get(status, status)
     events = []
     marks = (
