@@ -9,7 +9,7 @@ import { useSpeaker } from "@/components/voice/use-speaker";
 import { RideMap } from "@/components/ride-map";
 import { useRoadLine } from "@/components/use-road-line";
 import { Button } from "@/components/ui/button";
-import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
+import { CAMPUS_PLACES, filterCampusPlaces, nearestCampusPlace, type CampusPlace } from "@/lib/campus-places";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId, warmDrivePreview } from "@/lib/drive-preview";
 import { fareParts } from "@/lib/interpret";
@@ -141,6 +141,7 @@ export function BookingSheet({
   const spoken = useRef("");
   const speakerWasOn = useRef(false);
   const [tourStep, setTourStep] = useState(0);
+  const [locating, setLocating] = useState(false);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -278,11 +279,10 @@ export function BookingSheet({
 
   const places = useMemo(() => {
     const typed = draft.pickingFrom ? "" : draft.toQuery.trim().toLowerCase();
-    return filterCampusPlaces(draft.pickingFrom ? "" : draft.toQuery, 8)
-      .filter((place) => place.id !== from.id)
+    return filterCampusPlaces(draft.pickingFrom ? "" : draft.toQuery, CAMPUS_PLACES.length)
+      .filter((place) => (draft.pickingFrom ? true : place.id !== from.id))
       .filter((place) => (to ? place.id !== to.id || !draft.pickingFrom : true))
-      .filter((place) => !typed || place.name.toLowerCase() !== typed)
-      .slice(0, 3);
+      .filter((place) => !typed || place.name.toLowerCase() !== typed);
   }, [draft.pickingFrom, draft.toQuery, from.id, to]);
 
   const recommended = options.find((option) => option.id === selectedId) ?? options[0] ?? null;
@@ -331,11 +331,42 @@ export function BookingSheet({
       return;
     }
     if (draft.step === 1) {
-      if (!embed) router.push("/");
+      if (window.history.length > 1) router.back();
+      else router.push("/");
       return;
     }
     if (draft.step === 4) setPicking(false);
     patch({ step: (draft.step - 1) as Step });
+  }
+
+  function useCurrentLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("This phone can't share its location.");
+      return;
+    }
+    setLocating(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLocating(false);
+        const nearest = nearestCampusPlace(position.coords.latitude, position.coords.longitude);
+        if (!nearest) {
+          setError("No stop near you. Pick one from the list.");
+          return;
+        }
+        patch({
+          fromId: nearest.id,
+          pickingFrom: false,
+          toId: draft.toId === nearest.id ? null : draft.toId,
+          toQuery: draft.toId === nearest.id ? "" : draft.toQuery,
+        });
+      },
+      () => {
+        setLocating(false);
+        setError("Location is off. Turn it on, or pick a stop.");
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 },
+    );
   }
 
   function choosePlace(place: CampusPlace) {
@@ -533,7 +564,7 @@ export function BookingSheet({
       )}
       style={embed ? undefined : { top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}
     >
-      {draft.step > 1 || draft.pickingFrom || !embed ? <BackButton onClick={onBack} /> : null}
+      <BackButton onClick={onBack} />
       <SpeakerToggle on={speakerOn} onToggle={toggleSpeaker} />
       <div className="absolute inset-0">
         <div className="skeleton absolute inset-0" aria-hidden />
@@ -570,49 +601,84 @@ export function BookingSheet({
           <div className="min-h-0 flex-1 overflow-y-auto">
             {draft.step === 1 ? (
               <div className="space-y-1.5">
-                <h1 className="text-[22px] leading-7 font-medium">Where to?</h1>
+                <h1 className="text-[22px] leading-7 font-medium">{draft.pickingFrom ? "Where from?" : "Where to?"}</h1>
                 <button
                   type="button"
                   data-testid="from-input"
                   data-tap="1"
                   className={choiceClass}
                   aria-pressed={draft.pickingFrom}
+                  aria-expanded={draft.pickingFrom}
                   onClick={() => patch({ pickingFrom: !draft.pickingFrom })}
                 >
                   <span className="w-12 shrink-0 text-[15px] font-medium text-muted">From</span>
                   <span className="min-w-0 truncate">{from.name}</span>
                 </button>
-                <label className="flex h-11 items-center rounded-[12px] border border-line bg-raised px-4">
-                  <span className="w-12 shrink-0 text-[15px] font-medium text-muted">To</span>
-                  <input
-                    data-testid="to-input"
-                    value={draft.toQuery}
-                    onChange={(event) => patch({ toQuery: event.target.value, toId: null, pickingFrom: false })}
-                    onFocus={() => patch({ pickingFrom: false })}
-                    className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
-                    placeholder="Search a place"
-                    aria-label="Where to?"
-                  />
-                </label>
-                <ul className="space-y-1.5">
-                  {places.map((place) => (
-                    <li key={place.id}>
+                {draft.pickingFrom ? (
+                  <ul className="space-y-1.5" aria-label="Pickup">
+                    <li>
                       <button
                         type="button"
-                        data-testid="place-option"
+                        data-testid="use-location"
                         data-tap="1"
-                        data-place-id={place.id}
                         className={choiceClass}
-                        onClick={() => choosePlace(place)}
+                        disabled={locating}
+                        onClick={() => useCurrentLocation()}
                       >
-                        <span className="min-w-0 truncate">{place.name}</span>
+                        <span className="min-w-0 truncate">{locating ? "Finding you…" : "Current location"}</span>
                       </button>
                     </li>
-                  ))}
-                </ul>
-                {draft.toQuery.trim() && places.length === 0 ? (
-                  <p className="text-[15px] text-muted">No matching stop.</p>
-                ) : null}
+                    {places.map((place) => (
+                      <li key={place.id}>
+                        <button
+                          type="button"
+                          data-testid="from-option"
+                          data-tap="1"
+                          data-place-id={place.id}
+                          aria-pressed={place.id === from.id}
+                          className={cn(choiceClass, place.id === from.id && "border-white")}
+                          onClick={() => choosePlace(place)}
+                        >
+                          <span className="min-w-0 truncate">{place.name}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    <label className="flex h-11 items-center rounded-[12px] border border-line bg-raised px-4">
+                      <span className="w-12 shrink-0 text-[15px] font-medium text-muted">To</span>
+                      <input
+                        data-testid="to-input"
+                        value={draft.toQuery}
+                        onChange={(event) => patch({ toQuery: event.target.value, toId: null, pickingFrom: false })}
+                        onFocus={() => patch({ pickingFrom: false })}
+                        className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-ink outline-none placeholder:text-[#6e6e73]"
+                        placeholder="Search a place"
+                        aria-label="Where to?"
+                      />
+                    </label>
+                    <ul className="space-y-1.5" aria-label="Destination">
+                      {places.map((place) => (
+                        <li key={place.id}>
+                          <button
+                            type="button"
+                            data-testid="place-option"
+                            data-tap="1"
+                            data-place-id={place.id}
+                            className={choiceClass}
+                            onClick={() => choosePlace(place)}
+                          >
+                            <span className="min-w-0 truncate">{place.name}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {draft.toQuery.trim() && places.length === 0 ? (
+                      <p className="text-[15px] text-muted">No matching stop.</p>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
 

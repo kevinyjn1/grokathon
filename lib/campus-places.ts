@@ -34,6 +34,31 @@ export function campusPlaceByName(name: string | null | undefined) {
   return CAMPUS_PLACES.find((place) => place.name === name) ?? null;
 }
 
+function distanceMeters(lat: number, lng: number, place: CampusPlace) {
+  const toRad = (value: number) => (value * Math.PI) / 180;
+  const dLat = toRad(place.lat - lat);
+  const dLng = toRad(place.lng - lng);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat)) * Math.cos(toRad(place.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/** Nearest campus stop, or null when the phone is more than 30km from all of them. */
+export function nearestCampusPlace(lat: number, lng: number) {
+  let best: CampusPlace | null = null;
+  let bestMeters = Infinity;
+  for (const place of CAMPUS_PLACES) {
+    const meters = distanceMeters(lat, lng, place);
+    if (meters < bestMeters) {
+      best = place;
+      bestMeters = meters;
+    }
+  }
+  if (!best || bestMeters > 30000) return null;
+  return best;
+}
+
 export function filterCampusPlaces(query: string, limit = 8) {
   const text = query.trim().toLowerCase();
   if (!text) return CAMPUS_PLACES.slice(0, limit);
