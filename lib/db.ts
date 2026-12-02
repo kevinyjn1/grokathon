@@ -56,6 +56,7 @@ function ensureConcierge(db: DatabaseSync) {
   if (!names.has("persona")) db.exec("ALTER TABLE rides ADD COLUMN persona TEXT");
   if (!names.has("major")) db.exec("ALTER TABLE rides ADD COLUMN major TEXT");
   if (!names.has("occasion")) db.exec("ALTER TABLE rides ADD COLUMN occasion TEXT");
+  if (!names.has("offer")) db.exec("ALTER TABLE rides ADD COLUMN offer TEXT");
   db.exec(`
     CREATE TABLE IF NOT EXISTS riders (
       id TEXT PRIMARY KEY,

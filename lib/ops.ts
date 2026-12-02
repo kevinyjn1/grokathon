@@ -1,3 +1,4 @@
+import { agentKeyConfigured } from "@/lib/auth";
 import { listActivityRows, listBoard } from "@/lib/store";
 import type { OpsEvent, OpsWaiting } from "@/lib/types";
 
@@ -14,10 +15,25 @@ function workflowOf(row: ActivityRow): OpsEvent["workflow"] {
   const detail = asRecord(row.detail);
   const event = typeof detail?.event === "string" ? detail.event : "";
   if (row.kind === "driver" || row.title.startsWith("Driver ")) return "Driver";
-  if (event === "intake.message" || row.title.startsWith("Intake") || row.title.startsWith("Grok asked") || row.title.startsWith("Fallback intake")) {
+  if (
+    event === "intake.message" ||
+    event === "intake.request" ||
+    row.title.startsWith("Intake") ||
+    row.title.startsWith("Road for") ||
+    row.title.startsWith("Road rejected") ||
+    row.title.startsWith("Grok asked") ||
+    row.title.startsWith("Fallback intake")
+  ) {
     return "Intake";
   }
-  if (event === "dispatch.filed" || row.title.startsWith("Dispatch") || row.title.startsWith("Plan for") || row.title.startsWith("Fallback dispatch")) {
+  if (
+    event === "dispatch.filed" ||
+    event === "dispatch.requested" ||
+    row.title.startsWith("Dispatch") ||
+    row.title.startsWith("Plan for") ||
+    row.title.startsWith("Plan rejected") ||
+    row.title.startsWith("Fallback dispatch")
+  ) {
     return "Dispatch";
   }
   if (row.title.startsWith("Filed ")) return "Intake";
@@ -49,20 +65,23 @@ function signedOf(row: ActivityRow) {
 
 function summaryOf(row: ActivityRow) {
   const detail = asRecord(row.detail);
+  if (detail && typeof detail.error === "string" && detail.error.trim()) return detail.error;
   if (detail && typeof detail.summary === "string" && detail.summary.trim()) return detail.summary;
   return row.title;
 }
 
 function isIntakeWebhook(row: ActivityRow) {
   const detail = asRecord(row.detail);
-  if (detail?.event === "dispatch.filed" || row.title.startsWith("Dispatch")) return false;
-  return detail?.event === "intake.message" || row.title.startsWith("Intake");
+  if (detail?.event === "dispatch.filed" || detail?.event === "dispatch.requested" || row.title.startsWith("Dispatch")) return false;
+  return detail?.event === "intake.message" || detail?.event === "intake.request" || row.title.startsWith("Intake");
 }
 
 function isCallbackFor(webhook: ActivityRow, candidate: ActivityRow) {
   if (candidate.kind !== "agent" || candidate.rideId !== webhook.rideId) return false;
-  if (isIntakeWebhook(webhook)) return candidate.title.startsWith("Grok asked") || candidate.title.startsWith("Filed ");
-  return candidate.title.startsWith("Plan for");
+  if (isIntakeWebhook(webhook)) {
+    return candidate.title.startsWith("Road for ") || candidate.title.startsWith("Grok asked") || candidate.title.startsWith("Filed ");
+  }
+  return candidate.title.startsWith("Plan for ");
 }
 
 export function buildOpsEvents(rows: ActivityRow[]): OpsEvent[] {
@@ -104,11 +123,11 @@ export function buildOpsEvents(rows: ActivityRow[]): OpsEvent[] {
 
 export function opsSnapshot() {
   const waiting: OpsWaiting[] = listBoard()
-    .filter((ride) => ride.status === "filed" && !ride.plan)
+    .filter((ride) => ride.status === "awaiting_road" || ride.status === "awaiting_driver" || (ride.status === "filed" && !ride.plan))
     .map((ride) => ({
       rideId: ride.rideId,
       destination: ride.destination,
       since: ride.updatedAt,
     }));
-  return { events: buildOpsEvents(listActivityRows(80)), waiting };
+  return { events: buildOpsEvents(listActivityRows(120)), waiting, agentKeyConfigured: agentKeyConfigured() };
 }

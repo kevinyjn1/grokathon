@@ -1,4 +1,4 @@
-import { directRouteFor, getDriver, getRoute, getSoundtrack } from "@/lib/catalog";
+import { directRouteFor, getRoute, getSoundtrack } from "@/lib/catalog";
 import { pickFreeDriver } from "@/lib/demo/drivers";
 import { HttpError } from "@/lib/errors";
 import { pickupLabel } from "@/lib/format";
@@ -117,9 +117,6 @@ export function planFrom(ride: StoredRide, input: Record<string, unknown>): Ride
   const routeId = typeof input.routeId === "string" ? input.routeId.trim() : "";
   const route = getRoute(routeId);
   if (!route) throw new HttpError(400, "Unknown route");
-  if (ride.destination && route.destination !== ride.destination) {
-    throw new HttpError(400, "That route does not end at this destination");
-  }
   if ((ride.urgent || ride.rideType === "direct") && !route.direct) {
     throw new HttpError(400, "This ride has to stay on a direct route");
   }
@@ -141,7 +138,7 @@ export function planFrom(ride: StoredRide, input: Record<string, unknown>): Ride
   }
 
   const driverName = typeof input.driverName === "string" ? input.driverName.trim() : "";
-  if (!getDriver(driverName)) throw new HttpError(400, "Unknown driver");
+  if (driverName.length < 2) throw new HttpError(400, "driverName is required");
   const brief = typeof input.brief === "string" ? input.brief.trim().slice(0, 400) : "";
   if (brief.length < 8) throw new HttpError(400, "Brief is too short");
   const pickupTime = typeof input.pickupTime === "string" ? input.pickupTime.trim().slice(0, 40) : "";

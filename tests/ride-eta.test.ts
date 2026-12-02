@@ -24,6 +24,8 @@ function ride(partial: Partial<Ride>): Ride {
     persona: null,
     major: null,
     occasion: null,
+    offeredRouteIds: [],
+    decision: { road: null, dispatch: null },
     updatedAt: "2026-12-01T00:00:00.000Z",
     ...partial,
   };

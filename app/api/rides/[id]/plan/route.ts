@@ -1,7 +1,7 @@
 import { connection, type NextRequest } from "next/server";
 import { assertAgent } from "@/lib/auth";
 import { readJson, respond } from "@/lib/http";
-import { planRide } from "@/lib/store";
+import { assignDriver } from "@/lib/store";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -11,6 +11,6 @@ export async function POST(req: NextRequest, context: Context) {
   return respond(async () => {
     assertAgent(req);
     const body = await readJson(req);
-    return { ride: planRide(id, body) };
+    return { ride: assignDriver(id, body) };
   });
 }

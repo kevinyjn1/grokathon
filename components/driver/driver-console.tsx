@@ -254,7 +254,16 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               </div>
             )}
 
-            <section className={cn("sheet sheet-solid sheet-enter flex shrink-0 flex-col overflow-hidden px-5 pt-1", embed ? "max-h-[62%] pb-12" : "max-h-[58dvh] pb-[max(16px,env(safe-area-inset-bottom))] lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0")}>
+            <section
+              className={cn(
+                "sheet sheet-solid sheet-enter flex shrink-0 flex-col overflow-hidden px-5 pt-1",
+                embed
+                  ? showDone
+                    ? "max-h-[82%] pb-4"
+                    : "max-h-[62%] pb-4"
+                  : "max-h-[58dvh] pb-[max(16px,env(safe-area-inset-bottom))] lg:max-h-none lg:min-h-[calc(100dvh-148px)] lg:rounded-none lg:border-0",
+              )}
+            >
               <div className="sheet-handle lg:hidden" aria-hidden />
 
               {error ? (
@@ -266,7 +275,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               {!board ? <p className="text-[14px] text-[var(--driver-text-2)]">Loading…</p> : null}
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                {open && stepIndex >= 0 ? (
+                {open && stepIndex >= 0 && !showDone ? (
                   <div className="mb-4">
                     <DriverSteps index={stepIndex} />
                   </div>
@@ -413,20 +422,6 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                   </div>
                 ) : null}
 
-                {showDone && open ? (
-                  <div data-testid="driver-done">
-                    <p className="text-[13px] font-medium text-[var(--driver-text-3)]">Finished</p>
-                    <p className="mt-2 text-[22px] leading-[26px] font-semibold">Ride complete</p>
-                    <p className="mt-2 text-[15px] text-[var(--driver-text-2)]">{friendlyRideLabel(open)}</p>
-                    {offerPay ? (
-                      <p className="mt-3 text-[15px]">
-                        <span className="font-semibold">You earned ${offerPay.driver}</span>
-                        <span className="text-[var(--driver-text-2)]"> · 80%</span>
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-
                 {!open && board ? (
                   <div data-testid="driver-empty" className="pb-6">
                     <p className="text-[22px] leading-[26px] font-semibold">No rides waiting</p>
@@ -469,22 +464,38 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
               ) : null}
 
               {showDone && open ? (
-                <div className="mt-3 shrink-0 border-t border-[var(--driver-line)] pt-3">
-                  <button
-                    type="button"
-                    className="driver-cta"
-                    onClick={() => {
-                      const next = queue.find((ride) => ride.rideId !== openId && ride.status !== "done");
-                      setKeptSuggestionId(null);
-                      setRouteOverride(null);
-                      setArrivedLocal(false);
-                      setStartedLocal(false);
-                      setRouteUpdated(false);
-                      setOpenId(next?.rideId ?? queue.find((ride) => ride.status !== "done")?.rideId ?? null);
-                    }}
-                  >
-                    Next ride
-                  </button>
+                <div className="shrink-0">
+                  <div className="mb-4">
+                    <DriverSteps index={stepIndex} />
+                  </div>
+                  <div data-testid="driver-done">
+                    <p className="text-[13px] font-medium text-[var(--driver-text-3)]">Finished</p>
+                    <p className="mt-2 text-[22px] leading-[26px] font-semibold">Ride complete</p>
+                    <p className="mt-2 text-[15px] text-[var(--driver-text-2)]">{friendlyRideLabel(open)}</p>
+                    {offerPay ? (
+                      <p className="mt-3 text-[15px]">
+                        <span className="font-semibold">You earned ${offerPay.driver}</span>
+                        <span className="text-[var(--driver-text-2)]"> · 80%</span>
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="mt-3 border-t border-[var(--driver-line)] pt-3">
+                    <button
+                      type="button"
+                      className="driver-cta"
+                      onClick={() => {
+                        const next = queue.find((ride) => ride.rideId !== openId && ride.status !== "done");
+                        setKeptSuggestionId(null);
+                        setRouteOverride(null);
+                        setArrivedLocal(false);
+                        setStartedLocal(false);
+                        setRouteUpdated(false);
+                        setOpenId(next?.rideId ?? queue.find((ride) => ride.status !== "done")?.rideId ?? null);
+                      }}
+                    >
+                      Next ride
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </section>

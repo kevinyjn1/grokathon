@@ -1,4 +1,11 @@
-export type RideStatus = "talking" | "filed" | "assigned" | "en_route" | "done";
+export type RideStatus = "talking" | "awaiting_road" | "filed" | "awaiting_driver" | "assigned" | "en_route" | "done";
+
+export type DecisionSource = "grok" | "fallback";
+
+export type DecisionMark = {
+  source: DecisionSource;
+  latencyMs: number | null;
+};
 
 export type Talk = "silence" | "if_they_start" | "chat";
 
@@ -93,6 +100,12 @@ export type Ride = {
   persona: RiderPersona | null;
   major: string | null;
   occasion: string | null;
+  /** Route ids offered to Intake for this ride. */
+  offeredRouteIds: string[];
+  decision: {
+    road: DecisionMark | null;
+    dispatch: DecisionMark | null;
+  };
   updatedAt: string;
 };
 

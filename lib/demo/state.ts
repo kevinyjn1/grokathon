@@ -42,14 +42,36 @@ function activityFor(rideId: string | null): ActivityRow[] {
   return listActivityRows(200).filter((row) => row.rideId === rideId);
 }
 
-/** Newest matching webhook. A 2xx delivery is the only success. Titles never include the URL. */
+/** Newest matching webhook. A 2xx delivery is a send. An empty URL is the fallback, not a failure. */
 function webhookDelivery(rows: ActivityRow[], label: "Intake" | "Dispatch") {
   const row = rows.find((item) => item.kind === "webhook" && item.title.startsWith(`${label} webhook`));
-  if (!row) return { ok: false, failed: false, at: null as string | null };
+  if (!row) return { ok: false, failed: false, skipped: false, at: null as string | null };
+  if (row.title.includes("not configured")) {
+    return { ok: true, failed: false, skipped: true, at: row.createdAt };
+  }
   const match = /delivered \((\d+)\)/.exec(row.title);
   const status = match ? Number(match[1]) : null;
   const ok = status != null && status >= 200 && status < 300;
-  return { ok, failed: !ok, at: ok ? row.createdAt : null };
+  return { ok, failed: !ok, skipped: false, at: ok ? row.createdAt : null };
+}
+
+function rowDetail(row: ActivityRow) {
+  const detail = row.detail;
+  if (!detail || typeof detail !== "object") return null;
+  const record = detail as { source?: unknown; latencyMs?: unknown; reason?: unknown };
+  const source = record.source === "grok" || record.source === "fallback" ? record.source : null;
+  const latencyMs = typeof record.latencyMs === "number" ? record.latencyMs : null;
+  const reason = typeof record.reason === "string" ? record.reason : null;
+  return { source, latencyMs, reason };
+}
+
+function sourceMark(source: "grok" | "fallback" | null, latencyMs: number | null) {
+  if (source === "fallback") return "Fallback";
+  if (source === "grok") {
+    const seconds = Math.max(0, Math.round((latencyMs ?? 0) / 1000));
+    return `Grok · ${seconds}s`;
+  }
+  return null;
 }
 
 function clip(text: string) {
@@ -78,17 +100,20 @@ function buildIntake(input: { startedAt: string | null; ride: Ride | null; rows:
   if (!input.startedAt) return idleWorkflow("intake", "Intake", labels);
 
   const webhook = webhookDelivery(input.rows, "Intake");
-  const fallback = input.rows.some((row) => row.kind === "system" && row.title.startsWith("Fallback intake"));
+  const road = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Road for "));
+  const roadDetail = road && rowDetail(road);
   const asked = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Grok asked"));
   const replied = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Grok replied"));
   const filed = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Filed "));
-  const heard = Boolean(asked || replied || filed);
-  const fromGrok = heard && !fallback;
+  const heard = Boolean(road || asked || replied || filed);
+  const fromGrok = roadDetail?.source === "grok" || (heard && !road && !input.rows.some((row) => row.title.startsWith("Fallback intake")));
+  const fallback = roadDetail?.source === "fallback" || (!road && input.rows.some((row) => row.kind === "system" && row.title.startsWith("Fallback intake")));
   const roadKnown = Boolean(input.ride?.scenic?.title || input.ride?.plan?.routeId);
   const filedLine = filed ? filed.title.split(" · ").slice(1).join(" · ") : "";
-  const answerText = filed ? (roadKnown ? intakeAnswer(input.ride) : filedLine) : null;
+  const answerText = roadDetail?.reason || (roadKnown ? intakeAnswer(input.ride) : filed ? filedLine : null);
   const waiting = webhook.ok && !heard;
-  const heardAt = (filed ?? replied ?? asked)?.createdAt ?? null;
+  const heardAt = (road ?? filed ?? replied ?? asked)?.createdAt ?? null;
+  const mark = sourceMark(fromGrok && !fallback ? "grok" : fallback ? "fallback" : null, roadDetail?.latencyMs ?? null);
 
   const steps: DemoWorkflowStep[] = [
     {
@@ -97,7 +122,7 @@ function buildIntake(input: { startedAt: string | null; ride: Ride | null; rows:
       detail: webhook.failed ? "failed" : null,
       state: webhook.ok ? "done" : "todo",
       at: webhook.at,
-      scripted: false,
+      scripted: webhook.skipped,
     },
     {
       id: "intake-1",
@@ -105,23 +130,23 @@ function buildIntake(input: { startedAt: string | null; ride: Ride | null; rows:
       detail: null,
       state: heard ? "done" : waiting ? "active" : "todo",
       at: heard ? heardAt : null,
-      scripted: Boolean(heard && !fromGrok),
+      scripted: Boolean(heard && fallback),
     },
     {
       id: "intake-2",
       label: labels[2]!,
       detail: null,
-      state: filed ? "done" : "todo",
-      at: filed ? filed.createdAt : null,
-      scripted: Boolean(filed && !fromGrok),
+      state: heard && roadKnown ? "done" : "todo",
+      at: heard && roadKnown ? heardAt : null,
+      scripted: Boolean(heard && fallback),
     },
     {
       id: "intake-3",
       label: answerText ? `Answer: "${clip(answerText)}"` : "Answer",
-      detail: null,
-      state: filed ? "done" : "todo",
-      at: filed ? filed.createdAt : null,
-      scripted: Boolean(filed && !fromGrok),
+      detail: mark,
+      state: heard && answerText ? "done" : "todo",
+      at: heard && answerText ? heardAt : null,
+      scripted: Boolean(heard && fallback),
     },
   ];
   return { id: "intake", title: "Intake", steps };
@@ -138,15 +163,14 @@ function buildDispatch(input: {
   }
 
   const webhook = webhookDelivery(input.rows, "Dispatch");
-  const fallback = input.rows.some((row) => row.kind === "system" && row.title.startsWith("Fallback dispatch"));
-  const planRow = input.rows.find(
-    (row) =>
-      row.kind === "agent" &&
-      (row.title.startsWith("Plan for ") || row.title.startsWith("Waiting for a free driver")),
-  );
-  const fromGrok = Boolean(planRow) && !fallback;
-  const builtin = Boolean(input.ride?.plan || input.ride?.fare || input.ride?.scenic) && !fromGrok;
+  const planRow = input.rows.find((row) => row.kind === "agent" && row.title.startsWith("Plan for "));
+  const planDetail = planRow ? rowDetail(planRow) : null;
+  const fallback =
+    planDetail?.source === "fallback" || input.rows.some((row) => row.kind === "system" && row.title.startsWith("Fallback dispatch"));
+  const fromGrok = planDetail?.source === "grok" || (Boolean(planRow) && !fallback && !planDetail?.source);
+  const builtin = Boolean(input.ride?.plan?.driverName) && !fromGrok && !planRow;
   const settled = fromGrok || Boolean(planRow && fallback) || builtin;
+  const mark = sourceMark(fromGrok ? "grok" : fallback ? "fallback" : null, planDetail?.latencyMs ?? null);
   const waiting = webhook.ok && !settled;
   const planDriver = input.ride?.plan?.driverName?.trim() ?? "";
   const hasDriver = planDriver.length > 0;
@@ -166,7 +190,7 @@ function buildDispatch(input: {
       detail: webhook.failed ? "failed" : null,
       state: webhook.ok ? "done" : "todo",
       at: webhook.at,
-      scripted: false,
+      scripted: webhook.skipped,
     },
     {
       id: "dispatch-1",
@@ -179,7 +203,7 @@ function buildDispatch(input: {
     {
       id: "dispatch-2",
       label: assignLabel,
-      detail: null,
+      detail: input.fare,
       state: settled && hasDriver ? "done" : "todo",
       at: settled && hasDriver ? at : null,
       scripted: Boolean(settled && hasDriver && !fromGrok),
@@ -187,7 +211,7 @@ function buildDispatch(input: {
     {
       id: "dispatch-3",
       label: answerText && settled ? `Answer: "${clip(answerText)}"` : "Answer",
-      detail: input.fare,
+      detail: mark,
       state: answerText && settled ? "done" : "todo",
       at: answerText && settled ? at : null,
       scripted: Boolean(answerText && settled && !fromGrok),
@@ -330,5 +354,6 @@ export function buildDemoState(): DemoState {
     iframeBump: getDemoMeta().iframeBump,
     reasoning,
     ridePhase: startedAt ? phaseFromRide(ride) : null,
+    riderBooking: ride?.status === "awaiting_road" || ride?.status === "filed",
   };
 }

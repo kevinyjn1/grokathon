@@ -10,7 +10,7 @@ import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
 import { fareParts } from "@/lib/interpret";
 import type { RouteOption } from "@/lib/route-option-types";
-import type { RiderPersona } from "@/lib/types";
+import type { Ride, RiderPersona } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Feeling = "sad" | "tired" | "anxious" | "celebrating";
@@ -90,6 +90,27 @@ function roadName(option: RouteOption) {
   return getRoute(option.routeId)?.name || option.title;
 }
 
+function optionFromRide(ride: Ride): RouteOption {
+  const scenic = ride.scenic!;
+  const stop = scenic.stops[0];
+  return {
+    id: scenic.routeId || scenic.title,
+    kind: "scenic",
+    title: scenic.title,
+    subtitle: scenic.title,
+    durationMinutes: scenic.scenicMinutes ?? 0,
+    distanceMeters: null,
+    extraMinutes: scenic.deltaMinutes ?? 0,
+    polyline: scenic.polyline ?? [],
+    routeId: scenic.routeId,
+    reason: scenic.changeLine ?? "",
+    photoLat: stop?.lat ?? 0,
+    photoLng: stop?.lng ?? 0,
+    photoHeading: 40,
+    tags: scenic.tags,
+  };
+}
+
 const choiceClass =
   "flex min-h-12 w-full items-center rounded-[12px] border border-line bg-raised px-4 text-left text-[17px] font-medium text-ink active:scale-[0.98] motion-reduce:active:scale-100";
 
@@ -103,6 +124,8 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   const [tick, setTick] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [heldRideId, setHeldRideId] = useState<string | null>(null);
+  const [roadMark, setRoadMark] = useState<"grok" | "fallback" | null>(null);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -114,8 +137,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
         return;
       }
       const saved = readDraft();
-      setDraft(saved);
-      if (saved.step === 4) setPicking(true);
+      setDraft(saved.step === 4 ? { ...saved, step: 3 } : saved);
       setReady(true);
     });
     return () => window.cancelAnimationFrame(frame);
@@ -154,53 +176,34 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   }, [recommended?.routeId]);
 
   useEffect(() => {
-    if (!ready || draft.step !== 4 || !to) return;
+    if (!heldRideId || !picking) return;
     let stop = false;
-    const started = Date.now();
-    const moodTimer = window.setTimeout(() => setTick(1), 500);
-    const roadTimer = window.setTimeout(() => setTick(2), 1000);
-    const load = async () => {
+    const pull = async () => {
       try {
-        const said = draft.customFeeling.trim() || null;
-        const response = await fetch("/api/routes/options", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            origin: { lat: from.lat, lng: from.lng },
-            destination: { lat: to.lat, lng: to.lng },
-            mood: draft.feeling,
-            persona: draft.persona,
-            said,
-            destinationName: to.name,
-          }),
-        });
-        const body = (await response.json()) as { options?: RouteOption[]; error?: string };
-        const wait = Math.max(0, 1500 - (Date.now() - started));
-        await new Promise((resolve) => window.setTimeout(resolve, wait));
-        if (stop) return;
-        if (!response.ok) {
-          setError(body.error ?? "Could not load routes.");
-          setOptions([]);
-          setSelectedId(null);
-        } else {
-          const next = body.options ?? [];
-          setOptions(next);
-          const hero = next.find((option) => option.kind === "scenic" && option.routeId) ?? next[0] ?? null;
-          setSelectedId(hero?.id ?? null);
-        }
+        const response = await fetch(`/api/rides/${heldRideId}`, { cache: "no-store" });
+        const body = (await response.json()) as { ride?: Ride | null };
+        const ride = body.ride;
+        if (stop || !ride?.scenic?.routeId || !ride.scenic.polyline) return;
+        const option = optionFromRide(ride);
+        setOptions([option]);
+        setSelectedId(option.id);
+        setRoadMark(ride.decision?.road?.source ?? "grok");
+        setPicking(false);
       } catch {
-        if (!stop) setError("Could not load routes.");
-      } finally {
-        if (!stop) setPicking(false);
+        if (!stop) setError("Could not load the road.");
       }
     };
-    void load();
+    void pull();
+    const timer = window.setInterval(() => void pull(), 700);
+    const moodTimer = window.setTimeout(() => setTick(1), 500);
+    const roadTimer = window.setTimeout(() => setTick(2), 1000);
     return () => {
       stop = true;
+      window.clearInterval(timer);
       window.clearTimeout(moodTimer);
       window.clearTimeout(roadTimer);
     };
-  }, [ready, draft.step, draft.feeling, draft.customFeeling, draft.persona, from, to]);
+  }, [heldRideId, picking]);
 
   function patch(next: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...next }));
@@ -253,13 +256,57 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
     patch({ feeling: null, typing: false, step: 3 });
   }
 
-  function openReveal(next: Partial<Draft>) {
+  async function openReveal(next: Partial<Draft>) {
+    const persona = "persona" in next ? (next.persona ?? null) : draft.persona;
+    const major = "major" in next ? (next.major ?? "") : draft.major;
     setOptions([]);
     setSelectedId(null);
     setTick(0);
     setError(null);
+    setRoadMark(null);
+    setHeldRideId(null);
     setPicking(true);
     patch({ ...next, askingMajor: false, showOthers: false, step: 4 });
+    if (!to) {
+      setPicking(false);
+      setError("Choose a destination first.");
+      return;
+    }
+    const said =
+      draft.customFeeling.trim() ||
+      (draft.feeling === "celebrating"
+        ? "I am celebrating"
+        : draft.feeling === "anxious"
+          ? "I feel overwhelmed"
+          : draft.feeling === "sad"
+            ? "I am feeling low"
+            : draft.feeling === "tired"
+              ? "I am tired"
+              : null);
+    try {
+      const response = await fetch("/api/rides/intake", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pickupId: from.id,
+          destinationId: to.id,
+          mood: draft.feeling,
+          persona,
+          major: persona === "current_student" || persona === "prospective_student" ? major.trim() || null : null,
+          said,
+        }),
+      });
+      const body = (await response.json()) as { ride?: { rideId: string }; error?: string };
+      if (!response.ok || !body.ride) {
+        setError(body.error ?? "Could not ask Grok.");
+        setPicking(false);
+        return;
+      }
+      setHeldRideId(body.ride.rideId);
+    } catch {
+      setError("Could not ask Grok.");
+      setPicking(false);
+    }
   }
 
   function choosePersona(persona: RiderPersona) {
@@ -270,38 +317,12 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
     openReveal({ persona });
   }
 
-  async function confirm(option: RouteOption) {
-    if (!to) return;
+  async function confirm() {
+    if (!heldRideId) return;
     setConfirming(true);
     setError(null);
     try {
-      const said =
-        draft.customFeeling.trim() ||
-        (draft.feeling === "celebrating"
-          ? "I am celebrating"
-          : draft.feeling === "anxious"
-            ? "I feel overwhelmed"
-            : draft.feeling === "sad"
-              ? "I am feeling low"
-              : draft.feeling === "tired"
-                ? "I am tired"
-                : null);
-      const response = await fetch("/api/rides/book", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          pickupId: from.id,
-          destinationId: to.id,
-          option,
-          mood: draft.feeling,
-          persona: draft.persona,
-          major:
-            draft.persona === "current_student" || draft.persona === "prospective_student"
-              ? draft.major.trim() || null
-              : null,
-          said,
-        }),
-      });
+      const response = await fetch(`/api/rides/${heldRideId}/confirm`, { method: "POST" });
       const body = (await response.json()) as { ride?: { rideId: string }; error?: string };
       if (!response.ok || !body.ride) {
         setError(body.error ?? "Could not book ride.");
@@ -535,7 +556,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
 
             {draft.step === 4 && !picking && recommended && !draft.showOthers ? (
               <div className="space-y-3" data-testid="road-reveal">
-                <p className="text-[13px] font-medium text-muted">Grok</p>
+                <p className="text-[13px] font-medium text-muted">{roadMark === "fallback" ? "Fallback" : "Grok"}</p>
                 <h1 className="text-[28px] leading-8 font-medium" data-testid="road-name">
                   {roadName(recommended)}
                 </h1>
@@ -550,7 +571,7 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
                   size="lg"
                   className="w-full"
                   disabled={confirming}
-                  onClick={() => void confirm(recommended)}
+                  onClick={() => void confirm()}
                   data-testid="confirm-ride"
                 >
                   Confirm ride

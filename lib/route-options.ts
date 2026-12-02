@@ -193,6 +193,11 @@ function scenicOptions(
   });
 }
 
+/** Filmed roads that can serve this pickup and destination. Same list the Intake webhook sends. */
+export function roadsForTrip(origin: LatLng, destination: LatLng, prefs?: RoutePrefs): RouteOption[] {
+  return scenicOptions(origin, destination, null, prefs).filter((item) => item.routeId);
+}
+
 export async function computeRouteOptions(
   origin: LatLng,
   destination: LatLng,

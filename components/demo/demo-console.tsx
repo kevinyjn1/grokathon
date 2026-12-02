@@ -57,6 +57,7 @@ const EMPTY: DemoState = {
   iframeBump: 0,
   reasoning: null,
   ridePhase: null,
+  riderBooking: false,
 };
 
 function formatClock(iso: string | null) {

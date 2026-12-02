@@ -36,7 +36,7 @@ export function rideStatusHeadline(ride: Ride, now = Date.now()) {
   const eta = tripEtaMinutes(ride, now);
 
   if (ride.status === "done") return ride.story === "Cancelled" ? "Ride cancelled" : "You've arrived";
-  if (!ride.plan?.driverName) return "Waiting for a free driver";
+  if (!ride.plan?.driverName) return "Finding your driver";
   if (ride.status === "en_route") {
     if (ride.plan?.pickupArrived && !ride.plan?.tripStarted) return `${driver} is here`;
     if (rideIsMoving(ride)) {
@@ -57,7 +57,7 @@ export function rideStatusHeadline(ride: Ride, now = Date.now()) {
 /** Short phase for the status pill. Headline copy stays in rideStatusHeadline. */
 export function ridePhaseLabel(ride: Ride, now = Date.now()) {
   if (ride.status === "done") return "Arrived";
-  if (!ride.plan?.driverName) return "Waiting";
+  if (!ride.plan?.driverName) return "Finding";
   if (ride.status === "en_route" && ride.plan.pickupArrived && !ride.plan.tripStarted) return "At pickup";
   if (rideIsMoving(ride)) return isArrivingPhase(tripElapsedMs(ride, now)) ? "Arriving" : "Riding";
   return "On the way";
@@ -431,7 +431,7 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
                 Plan another ride
               </ButtonLink>
             ) : (
-              <ButtonLink href={`/postcard/${ride.rideId}`} size="lg" className="w-full" data-testid="postcard-link">
+              <ButtonLink href={`/postcard/${ride.rideId}`} size="lg" className="w-full" data-testid="see-postcard">
                 See postcard
               </ButtonLink>
             )

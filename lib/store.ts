@@ -1,13 +1,13 @@
-import { catalogForAgent, drivers, getRoute, soundtracks } from "@/lib/catalog";
+import { catalogForAgent, getRoute, getSoundtrack, soundtracks } from "@/lib/catalog";
 import { loadCuratedRoutes } from "@/lib/curated-routes";
 import { companionTurn } from "@/lib/companion";
 import { decideTurn, type CustomFile } from "@/lib/concierge";
 import { getCampusPlace } from "@/lib/campus-places";
 import { getDb } from "@/lib/db";
-import { availableDriverName, followLiveRide, listDemoDrivers, releaseDriverByName } from "@/lib/demo/drivers";
+import { availableDriverName, followLiveRide, listDemoDrivers, noteLiveRide, releaseDriverByName } from "@/lib/demo/drivers";
 import { buildPlan, chooseRoute, planFrom, shortenedBrief } from "@/lib/dispatch";
 import { HttpError } from "@/lib/errors";
-import { chooseFare, confirmation, filingFrom, missingFields, riderTranscript } from "@/lib/interpret";
+import { chooseFare, confirmation, fareParts, filingFrom, missingFields, riderTranscript } from "@/lib/interpret";
 import { polishReply } from "@/lib/grok";
 import { fallbackAfterSeconds, shouldFallback } from "@/lib/auth";
 import { enrichStops } from "@/lib/photos";
@@ -21,21 +21,23 @@ import {
   talkForPrefs,
   writePersonaBrief,
 } from "@/lib/persona-route";
-import type { RouteOption } from "@/lib/route-options";
+import { roadsForTrip, type RouteOption } from "@/lib/route-options";
 import { postcardLine } from "@/lib/story";
 import { loadTonight } from "@/lib/tonight";
 import {
   callbackBase,
   dispatchInstructions,
+  dispatchRequestInstructions,
   intakeInstructions,
+  intakeRequestInstructions,
   postSignedJson,
   webhookSummary,
 } from "@/lib/webhook";
-import type { ActivityItem, Filing, Ride, RideMessage, RidePlan, RideStatus, RideSuggestion, ScenicPlan, ScenicStop, StoredRide } from "@/lib/types";
+import type { ActivityItem, DecisionSource, Filing, Ride, RideMessage, RidePlan, RideStatus, RideSuggestion, ScenicPlan, ScenicStop, StoredRide } from "@/lib/types";
 
 const catchUpInflight = new Set<string>();
 
-const STATUSES: RideStatus[] = ["talking", "filed", "assigned", "en_route", "done"];
+const STATUSES: RideStatus[] = ["talking", "awaiting_road", "filed", "awaiting_driver", "assigned", "en_route", "done"];
 
 function db() {
   return getDb();
@@ -77,7 +79,7 @@ export function logActivity(input: {
   detail?: unknown;
   rideId?: string | null;
 }) {
-  db()
+  const result = db()
     .prepare("INSERT INTO activity (kind, title, detail, ride_id, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(
       input.kind,
@@ -86,6 +88,13 @@ export function logActivity(input: {
       input.rideId ?? null,
       new Date().toISOString(),
     );
+  return Number(result.lastInsertRowid);
+}
+
+function updateActivity(id: number, title: string, detail: unknown) {
+  db()
+    .prepare("UPDATE activity SET title = ?, detail = ? WHERE id = ?")
+    .run(title, detail == null ? null : JSON.stringify(detail), id);
 }
 
 function mapActivity(row: Record<string, unknown>) {
@@ -154,6 +163,7 @@ function hydrate(row: Record<string, unknown>): StoredRide {
     persona: parsePersona(text(row, "persona")),
     major: text(row, "major"),
     occasion: text(row, "occasion"),
+    ...decisionFields(row.offer),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -194,6 +204,8 @@ export function toPublic(ride: StoredRide): Ride {
     persona: ride.persona,
     major: ride.major,
     occasion: ride.occasion,
+    offeredRouteIds: ride.offeredRouteIds,
+    decision: ride.decision,
     updatedAt: ride.updatedAt,
   };
 }
@@ -256,48 +268,40 @@ async function deliver(
     ...payload,
     sentAt: new Date().toISOString(),
   };
-  const label = payload.event === "intake.message" ? "Intake" : "Dispatch";
+  const label = String(payload.event).startsWith("intake") ? "Intake" : "Dispatch";
   const summary = webhookSummary(body);
   const base = typeof body.callbackBaseUrl === "string" ? body.callbackBaseUrl : null;
-  if (!url) {
-    logActivity({
-      kind: "webhook",
-      title: `${label} webhook not configured`,
-      detail: { event: body.event, status: null, signed: false, durationMs: null, callbackBaseUrl: base, summary, configured: false },
-      rideId,
-    });
-    return;
-  }
+  // Write the row before the HTTP call so a fast callback still sorts after this webhook.
+  const activityId = logActivity({
+    kind: "webhook",
+    title: url ? `${label} webhook sending` : `${label} webhook not configured`,
+    detail: { event: body.event, status: null, signed: false, durationMs: null, callbackBaseUrl: base, summary, configured: Boolean(url) },
+    rideId,
+  });
+  if (!url) return { status: null, error: null };
   try {
     const result = await postSignedJson(url, body);
-    logActivity({
-      kind: "webhook",
-      title: `${label} webhook delivered (${result.status})`,
-      detail: {
-        event: body.event,
-        status: result.status,
-        signed: result.signed,
-        durationMs: result.durationMs,
-        callbackBaseUrl: base,
-        summary,
-      },
-      rideId,
+    updateActivity(activityId, `${label} webhook delivered (${result.status})`, {
+      event: body.event,
+      status: result.status,
+      signed: result.signed,
+      durationMs: result.durationMs,
+      callbackBaseUrl: base,
+      summary,
     });
+    return { status: result.status, error: null };
   } catch (error) {
-    logActivity({
-      kind: "webhook",
-      title: `${label} webhook failed`,
-      detail: {
-        event: body.event,
-        status: null,
-        signed: Boolean(process.env.GROK_WEBHOOK_SECRET?.trim()),
-        durationMs: null,
-        callbackBaseUrl: base,
-        summary,
-        error: error instanceof Error ? error.message : String(error),
-      },
-      rideId,
+    const message = error instanceof Error ? error.message : String(error);
+    updateActivity(activityId, `${label} webhook failed`, {
+      event: body.event,
+      status: null,
+      signed: Boolean(process.env.GROK_WEBHOOK_SECRET?.trim()),
+      durationMs: null,
+      callbackBaseUrl: base,
+      summary,
+      error: message,
     });
+    return { status: null, error: message };
   }
 }
 
@@ -370,7 +374,7 @@ export async function fileRide(
       ride: toPublic(filed),
       catalog: catalogPayload(),
       soundtracks,
-      drivers: drivers.map((driver) => driver.name),
+      drivers: listDemoDrivers().filter((driver) => driver.duty === "free").map((driver) => driver.name),
       callbackBaseUrl: base,
       instructions: dispatchInstructions(base, id),
     },
@@ -383,21 +387,23 @@ export async function fileRide(
   return toPublic(requireRide(id));
 }
 
-function applyPlan(id: string, plan: RidePlan) {
+function applyPlan(id: string, plan: RidePlan, options?: { quiet?: boolean }) {
   const before = requireRide(id);
-  if (before.status !== "filed" && before.status !== "assigned") {
+  if (before.status !== "filed" && before.status !== "assigned" && before.status !== "awaiting_driver") {
     throw new HttpError(409, "File the ride before planning it");
   }
   savePlan(id, plan);
   const route = getRoute(plan.routeId);
-  logActivity({
-    kind: "agent",
-    title: plan.driverName
-      ? `Plan for ${id} · ${plan.driverName} · ${plan.routeId} · ${plan.soundtrackName ?? "no soundtrack"}`
-      : `Waiting for a free driver · ${id}`,
-    detail: plan,
-    rideId: id,
-  });
+  if (!options?.quiet) {
+    logActivity({
+      kind: "agent",
+      title: plan.driverName
+        ? `Plan for ${id} · ${plan.driverName} · ${plan.routeId} · ${plan.soundtrackName ?? "no soundtrack"}`
+        : `Waiting for a free driver · ${id}`,
+      detail: plan,
+      rideId: id,
+    });
+  }
   if (before.status !== "assigned") {
     const ride = requireRide(id);
     addMessage(
@@ -497,7 +503,7 @@ async function fileCustom(id: string, custom: CustomFile, callbackBaseUrl?: stri
       ride: toPublic(requireRide(id)),
       catalog: catalogPayload(),
       soundtracks,
-      drivers: drivers.map((driver) => driver.name),
+      drivers: listDemoDrivers().filter((driver) => driver.duty === "free").map((driver) => driver.name),
       callbackBaseUrl: base,
       instructions: dispatchInstructions(base, id),
     },
@@ -602,6 +608,16 @@ export async function catchUp(id: string) {
     const age = Date.now() - Date.parse(ride.updatedAt);
     if (!Number.isFinite(age) || age < seconds * 1000) return;
     const last = ride.messages[ride.messages.length - 1];
+    if (ride.status === "awaiting_road") {
+      logActivity({ kind: "system", title: `Fallback intake for ${id} after ${seconds}s`, rideId: id });
+      applyFallbackRoad(id);
+      return;
+    }
+    if (ride.status === "awaiting_driver" && !ride.plan?.driverName) {
+      logActivity({ kind: "system", title: `Fallback dispatch for ${id} after ${seconds}s`, rideId: id });
+      applyFallbackDispatch(id);
+      return;
+    }
     if (ride.status === "talking" && last?.from === "rider") {
       logActivity({
         kind: "system",
@@ -611,7 +627,7 @@ export async function catchUp(id: string) {
       await runConcierge(id);
       return;
     }
-    if (ride.status === "filed" && !ride.plan) {
+    if (ride.status === "filed" && !ride.plan && readOffer(id).routeIds.length === 0) {
       const filing = filingFromStored(ride);
       if (!filing) return;
       logActivity({
@@ -627,8 +643,376 @@ export async function catchUp(id: string) {
 }
 
 export async function catchUpBoard() {
-  const waiting = listBoard().filter((ride) => ride.status === "filed" && !ride.plan);
+  const waiting = listBoard().filter(
+    (ride) => ride.status === "awaiting_road" || ride.status === "awaiting_driver" || (ride.status === "filed" && !ride.plan),
+  );
   for (const ride of waiting) await catchUp(ride.rideId);
+}
+
+type Offer = {
+  routeIds: string[];
+  options: RouteOption[];
+  driverNames: string[];
+  said: string | null;
+  road: { source: DecisionSource; latencyMs: number | null } | null;
+  dispatch: { source: DecisionSource; latencyMs: number | null } | null;
+  roadAskedAt: string | null;
+  dispatchAskedAt: string | null;
+};
+
+function emptyOffer(): Offer {
+  return {
+    routeIds: [],
+    options: [],
+    driverNames: [],
+    said: null,
+    road: null,
+    dispatch: null,
+    roadAskedAt: null,
+    dispatchAskedAt: null,
+  };
+}
+
+function asMark(value: unknown): Offer["road"] {
+  if (!value || typeof value !== "object") return null;
+  const source = (value as { source?: unknown }).source;
+  const latencyMs = (value as { latencyMs?: unknown }).latencyMs;
+  if (source !== "grok" && source !== "fallback") return null;
+  return { source, latencyMs: typeof latencyMs === "number" ? latencyMs : null };
+}
+
+function parseOffer(value: unknown): Offer {
+  const parsed = parseJson<Partial<Offer>>(value);
+  if (!parsed) return emptyOffer();
+  const routeIds = Array.isArray(parsed.routeIds) ? parsed.routeIds.filter((item): item is string => typeof item === "string") : [];
+  const driverNames = Array.isArray(parsed.driverNames)
+    ? parsed.driverNames.filter((item): item is string => typeof item === "string")
+    : [];
+  return {
+    routeIds,
+    options: Array.isArray(parsed.options) ? parsed.options : [],
+    driverNames,
+    said: typeof parsed.said === "string" ? parsed.said : null,
+    road: asMark(parsed.road),
+    dispatch: asMark(parsed.dispatch),
+    roadAskedAt: typeof parsed.roadAskedAt === "string" ? parsed.roadAskedAt : null,
+    dispatchAskedAt: typeof parsed.dispatchAskedAt === "string" ? parsed.dispatchAskedAt : null,
+  };
+}
+
+function decisionFields(value: unknown) {
+  const offer = parseOffer(value);
+  return { offeredRouteIds: offer.routeIds, decision: { road: offer.road, dispatch: offer.dispatch } };
+}
+
+function readOffer(id: string) {
+  const row = db().prepare("SELECT offer FROM rides WHERE id = ?").get(id) as { offer?: unknown } | undefined;
+  return parseOffer(row?.offer);
+}
+
+function writeOffer(id: string, offer: Offer) {
+  db().prepare("UPDATE rides SET offer = ? WHERE id = ?").run(JSON.stringify(offer), id);
+}
+
+function secondsLabel(latencyMs: number) {
+  return Math.max(0, Math.round(latencyMs / 1000));
+}
+
+function applyChosenRoad(id: string, routeId: string, reason: string, source: DecisionSource) {
+  const ride = requireRide(id);
+  if (ride.status !== "awaiting_road") throw new HttpError(409, "The road was already chosen");
+  const offer = readOffer(id);
+  if (!offer.routeIds.includes(routeId)) {
+    const message = `routeId must be one of: ${offer.routeIds.join(", ")}`;
+    logActivity({ kind: "agent", title: `Road rejected for ${id}`, detail: { status: 400, error: message }, rideId: id });
+    throw new HttpError(400, message);
+  }
+  const option = offer.options.find((item) => item.routeId === routeId);
+  if (!option) throw new HttpError(400, `routeId must be one of: ${offer.routeIds.join(", ")}`);
+  const rawExtra = Math.max(0, Math.round(option.extraMinutes));
+  const extra: 0 | 8 | 15 = rawExtra <= 0 ? 0 : rawExtra <= 10 ? 8 : 15;
+  const talk = talkForPrefs({ mood: ride.mood, urgent: false });
+  const fare = chooseFare(extra, false);
+  const scenic: ScenicPlan = {
+    title: option.title,
+    destinationName: ride.destination,
+    pickupName: ride.pickup,
+    stops: stopsFromOption(option),
+    routeId: option.routeId,
+    polyline: option.polyline,
+    geometry: "curated",
+    directMinutes: Math.max(1, option.durationMinutes - option.extraMinutes),
+    scenicMinutes: option.durationMinutes,
+    deltaMinutes: option.extraMinutes,
+    changeLine: reason,
+    prompts: [
+      { label: "More nature", text: "more nature" },
+      { label: "More lights", text: "more lights" },
+      { label: "Quiet ride", text: "somewhere quiet" },
+    ],
+    tags: option.tags,
+    avoid: [],
+    targetMinutes: option.durationMinutes,
+    quiet: talk === "silence",
+  };
+  const latencyMs = offer.roadAskedAt ? Math.max(0, Date.now() - Date.parse(offer.roadAskedAt)) : 0;
+  const now = new Date().toISOString();
+  db()
+    .prepare(
+      `UPDATE rides SET status = 'filed', talk = ?, extra_minutes = ?, ride_type = 'scenic', fare = ?, scenic = ?, updated_at = ? WHERE id = ?`,
+    )
+    .run(talk, extra, fare, JSON.stringify(scenic), now, id);
+  writeOffer(id, { ...offer, road: { source, latencyMs } });
+  const title =
+    source === "grok" ? `Road for ${id} · Grok · ${secondsLabel(latencyMs)}s` : `Road for ${id} · Fallback`;
+  logActivity({
+    kind: "agent",
+    title,
+    detail: { source, latencyMs, reason, routeId },
+    rideId: id,
+  });
+  addMessage(id, "grok", reason);
+}
+
+function applyFallbackRoad(id: string) {
+  const ride = requireRide(id);
+  if (ride.status !== "awaiting_road") return;
+  const offer = readOffer(id);
+  const option = offer.options[0];
+  if (!option?.routeId) throw new HttpError(500, "No offered road");
+  const reason = quoteReason({
+    said: offer.said,
+    mood: ride.mood,
+    persona: ride.persona,
+    routeName: option.title,
+    destinationName: ride.destination,
+    reaches: !option.tags.includes("closest"),
+  });
+  applyChosenRoad(id, option.routeId, reason, "fallback");
+}
+
+export async function startIntake(input: {
+  pickupId: string;
+  destinationId: string;
+  mood?: string | null;
+  persona?: string | null;
+  major?: string | null;
+  said?: string | null;
+  callbackBaseUrl?: string;
+}) {
+  const pickup = getCampusPlace(input.pickupId);
+  const destination = getCampusPlace(input.destinationId);
+  if (!pickup || !destination) throw new HttpError(400, "Unknown place");
+  if (pickup.id === destination.id) throw new HttpError(400, "Pickup and destination are the same");
+  const persona = parsePersona(input.persona ?? null);
+  const mood = input.mood?.trim() || null;
+  const major = input.major?.trim() || null;
+  const said = input.said?.trim() || null;
+  const options = roadsForTrip(
+    { lat: pickup.lat, lng: pickup.lng },
+    { lat: destination.lat, lng: destination.lng },
+    { mood, persona, said, destinationName: destination.name },
+  );
+  if (options.length === 0) throw new HttpError(400, "No road reaches that trip");
+  const id = newRideId();
+  const now = new Date().toISOString();
+  const offer: Offer = {
+    routeIds: options.map((option) => option.routeId).filter((routeId): routeId is string => Boolean(routeId)),
+    options,
+    driverNames: [],
+    said,
+    road: null,
+    dispatch: null,
+    roadAskedAt: now,
+    dispatchAskedAt: null,
+  };
+  db()
+    .prepare(
+      `INSERT INTO rides (
+        id, status, pickup, destination, mood, urgent, fare, accepted, persona, major, offer, created_at, updated_at
+      ) VALUES (?, 'awaiting_road', ?, ?, ?, 0, NULL, 0, ?, ?, ?, ?, ?)`,
+    )
+    .run(id, pickup.name, destination.name, mood, persona, major, JSON.stringify(offer), now, now);
+  noteLiveRide(id);
+  const base = callbackBase(input.callbackBaseUrl);
+  const delivery = await deliver(
+    "GROK_WEBHOOK_URL_INTAKE",
+    process.env.GROK_WEBHOOK_URL_INTAKE,
+    {
+      event: "intake.request",
+      ride: { rideId: id, pickup: pickup.name, destination: destination.name, mood, persona, major },
+      options: options.map((option) => ({
+        routeId: option.routeId,
+        name: option.title,
+        extraMinutes: option.extraMinutes,
+        price: fareParts(option.extraMinutes).label,
+        tags: option.tags,
+      })),
+      callbackBaseUrl: base,
+      instructions: intakeRequestInstructions(base, id),
+    },
+    id,
+  );
+  if (!process.env.GROK_WEBHOOK_URL_INTAKE?.trim()) applyFallbackRoad(id);
+  return { ride: toPublic(requireRide(id)), delivery };
+}
+
+export function acceptRoad(id: string, input: { routeId?: unknown; reason?: unknown }) {
+  const routeId = typeof input.routeId === "string" ? input.routeId.trim() : "";
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (!reason) {
+    const message = "reason is required";
+    logActivity({ kind: "agent", title: `Road rejected for ${id}`, detail: { status: 400, error: message }, rideId: id });
+    throw new HttpError(400, message);
+  }
+  applyChosenRoad(id, routeId, reason.slice(0, 280), "grok");
+  return toPublic(requireRide(id));
+}
+
+export async function confirmDispatch(id: string, options?: { callbackBaseUrl?: string }) {
+  const ride = requireRide(id);
+  if (ride.status !== "filed" || !ride.scenic?.routeId) throw new HttpError(409, "Pick a road before confirming");
+  const now = new Date().toISOString();
+  db().prepare("UPDATE rides SET status = 'awaiting_driver', plan = NULL, updated_at = ? WHERE id = ?").run(now, id);
+  const free = listDemoDrivers()
+    .filter((driver) => driver.duty === "free")
+    .map((driver) => ({ name: driver.name, car: driver.car }));
+  const offer = readOffer(id);
+  offer.driverNames = free.map((driver) => driver.name);
+  offer.dispatchAskedAt = now;
+  writeOffer(id, offer);
+  const base = callbackBase(options?.callbackBaseUrl);
+  const current = requireRide(id);
+  const delivery = await deliver(
+    "GROK_WEBHOOK_URL_DISPATCH",
+    process.env.GROK_WEBHOOK_URL_DISPATCH,
+    {
+      event: "dispatch.requested",
+      ride: {
+        rideId: current.rideId,
+        pickup: current.pickup,
+        destination: current.destination,
+        mood: current.mood,
+        persona: current.persona,
+        major: current.major,
+        routeId: current.scenic?.routeId ?? ride.scenic.routeId,
+        routeName: current.scenic?.title ?? ride.scenic.title,
+        reason: current.scenic?.changeLine ?? null,
+        fare: current.fare,
+      },
+      freeDrivers: free,
+      soundtracks,
+      callbackBaseUrl: base,
+      instructions: dispatchRequestInstructions(base, id),
+    },
+    id,
+  );
+  if (!process.env.GROK_WEBHOOK_URL_DISPATCH?.trim()) applyFallbackDispatch(id);
+  return { ride: toPublic(requireRide(id)), delivery };
+}
+
+export function assignDriver(id: string, input: Record<string, unknown>, source: DecisionSource = "grok") {
+  const ride = requireRide(id);
+  if (ride.status !== "awaiting_driver") throw new HttpError(409, "This ride is not waiting for a driver");
+  const offer = readOffer(id);
+  const driverName = typeof input.driverName === "string" ? input.driverName.trim() : "";
+  if (!offer.driverNames.includes(driverName)) {
+    const message = `driverName must be one of: ${offer.driverNames.join(", ") || "none"}`;
+    logActivity({ kind: "agent", title: `Plan rejected for ${id}`, detail: { status: 400, error: message }, rideId: id });
+    throw new HttpError(400, message);
+  }
+  const soundtrackId = typeof input.soundtrackId === "string" ? input.soundtrackId.trim() : "";
+  const known = getSoundtrack(soundtrackId);
+  if (!known) {
+    const message = `soundtrackId must be one of: ${soundtracks.map((track) => track.soundtrackId).join(", ")}`;
+    logActivity({ kind: "agent", title: `Plan rejected for ${id}`, detail: { status: 400, error: message }, rideId: id });
+    throw new HttpError(400, message);
+  }
+  const brief = typeof input.brief === "string" ? input.brief.trim().slice(0, 400) : "";
+  if (brief.length < 8) {
+    logActivity({ kind: "agent", title: `Plan rejected for ${id}`, detail: { status: 400, error: "Brief is too short" }, rideId: id });
+    throw new HttpError(400, "Brief is too short");
+  }
+  const pickupTime = typeof input.pickupTime === "string" ? input.pickupTime.trim().slice(0, 40) : "";
+  if (!pickupTime) {
+    logActivity({ kind: "agent", title: `Plan rejected for ${id}`, detail: { status: 400, error: "pickupTime is required" }, rideId: id });
+    throw new HttpError(400, "pickupTime is required");
+  }
+  const latencyMs = offer.dispatchAskedAt ? Math.max(0, Date.now() - Date.parse(offer.dispatchAskedAt)) : 0;
+  applyPlan(
+    id,
+    {
+      routeId: ride.scenic?.routeId || "huron-river-drive",
+      soundtrackId: known.soundtrackId,
+      soundtrackName: known.name,
+      driverName,
+      brief,
+      pickupTime,
+    },
+    { quiet: true },
+  );
+  writeOffer(id, { ...readOffer(id), dispatch: { source, latencyMs } });
+  const title =
+    source === "grok"
+      ? `Plan for ${id} · ${driverName} · Grok · ${secondsLabel(latencyMs)}s`
+      : `Plan for ${id} · ${driverName} · Fallback`;
+  logActivity({
+    kind: "agent",
+    title,
+    detail: { source, latencyMs, driverName, soundtrackId: known.soundtrackId },
+    rideId: id,
+  });
+  return toPublic(requireRide(id));
+}
+
+function applyFallbackDispatch(id: string) {
+  const ride = requireRide(id);
+  if (ride.status !== "awaiting_driver" || ride.plan?.driverName) return;
+  const offer = readOffer(id);
+  const roster = listDemoDrivers();
+  const driverName =
+    offer.driverNames.find((name) => roster.some((driver) => driver.name === name && driver.duty === "free")) ??
+    offer.driverNames[0] ??
+    null;
+  if (!driverName) {
+    logActivity({ kind: "system", title: `Fallback dispatch for ${id} has no free driver`, rideId: id });
+    return;
+  }
+  const sound = pickSoundtrackForPrefs({ mood: ride.mood, persona: ride.persona, direct: false });
+  const routeName = ride.scenic?.title ?? "the road";
+  const brief = writePersonaBrief({
+    mood: ride.mood,
+    persona: ride.persona,
+    major: ride.major,
+    occasion: ride.occasion,
+    routeName,
+    urgent: ride.urgent,
+  });
+  assignDriver(
+    id,
+    {
+      driverName,
+      soundtrackId: sound.soundtrackId,
+      brief,
+      pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
+    },
+    "fallback",
+  );
+}
+
+export async function sendWorkflowTest(workflow: "intake" | "dispatch", callbackBaseUrl?: string) {
+  const started = await startIntake({
+    pickupId: "union",
+    destinationId: "pierpont",
+    mood: "tired",
+    persona: "current_student",
+    said: "I am tired",
+    callbackBaseUrl,
+  });
+  if (workflow === "intake") return { workflow, rideId: started.ride.rideId, delivery: started.delivery };
+  if (started.ride.status === "awaiting_road") applyFallbackRoad(started.ride.rideId);
+  const confirmed = await confirmDispatch(started.ride.rideId, { callbackBaseUrl });
+  return { workflow, rideId: confirmed.ride.rideId, delivery: confirmed.delivery };
 }
 
 function stopsFromOption(option: RouteOption): ScenicStop[] {
@@ -790,7 +1174,7 @@ export async function bookRide(input: {
       ride: toPublic(filed),
       catalog: catalogPayload(),
       soundtracks,
-      drivers: drivers.map((driver) => driver.name),
+      drivers: listDemoDrivers().filter((driver) => driver.duty === "free").map((driver) => driver.name),
       callbackBaseUrl: base,
       instructions: dispatchInstructions(base, id),
     },

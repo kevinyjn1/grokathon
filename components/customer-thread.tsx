@@ -42,6 +42,8 @@ function withRiderLine(current: Ride | null, text: string): Ride {
       persona: null,
       major: null,
       occasion: null,
+      offeredRouteIds: [],
+      decision: { road: null, dispatch: null },
       updatedAt: now,
     };
   }

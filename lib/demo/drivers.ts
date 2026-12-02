@@ -1,15 +1,17 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { CREW, CREW_DEFAULT_DUTY } from "@/lib/crew";
 import type { DemoDriver, DriverDuty } from "@/lib/demo/types";
 
 /** Clean presenter defaults: Priya Off, humans Free, Robotaxi Free. */
-const DEFAULT_DRIVERS: DemoDriver[] = [
-  { id: "alex", name: "Alex", car: "Model Y", duty: "free" },
-  { id: "sam", name: "Sam", car: "Model 3", duty: "free" },
-  { id: "priya", name: "Priya", car: "Model Y", duty: "off" },
-  { id: "y14", name: "Robotaxi Y-14", car: "Model Y", duty: "free", robotaxi: true },
-];
+const DEFAULT_DRIVERS: DemoDriver[] = CREW.map((member) => ({
+  id: member.id,
+  name: member.name,
+  car: member.car,
+  duty: CREW_DEFAULT_DUTY[member.id] ?? "free",
+  robotaxi: member.robotaxi === true,
+}));
 
 type DriverFile = {
   drivers: DemoDriver[];
@@ -276,6 +278,18 @@ export function prepareRosterForRun() {
   });
 
   return pickFreeDriver();
+}
+
+/** Light the crew board for a booking that has not picked a driver yet. Does not reload the phones. */
+export function noteLiveRide(rideId: string) {
+  const data = readFile();
+  if (data.runRideId === rideId && data.runStartedAt) return;
+  writeFile({
+    ...data,
+    assignedDriverId: null,
+    runStartedAt: new Date().toISOString(),
+    runRideId: rideId,
+  });
 }
 
 /** A real booking should light the board, not only the scripted Run button. */

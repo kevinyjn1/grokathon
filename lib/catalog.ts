@@ -1,4 +1,5 @@
 import approved from "@/data/routes.json";
+import { CREW } from "@/lib/crew";
 import { densifyRoadLine } from "@/lib/road-line";
 import type { DriverProfile, RouteRecord, Soundtrack } from "@/lib/types";
 
@@ -144,12 +145,6 @@ export const soundtracks: Soundtrack[] = [
   { soundtrackId: "window-down", name: "Window Down", moods: ["bright"] },
 ];
 
-export const drivers: DriverProfile[] = [
-  { name: "Maya", car: "Volvo XC60" },
-  { name: "Jordan", car: "Subaru Outback" },
-  { name: "Alex", car: "Model Y" },
-];
-
 export function getRoute(routeId: string | null | undefined) {
   if (!routeId) return null;
   const approvedHit = approvedRoutes.find((route) => route.routeId === routeId);
@@ -177,9 +172,10 @@ export function getSoundtrack(soundtrackId: string | null | undefined) {
   return soundtracks.find((track) => track.soundtrackId === soundtrackId) ?? null;
 }
 
-export function getDriver(name: string | null | undefined) {
+export function getDriver(name: string | null | undefined): DriverProfile | null {
   if (!name) return null;
-  return drivers.find((driver) => driver.name === name) ?? null;
+  const hit = CREW.find((driver) => driver.name === name);
+  return hit ? { name: hit.name, car: hit.car } : null;
 }
 
 export function destinationLabel(destination: string | null | undefined) {

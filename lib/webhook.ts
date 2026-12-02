@@ -33,6 +33,24 @@ export function intakeInstructions(base: string, rideId: string) {
   ].join(" ");
 }
 
+export function intakeRequestInstructions(base: string, rideId: string) {
+  return [
+    "Pick one routeId from options. That list is every road that can serve this pickup and destination.",
+    "reason is one sentence the rider will read. Say why this road fits their mood and who is riding.",
+    `POST ${base}/api/rides/${rideId}/road {"routeId","reason"}.`,
+    "Send header X-Agent-Key.",
+  ].join(" ");
+}
+
+export function dispatchRequestInstructions(base: string, rideId: string) {
+  return [
+    "Assign one driverName from freeDrivers and one soundtrackId from soundtracks.",
+    "brief is one sentence for the driver. pickupTime is a short clock time such as 6:55 PM.",
+    `POST ${base}/api/rides/${rideId}/plan {"driverName","soundtrackId","brief","pickupTime"}.`,
+    "Send header X-Agent-Key.",
+  ].join(" ");
+}
+
 export function dispatchInstructions(base: string, rideId: string) {
   return [
     "Pick the scenic road from mood and persona.",
@@ -56,6 +74,18 @@ export function webhookSummary(payload: { event?: string; [key: string]: unknown
     const missing = Array.isArray(payload.missing) ? payload.missing.map(String) : [];
     const need = missing.length > 0 ? ` · still needs ${missing.join(", ")}` : "";
     return `“${text}”${need}`;
+  }
+  if (payload.event === "intake.request") {
+    const ride = asRecord(payload.ride);
+    const pickup = typeof ride?.pickup === "string" ? ride.pickup : "pickup";
+    const destination = typeof ride?.destination === "string" ? ride.destination : "destination";
+    return `${pickup} → ${destination}`;
+  }
+  if (payload.event === "dispatch.requested") {
+    const ride = asRecord(payload.ride);
+    const routeName = typeof ride?.routeName === "string" ? ride.routeName : "road";
+    const destination = typeof ride?.destination === "string" ? ride.destination : "destination";
+    return `${routeName} · ${destination}`;
   }
   if (payload.event === "dispatch.filed") {
     const ride = asRecord(payload.ride);

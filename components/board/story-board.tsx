@@ -50,6 +50,7 @@ const EMPTY: DemoState = {
   iframeBump: 0,
   reasoning: null,
   ridePhase: null,
+  riderBooking: false,
 };
 
 function ago(iso: string | null) {
@@ -67,9 +68,9 @@ type FlowMode = "idle" | "absent" | "waiting" | "grok" | "builtin" | "sent" | "f
 function stepMode(step: DemoWorkflowStep): StepMode {
   if (step.id.endsWith("-0") && step.detail === "failed") return "failed";
   if (step.state === "todo") return "idle";
-  if (step.id.endsWith("-0") && step.state === "done") return "sent";
   if (step.state === "active") return "waiting";
   if (step.scripted) return "builtin";
+  if (step.id.endsWith("-0") && step.state === "done") return "sent";
   if (step.state === "done") return "grok";
   return "idle";
 }
@@ -78,7 +79,7 @@ function stepTag(mode: StepMode) {
   if (mode === "sent") return "Sent";
   if (mode === "failed") return "Did not succeed";
   if (mode === "waiting") return "Waiting on Grok";
-  if (mode === "builtin") return "Built-in plan";
+  if (mode === "builtin") return "Fallback";
   if (mode === "grok") return "Grok";
   return null;
 }
@@ -98,7 +99,7 @@ function flowMode(flow: DemoWorkflow, started: boolean): FlowMode {
 function flowStatus(mode: FlowMode) {
   if (mode === "waiting") return "Waiting on Grok";
   if (mode === "grok") return "Grok";
-  if (mode === "builtin") return "Built-in plan";
+  if (mode === "builtin") return "Fallback";
   if (mode === "sent") return "Sent";
   if (mode === "failed") return "Did not succeed";
   if (mode === "absent") return "Not sent";
@@ -112,12 +113,14 @@ function flowNote(flow: DemoWorkflow, started: boolean) {
   if (steps[0]?.detail === "failed" && restTodo) return "The webhook did not succeed.";
   if (steps.every((step) => step.state === "todo")) {
     return flow.id === "intake"
-      ? "Not sent on this ride. Intake runs when a rider writes in."
-      : "Not sent on this ride. Dispatch runs when a ride is filed.";
+      ? "Not sent on this ride. Intake runs when the rider finishes who is riding."
+      : "Not sent on this ride. Dispatch runs when the rider confirms.";
   }
   if (steps.some((step) => step.state === "active")) return "Waiting on Grok.";
-  if (steps.some((step) => step.scripted)) return "Built-in plan. A Grok callback replaces this line.";
-  if (steps.some((step) => step.state === "done" && !step.scripted && !step.id.endsWith("-0"))) return "From Grok's callback.";
+  const mark = steps.map((step) => step.detail).find((detail) => detail === "Fallback" || detail?.startsWith("Grok ·"));
+  if (mark) return mark;
+  if (steps.some((step) => step.scripted)) return "Fallback";
+  if (steps.some((step) => step.state === "done" && !step.scripted && !step.id.endsWith("-0"))) return "Grok";
   if (steps[0]?.state === "done") return "Webhook sent. Waiting on Grok.";
   return null;
 }
@@ -221,8 +224,11 @@ export function StoryBoard() {
   }
 
   const riderSrc = useMemo(
-    () => (state.rideId ? `/ride?id=${state.rideId}&embed=1&shoot=1` : "/ride?new=1&embed=1&shoot=1"),
-    [state.rideId],
+    () =>
+      state.rideId && !state.riderBooking
+        ? `/ride?id=${state.rideId}&embed=1&shoot=1`
+        : "/ride?new=1&embed=1&shoot=1",
+    [state.rideId, state.riderBooking],
   );
   const driverSrc = useMemo(() => {
     const held = state.rideId && state.ridePhase && state.ridePhase !== "requested";
@@ -237,12 +243,12 @@ export function StoryBoard() {
     flow.steps.some((step) => step.state === "done" && !step.scripted && !step.id.endsWith("-0")),
   );
   const builtin = state.workflows.some((flow) => flow.steps.some((step) => step.scripted));
-  const pill = !started ? null : waiting ? "Waiting on Grok" : grokAnswer ? "Grok" : builtin ? "Built-in plan" : null;
+  const pill = !started ? null : waiting ? "Waiting on Grok" : grokAnswer ? "Grok" : builtin ? "Fallback" : null;
   const status = state.rideStatus.filter((item) =>
     ["requested", "assigned", "on_way", "riding", "done"].includes(item.key),
   );
   const destination = state.rideLabel?.split("→").pop()?.trim() || state.reasoning?.why || "No ride yet";
-  const fareDetail = dispatch?.steps.find((step) => step.id === "dispatch-3")?.detail ?? null;
+  const fareDetail = dispatch?.steps.map((step) => step.detail).find((detail) => detail?.startsWith("$")) ?? null;
   const fare = fareDetail?.startsWith("$") ? fareDetail : null;
   const selectedRoad = state.reasoning?.options.find((option) => option.selected) ?? null;
   const road = selectedRoad ? `${selectedRoad.label}${selectedRoad.detail ? ` · ${selectedRoad.detail}` : ""}` : "—";
@@ -255,13 +261,8 @@ export function StoryBoard() {
   );
   const dispatchBuiltin = Boolean(dispatch?.steps.some((step) => step.scripted));
   const dispatchWaiting = Boolean(dispatch?.steps.some((step) => step.state === "active"));
-  const resultNote = dispatchGrok
-    ? "From Grok's callback."
-    : dispatchBuiltin
-      ? "Built-in plan. A Grok callback replaces this line."
-      : dispatchWaiting
-        ? "Waiting on Grok."
-        : null;
+  const resultNote = dispatch?.steps.find((step) => step.detail === "Fallback" || step.detail?.startsWith("Grok ·"))?.detail
+    ?? (dispatchWaiting ? "Waiting on Grok." : dispatchGrok ? "Grok" : dispatchBuiltin ? "Fallback" : null);
 
   return (
     <div className="board">
@@ -312,8 +313,8 @@ export function StoryBoard() {
                 <h2>{state.rideLabel || "Waiting for a rider"}</h2>
                 <p>
                   {started
-                    ? `Booked ${ago(state.startedAt)}. Workflow 1 is intake. Workflow 2 is dispatch.`
-                    : "No ride booked. Workflow 1 intake and workflow 2 dispatch wait until a rider books."}
+                    ? `Booked ${ago(state.startedAt)}.`
+                    : "No ride booked. Intake and dispatch wait until a rider books."}
                 </p>
               </div>
               {pill ? <span className="board-pill" data-mode={waiting || grokAnswer ? "live" : "builtin"}>{pill}</span> : null}
