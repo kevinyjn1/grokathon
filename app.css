@@ -933,16 +933,21 @@ body.stage-page {
   background: #fff; border-radius: 24px 24px 0 0;
   box-shadow: 0 -6px 24px rgba(18, 36, 31, 0.12);
   display: flex; flex-direction: column; max-height: 440px;
-  padding: 0 16px 12px;
+  padding: 0 16px 12px; overflow: hidden;
 }
 .grabber {
-  width: 36px; height: 4px; border-radius: 2px; background: #d5dfd8;
-  margin: 8px auto 8px; touch-action: none; cursor: grab;
+  position: relative; z-index: 2; flex: none;
+  width: calc(100% + 32px); height: 44px; margin: 0 -16px;
+  background: transparent; touch-action: none; cursor: grab;
+}
+.grabber::before {
+  content: ""; position: absolute; left: 50%; top: 20px; width: 36px; height: 4px;
+  margin-left: -18px; border-radius: 2px; background: #d5dfd8;
 }
 .center-pin {
-  position: absolute; z-index: 3; width: 22px; height: 22px; margin: -22px 0 0 -11px;
-  border-radius: 11px 11px 11px 0; background: var(--green); transform: rotate(-45deg);
-  box-shadow: var(--shadow-card); pointer-events: none;
+  position: absolute; z-index: 3; left: 50%; top: 50%; width: 22px; height: 22px;
+  margin: -22px 0 0 -11px; border-radius: 11px 11px 11px 0; background: var(--green);
+  transform: rotate(-45deg); box-shadow: var(--shadow-card); pointer-events: none;
 }
 .text-btn {
   display: block; margin: 8px auto 0; border: 0; background: transparent;

@@ -51,7 +51,6 @@ def job_view(ride):
     """A booked ride for the board. Planning rides stay off it. The path is for the driver's map."""
     if ride["status"] in {"planning", "asking", "choosing"}:
         return None
-    from places import place_by_id
     from routing import route_leg, route_via
 
     body = present(ride, crew=True)
@@ -61,13 +60,11 @@ def job_view(ride):
     dest = (ride["dest_lat"], ride["dest_lng"])
     body["pickupPoint"] = {"lat": origin[0], "lng": origin[1]}
     body["destinationPoint"] = {"lat": dest[0], "lng": dest[1]}
+    from plan import route_points
+
     chosen = body.get("chosen")
     option = next((item for item in body.get("options") or [] if item.get("name") == chosen), None)
-    vias = []
-    for place_id in (option or {}).get("via") or []:
-        place = place_by_id(place_id)
-        if place:
-            vias.append((place["via"]["lat"], place["via"]["lng"]))
+    vias = route_points(option or {})
     routed = route_via(origin, vias, dest) if vias else route_leg(origin, dest)
     line = (routed or {}).get("line") or []
     body["path"] = [{"lat": lat, "lng": lng} for lat, lng in line]

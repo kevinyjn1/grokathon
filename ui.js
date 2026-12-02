@@ -9,6 +9,42 @@
     }[ch]));
   }
 
+  function placeLabel(pinX, pinY, labelW, labelH, mapW, mapH, pinR, blocks) {
+    const gap = 6;
+    const margin = 8;
+    const radius = pinR || 8;
+    function hits(left, top) {
+      const right = left + labelW;
+      const bottom = top + labelH;
+      if (left < margin || top < margin || right > mapW - margin || bottom > mapH - margin) return true;
+      return (blocks || []).some(function (box) {
+        return right > box.left && left < box.right && bottom > box.top && top < box.bottom;
+      });
+    }
+    const roomRight = mapW - (pinX + radius + gap) - margin;
+    const roomLeft = pinX - radius - gap - margin;
+    const preferRight = roomRight >= roomLeft;
+    const sides = preferRight
+      ? [pinX + radius + gap, pinX - radius - gap - labelW]
+      : [pinX - radius - gap - labelW, pinX + radius + gap];
+    const maxTop = Math.max(margin, mapH - labelH - margin);
+    let top = pinY - labelH / 2;
+    top = Math.max(margin, Math.min(top, maxTop));
+    for (let index = 0; index < sides.length; index += 1) {
+      const left = sides[index];
+      if (!hits(left, top)) return { left: left, top: top };
+      for (let shift = 4; shift < mapH; shift += 4) {
+        const down = Math.min(maxTop, top + shift);
+        if (!hits(left, down)) return { left: left, top: down };
+        const up = Math.max(margin, top - shift);
+        if (!hits(left, up)) return { left: left, top: up };
+      }
+    }
+    let left = preferRight ? sides[0] : sides[0];
+    left = Math.max(margin, Math.min(left, Math.max(margin, mapW - labelW - margin)));
+    return { left: left, top: top };
+  }
+
   function duration(value) {
     const number = Math.max(0, Math.round(Number(value) || 0));
     return number === 1 ? "1 minute" : `${number} minutes`;
@@ -327,7 +363,7 @@
   }
 
   window.Desk = {
-    clean, money, age, clockNow, runId, reduced, strip, duration, extraTime,
+    clean, money, age, clockNow, runId, reduced, strip, duration, extraTime, placeLabel,
     prepareSpeech, speechParts, fetchClip, unlockAudio, playBlob, fallbackUtterance,
     mountLaunch, launchReady, launchFail,
   };

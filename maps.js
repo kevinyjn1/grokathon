@@ -161,9 +161,12 @@
         map.addListener("idle", function () { if (onIdle) onIdle(); });
         const box = document.getElementById("gmap");
         if (box) {
-          box.addEventListener("touchstart", function (event) {
-            if (!flying && event.touches && event.touches.length > 1) riderMoved = true;
-          }, { passive: true });
+        box.addEventListener("touchstart", function (event) {
+          if (!flying && event.touches && event.touches.length > 1) {
+            riderMoved = true;
+            if (onMove) onMove();
+          }
+        }, { passive: true });
         }
         resolve(true);
       }).catch(function () {
@@ -224,21 +227,25 @@
     Label.prototype.draw = function () {
       const point = this.getProjection().fromLatLngToDivPixel(this.position);
       if (!point || !this.el || !map) return;
-      const width = this.el.offsetWidth || 60;
-      const height = this.el.offsetHeight || 22;
+      const width = this.el.offsetWidth;
+      const height = this.el.offsetHeight;
+      if (!width || !height) {
+        if (!this.waiting) {
+          this.waiting = true;
+          const self = this;
+          requestAnimationFrame(function () { self.waiting = false; self.draw(); });
+        }
+        return;
+      }
       const box = map.getDiv();
       const mapW = box.clientWidth || 0;
       const mapH = box.clientHeight || 0;
-      const gap = 10;
-      const margin = 8;
-      const roomRight = mapW - point.x - gap - margin;
-      const roomLeft = point.x - gap - margin;
-      let left = roomRight >= width || roomRight >= roomLeft ? point.x + gap : point.x - gap - width;
-      let top = point.y - height / 2;
-      left = Math.max(margin, Math.min(left, Math.max(margin, mapW - width - margin)));
-      top = Math.max(margin, Math.min(top, Math.max(margin, mapH - height - margin)));
-      this.el.style.left = left + "px";
-      this.el.style.top = top + "px";
+      const blocks = window.labelBlocks ? labelBlocks(box) : [];
+      const spot = window.Desk && Desk.placeLabel
+        ? Desk.placeLabel(point.x, point.y, width, height, mapW, mapH, 12, blocks)
+        : { left: point.x + 18, top: point.y - height / 2 };
+      this.el.style.left = spot.left + "px";
+      this.el.style.top = spot.top + "px";
     };
     Label.prototype.onRemove = function () {
       if (this.el) this.el.remove();

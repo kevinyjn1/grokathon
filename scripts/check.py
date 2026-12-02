@@ -461,6 +461,7 @@ def run_cases(customer, crew, public_port):
         ("body limits", body_limits),
         ("callback port", callback_port),
         ("new flow", new_flow),
+        ("repair answer", repair_answers),
     ):
         try:
             fn(customer, crew)
@@ -2005,6 +2006,129 @@ def _ride_points():
     assert any(item["name"] == "The bridge" for item in body["options"]), body
 
 
+def repair_answers(customer, crew):
+    """Grok's places are repaired before a refusal. Only an unreadable answer is sent back."""
+    from places import place_by_id
+    from plan import decide
+    from routing import bad_place_ids, remember_leg
+
+    gallup = place_by_id("gallup")
+    huron = place_by_id("huron-parkway")
+    gpts = [(item["lat"], item["lng"]) for item in gallup["vias"]]
+    hpts = [(item["lat"], item["lng"]) for item in huron["vias"]]
+    assert len(gpts) >= 2 and len(hpts) >= 2, (len(gpts), len(hpts))
+    origin = (42.25001, -83.76001)
+    dest = (42.26001, -83.70001)
+    direct = "I can only offer the direct drive right now."
+
+    def trip():
+        return {
+            "id": "ride_repair",
+            "pickup_lat": origin[0],
+            "pickup_lng": origin[1],
+            "dest_lat": dest[0],
+            "dest_lng": dest[1],
+            "direct_minutes": 10,
+            "spare_minutes": 20,
+            "mood": "Calm",
+            "talk": "Silence",
+            "places_json": json.dumps([
+                {"id": "gallup", "point": {"lat": gpts[0][0], "lng": gpts[0][1]}},
+                {"id": "huron-parkway", "point": {"lat": hpts[0][0], "lng": hpts[0][1]}},
+            ]),
+        }
+
+    def plan(options, recommend):
+        return {
+            "rideId": "ride_repair",
+            "answer": "options",
+            "understood": {"spareMinutes": 20, "mood": "Calm", "talk": "Silence"},
+            "options": [{"name": "Straight there", "via": [], "pitch": "Straight to the door."}] + options,
+            "recommend": recommend,
+            "reason": "This is the one I would take.",
+            "checked": [],
+            "remembered": "",
+            "urgent": False,
+        }
+
+    def turn(a, b):
+        remember_leg(a, b, 400, 2000, [a, (a[0] + 0.004, a[1]), a, b])
+
+    def straight(a, b, seconds=360):
+        remember_leg(a, b, seconds, 2000, [a, b])
+
+    straight(origin, dest, 600)
+    turn(origin, gpts[0])
+    turn(gpts[0], dest)
+    straight(origin, gpts[1], 400)
+    straight(gpts[1], dest, 400)
+    kind, payload = decide(trip(), plan(
+        [{"name": "The park", "via": ["gallup"], "pitch": "Grok wrote this pitch."}],
+        "The park",
+    ))
+    assert kind == "options", (kind, payload)
+    park = next(item for item in payload["options"] if item["name"] == "The park")
+    assert park["pitch"] == "Grok wrote this pitch.", park["pitch"]
+    assert park["via"] == ["gallup"] and abs(park["points"][0]["lat"] - gpts[1][0]) < 1e-6
+    assert payload["recommend"] == "The park" and park["extraMinutes"] >= 2
+
+    for point in gpts:
+        turn(origin, point)
+        turn(point, dest)
+    kind, payload = decide(trip(), plan(
+        [{"name": "The park", "via": ["gallup"], "pitch": "Grok wrote this pitch."}],
+        "The park",
+    ))
+    assert kind == "options" and payload["reason"] == direct, (kind, payload)
+    assert [item["name"] for item in payload["options"]] == ["Straight there"]
+    assert "gallup" in bad_place_ids(origin, dest)
+
+    for point in hpts:
+        straight(origin, point, 400)
+        straight(point, dest, 400)
+    kind, payload = decide(trip(), plan(
+        [{"name": "Both", "via": ["gallup", "huron-parkway"], "pitch": "Grok wrote both."}],
+        "Both",
+    ))
+    both = next(item for item in payload["options"] if item["name"] == "Both")
+    expect = huron["line"].strip()
+    if not expect.endswith("."):
+        expect += "."
+    assert both["via"] == ["huron-parkway"] and both["pitch"] == expect, both
+    assert payload["recommend"] == "Both"
+
+    kind, payload = decide(trip(), plan(
+        [
+            {"name": "The park", "via": ["gallup"], "pitch": "Park pitch."},
+            {"name": "The bridge", "via": ["huron-parkway"], "pitch": "Bridge pitch."},
+        ],
+        "The park",
+    ))
+    names = [item["name"] for item in payload["options"]]
+    assert names == ["Straight there", "The bridge"], names
+    assert payload["recommend"] == "The bridge"
+    assert next(item["pitch"] for item in payload["options"] if item["name"] == "The bridge") == "Bridge pitch."
+
+    short_o, short_d = (42.25111, -83.76111), (42.26111, -83.70111)
+    straight(short_o, short_d, 600)
+    straight(short_o, gpts[0], 300)
+    straight(gpts[0], short_d, 300)
+    brief = trip()
+    brief["pickup_lat"], brief["pickup_lng"] = short_o
+    brief["dest_lat"], brief["dest_lng"] = short_d
+    kind, payload = decide(brief, plan(
+        [{"name": "The park", "via": ["gallup"], "pitch": "Too short."}],
+        "The park",
+    ))
+    assert kind == "options" and payload["reason"] == direct, payload
+    assert [item["name"] for item in payload["options"]] == ["Straight there"]
+    assert "gallup" not in bad_place_ids(short_o, short_d)
+
+    assert decide(trip(), None)[0] == "refuse"
+    assert decide(trip(), {"rideId": "ride_repair", "answer": "options"})[0] == "refuse"
+    print("pass repair answer")
+
+
 def new_flow(customer, crew):
     from places import DUDERSTADT, ROSS, scenic
     from pretend import PLAN_SECONDS, build_plan
@@ -2102,10 +2226,10 @@ def new_flow(customer, crew):
     try:
         bad = _options(intake, "The river road", ["union"])
         status, reply = post(intake["callbackUrl"], bad)
-        assert status == 400 and "The river road" in reply["error"] and "extra minutes" in reply["error"], reply
-        good = answer(intake, "direct", False)
-        status, reply = post(intake["callbackUrl"], good)
         assert status == 200, (status, reply)
+        ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+        assert any(item["name"] == "The river road" for item in ride["options"]), ride["options"]
+        assert ride["recommend"] == "The river road", ride["recommend"]
     finally:
         remember_leg(ROSS, point, 150, 1200, [ROSS, point])
 
@@ -2116,7 +2240,10 @@ def new_flow(customer, crew):
     try:
         bad = _options(intake, "The river road", ["union"])
         status, reply = post(intake["callbackUrl"], bad)
-        assert status == 400 and "turn around" in reply["error"] and "The river road" in reply["error"], reply
+        assert status == 200, (status, reply)
+        ride = call("GET", f"{customer}/api/rides/{ride_id}")[1]
+        assert [item["name"] for item in ride["options"]] == ["Straight there"], ride["options"]
+        assert ride["reason"] == "I can only offer the direct drive right now.", ride["reason"]
     finally:
         remember_leg(ROSS, point, 150, 1200, [ROSS, point])
 

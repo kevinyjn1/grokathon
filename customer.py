@@ -309,22 +309,21 @@ def decorate(ride):
     body["directPath"] = _path(direct)
     spots = []
     seen = set()
+    from plan import route_points
+
     for option in body.get("options") or []:
-        vias = []
-        for place_id in option.get("via") or []:
+        vias = route_points(option)
+        for place_id, point in zip(option.get("via") or [], vias):
             place = place_by_id(place_id)
-            if not place:
-                continue
-            vias.append((place["via"]["lat"], place["via"]["lng"]))
-            if place_id in seen:
+            if not place or place_id in seen:
                 continue
             seen.add(place_id)
             spots.append(
                 {
                     "id": place["id"],
                     "name": place["name"],
-                    "lat": place["via"]["lat"],
-                    "lng": place["via"]["lng"],
+                    "lat": point[0],
+                    "lng": point[1],
                     "lookAt": place.get("lookAt"),
                     "photo": place.get("photo"),
                 }

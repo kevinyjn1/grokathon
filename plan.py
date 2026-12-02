@@ -3,7 +3,7 @@
 import json
 
 from office import refusal, whole_minutes
-from places import MAP_DOWN, SOURCES, place_by_id
+from places import MAP_DOWN, SOURCES, place_by_id, road_points
 from pricing import fare
 from routing import remember_bad_places, route_leg, route_via
 
@@ -162,69 +162,146 @@ def _said(ride):
     return data if isinstance(data, dict) else {}
 
 
+TURN = 150
+DIRECT_ONLY = "I can only offer the direct drive right now."
+
+
+def _same_point(left, right):
+    return abs(left[0] - right[0]) < 1e-5 and abs(left[1] - right[1]) < 1e-5
+
+
+def _place_points(ride, place_id):
+    """The ride's road point first, then the place's other points."""
+    place = place_by_id(place_id)
+    ordered = []
+    chosen = _ride_point(ride, place_id)
+    if chosen:
+        ordered.append(chosen)
+    for point in road_points(place) if place else []:
+        if not any(_same_point(point, item) for item in ordered):
+            ordered.append(point)
+    return ordered
+
+
+def _pitch_from(place_ids):
+    """One sentence from the lines of the places still on the option."""
+    bits = []
+    for place_id in place_ids:
+        place = place_by_id(place_id)
+        line = ((place or {}).get("line") or "").strip().rstrip(".")
+        if line:
+            bits.append(line)
+    if not bits:
+        return "A longer way through town."
+    if len(bits) == 1:
+        text = bits[0]
+        return text[:1].upper() + text[1:] + "."
+    head = bits[0]
+    head = head[:1].upper() + head[1:]
+    tail = [bit[:1].lower() + bit[1:] for bit in bits[1:]]
+    if len(tail) == 1:
+        return f"{head}, and {tail[0]}."
+    return f"{head}, {', '.join(tail[:-1])}, and {tail[-1]}."
+
+
+def _fit_places(ride, place_ids, origin, dest):
+    """Drop a place when every road point turns the car around. Return kept ids, points, and whether any place was removed."""
+    kept = []
+    chosen = []
+    removed = False
+    for place_id in place_ids:
+        points = _place_points(ride, place_id)
+        winner = None
+        turned = False
+        for point in points:
+            routed = route_via(origin, chosen + [point], dest)
+            if not routed:
+                continue
+            if routed["doubled"] > TURN:
+                turned = True
+                continue
+            winner = point
+            break
+        if winner is None:
+            removed = True
+            if turned:
+                remember_bad_places(origin, dest, [place_id])
+            continue
+        kept.append(place_id)
+        chosen.append(winner)
+    return kept, chosen, removed
+
+
+def route_points(option):
+    """The road points the repair kept. The catalog point is the fallback."""
+    if not isinstance(option, dict):
+        return []
+    raw = option.get("points") or []
+    vias = option.get("via") or []
+    if len(raw) == len(vias):
+        found = []
+        for item in raw:
+            if isinstance(item, dict) and item.get("lat") is not None and item.get("lng") is not None:
+                found.append((item["lat"], item["lng"]))
+        if len(found) == len(vias):
+            return found
+    found = []
+    for place_id in vias:
+        place = place_by_id(place_id)
+        if place and place.get("via"):
+            found.append((place["via"]["lat"], place["via"]["lng"]))
+    return found
+
+
 def _route(ride, body):
     origin = (ride["pickup_lat"], ride["pickup_lng"])
     dest = (ride["dest_lat"], ride["dest_lng"])
     direct_minutes = int(ride["direct_minutes"])
-    spare = int(body["understood"]["spareMinutes"])
     kept = []
     for option in body["options"]:
         name = option["name"].strip()
+        pitch = option["pitch"].strip()
         if not option["via"]:
             leg = route_leg(origin, dest)
             if not leg:
                 return "fail", MAP_DOWN
             routed = {
-                "minutes": max(1, int(round(leg["seconds"] / 60))) if leg["seconds"] else 0,
+                "minutes": direct_minutes,
                 "kilometres": round(leg["meters"] / 1000, 2),
                 "doubled": 0,
             }
-            # The direct leg is the baseline, so it does not count as extra.
-            routed["minutes"] = direct_minutes
             extra = 0
+            via = []
+            points = []
         else:
-            vias = []
-            for place_id in option["via"]:
-                point = _ride_point(ride, place_id)
-                if point is None:
-                    return "refuse", f"{place_id} was not in the places sent. Use only those ids."
-                vias.append(point)
-            routed = route_via(origin, vias, dest)
-            if not routed:
+            via, points, removed = _fit_places(ride, list(option["via"]), origin, dest)
+            if not via:
                 continue
-            if routed["doubled"] > 150:
-                where = place_by_id(option["via"][0])
-                spot = where["name"] if where else option["via"][0]
-                remember_bad_places(origin, dest, option["via"])
-                return "refuse", (
-                    f"{name} has to turn around at {spot}. Use another place or another order."
-                )
+            routed = route_via(origin, points, dest)
+            if not routed or routed["doubled"] > TURN:
+                continue
             extra = routed["minutes"] - direct_minutes
             if extra < 0:
                 extra = 0
             if extra < 2:
-                return "refuse", (
-                    "This option is the direct drive under another name. "
-                    "Use places that add at least 3 minutes."
-                )
-            if extra > spare + 2:
-                return "refuse", (
-                    f"{name} takes {extra} extra minutes and the rider has {spare}. "
-                    "Use places with a smaller detour or drop it."
-                )
+                continue
+            if removed:
+                pitch = _pitch_from(via)
         names = []
-        for place_id in option["via"]:
+        for place_id in via:
             place = place_by_id(place_id)
             names.append(place["name"] if place else place_id)
         price = fare(direct_minutes, extra)
-        line = f"{routed['minutes']} minutes" if extra == 0 else (
-            f"{routed['minutes']} minutes, {extra} more than the direct drive"
-        )
+        if extra == 0:
+            line = f"{routed['minutes']} minutes"
+        else:
+            line = f"{routed['minutes']} minutes, {extra} more than the direct drive"
         kept.append(
             {
                 "name": name,
-                "pitch": option["pitch"].strip(),
-                "via": list(option["via"]),
+                "pitch": pitch,
+                "via": via,
+                "points": [{"lat": lat, "lng": lng} for lat, lng in points],
                 "places": names,
                 "minutes": routed["minutes"],
                 "extraMinutes": extra,
@@ -235,14 +312,18 @@ def _route(ride, body):
         )
     if not kept:
         return "fail", MAP_DOWN
-    recommend = body["recommend"]
-    if recommend not in {item["name"] for item in kept}:
-        direct = next(item["name"] for item in kept if not item["via"])
-        recommend = direct
+    names = [item["name"] for item in kept]
+    recommend = body["recommend"] if body["recommend"] in names else ""
+    if not recommend:
+        scenic = next((item["name"] for item in kept if item["via"]), "")
+        recommend = scenic or next(item["name"] for item in kept if not item["via"])
+    reason = body["reason"].strip()
+    if not any(item["via"] for item in kept):
+        reason = DIRECT_ONLY
     return "options", {
         "options": kept,
         "recommend": recommend,
-        "reason": body["reason"].strip(),
+        "reason": reason,
         "checked": body.get("checked") or [],
         "remembered": body.get("remembered") or "",
         "urgent": bool(body["urgent"]),

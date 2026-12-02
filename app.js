@@ -22,6 +22,7 @@ let searching = false;
 let editing = "dest";
 let placing = "";
 let centerPick = false;
+let mapMoved = false;
 let centerNamed = null;
 let movingMap = false;
 let sheetLow = false;
@@ -690,7 +691,7 @@ function sizeSheet() {
   const bar = document.getElementById("answer");
   const foot = sheetFoot();
   if (searching || !sheet || sheet.hidden) return;
-  const grab = 20;
+  const grab = 44;
   const pad = 12;
   const barH = bar.hidden ? 0 : 12 + bar.offsetHeight;
   const footH = foot ? foot.offsetHeight : 0;
@@ -709,6 +710,13 @@ function sizeSheet() {
     const node = document.getElementById(id);
     if (node) node.style.bottom = next + "px";
   });
+  const pin = document.getElementById("center-pin");
+  const view = document.getElementById("view");
+  if (pin && view) {
+    const visible = Math.max(0, view.clientHeight - next);
+    pin.style.left = "50%";
+    pin.style.top = (visible / 2) + "px";
+  }
   if (window.LongMap && LongMap.cover) LongMap.cover();
 }
 
@@ -932,15 +940,20 @@ function paintResults() {
   box.appendChild(listRow(script.setOnMap, script.setOnMapDetail, function () { armMap(); }, mapIcon()));
 }
 
+function aimCopy() {
+  return placing === "start" ? script.movePickup : script.moveDest;
+}
+
 function armMap() {
   placing = editing;
   centerPick = true;
+  mapMoved = false;
   centerNamed = null;
   movingMap = true;
   searching = false;
   document.getElementById("search").hidden = true;
   document.getElementById("sheet").hidden = false;
-  setSentence(placing === "start" ? script.movePickup : script.moveDest, "");
+  setSentence(aimCopy(), "");
   const pin = document.getElementById("center-pin");
   if (pin) pin.hidden = false;
   if (window.LongMap && LongMap.aiming) LongMap.aiming(true);
@@ -1228,7 +1241,25 @@ function addPlainPin(svg, x, y, filled) {
   svg.appendChild(dot);
 }
 
-function addPlainLabel(svg, x, y, text, w, h) {
+function labelBlocks(host) {
+  const origin = host.getBoundingClientRect();
+  const blocks = [];
+  ["speaker", "locate", "view-chip", "place-chip"].forEach(function (id) {
+    const node = document.getElementById(id);
+    if (!node || node.hidden) return;
+    const box = node.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    blocks.push({
+      left: box.left - origin.left,
+      top: box.top - origin.top,
+      right: box.right - origin.left,
+      bottom: box.bottom - origin.top,
+    });
+  });
+  return blocks;
+}
+
+function addPlainLabel(svg, x, y, text, w, h, pinR) {
   if (!text) return;
   const group = svgEl("g");
   const label = svgEl("text");
@@ -1242,19 +1273,17 @@ function addPlainLabel(svg, x, y, text, w, h) {
   const box = label.getBBox();
   const lw = box.width + 12;
   const lh = box.height + 6;
-  const gap = 10;
-  const margin = 8;
-  const roomRight = w - x - gap - margin;
-  const roomLeft = x - gap - margin;
-  let left = roomRight >= lw || roomRight >= roomLeft ? x + gap : x - gap - lw;
-  let top = y - lh / 2;
-  left = Math.max(margin, Math.min(left, Math.max(margin, w - lw - margin)));
-  top = Math.max(margin, Math.min(top, Math.max(margin, h - lh - margin)));
+  const host = svg.parentNode || svg;
+  const spot = window.Desk && Desk.placeLabel
+    ? Desk.placeLabel(x, y, lw, lh, w, h, pinR || 8, labelBlocks(host))
+    : { left: x + (pinR || 8) + 6, top: y - lh / 2 };
+  const left = spot.left;
+  const top = spot.top;
   const rect = svgEl("rect");
   rect.setAttribute("x", left.toFixed(1));
   rect.setAttribute("y", top.toFixed(1));
-  rect.setAttribute("width", (box.width + 12).toFixed(1));
-  rect.setAttribute("height", (box.height + 6).toFixed(1));
+  rect.setAttribute("width", lw.toFixed(1));
+  rect.setAttribute("height", lh.toFixed(1));
   rect.setAttribute("rx", "8");
   rect.setAttribute("fill", "#ffffff");
   label.setAttribute("x", (left + 6).toFixed(1));
@@ -1322,17 +1351,17 @@ function paintPlain(spec, partial) {
   (spec.places || []).forEach(function (place) {
     const at = project.xy(place);
     addPlainPin(svg, at[0], at[1], "place");
-    addPlainLabel(svg, at[0], at[1], place.name || "", w, h);
+    addPlainLabel(svg, at[0], at[1], place.name || "", w, h, 5);
   });
   if (spec.pickup) {
     const at = project.xy(spec.pickup);
     addPlainPin(svg, at[0], at[1], false);
-    addPlainLabel(svg, at[0], at[1], spec.pickupName || "", w, h);
+    addPlainLabel(svg, at[0], at[1], spec.pickupName || "", w, h, 11);
   }
   if (spec.destination) {
     const at = project.xy(spec.destination);
     addPlainPin(svg, at[0], at[1], true);
-    addPlainLabel(svg, at[0], at[1], spec.destinationName || "", w, h);
+    addPlainLabel(svg, at[0], at[1], spec.destinationName || "", w, h, 11);
   }
   if (!partial && spec.driver) {
     const at = project.xy(spec.driver);
@@ -1472,7 +1501,9 @@ function render() {
     mode = destination ? "quote" : "where";
   } else if (centerPick) {
     mode = placing === "dest" && destination ? "quote" : (destination ? "quote" : "where");
-    mainButton(placing === "start" ? script.setPickup : script.setDest, confirmCenter);
+    if (mapMoved && centerNamed && !movingMap) {
+      mainButton(placing === "start" ? script.setPickup : script.setDest, confirmCenter);
+    }
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "text-btn";
@@ -2274,8 +2305,16 @@ function bindSheet() {
   let vel = 0;
   let moved = false;
   let pointer = null;
+  let fromGrab = false;
+  function inTop(event) {
+    const top = sheet.getBoundingClientRect().top;
+    return event.clientY - top <= 56;
+  }
   function down(event) {
     if (event.button != null && event.button !== 0) return;
+    fromGrab = event.target === grab || (grab.contains && grab.contains(event.target));
+    if (!fromGrab && !inTop(event)) return;
+    if (event.cancelable) event.preventDefault();
     pointer = event.pointerId;
     startY = lastY = event.clientY;
     startH = sheet.getBoundingClientRect().height;
@@ -2284,7 +2323,7 @@ function bindSheet() {
     moved = false;
     sheetDrag = true;
     sheet.style.transition = "none";
-    if (grab.setPointerCapture) grab.setPointerCapture(pointer);
+    if (sheet.setPointerCapture) sheet.setPointerCapture(pointer);
   }
   function move(event) {
     if (pointer == null || event.pointerId !== pointer) return;
@@ -2300,7 +2339,8 @@ function bindSheet() {
     if (pointer == null || event.pointerId !== pointer) return;
     pointer = null;
     sheetDrag = false;
-    if (!moved) { sheetLow = !sheetLow; sizeSheet(); return; }
+    if (!moved && fromGrab) { sheetLow = !sheetLow; sizeSheet(); return; }
+    if (!moved) { sizeSheet(); return; }
     const height = sheet.getBoundingClientRect().height;
     const open = Math.min(440, (document.getElementById("sheet-body").scrollHeight || 0) + 160);
     if (vel > 0.4) sheetLow = false;
@@ -2308,13 +2348,10 @@ function bindSheet() {
     else sheetLow = Math.abs(height - 132) <= Math.abs(height - open);
     sizeSheet();
   }
-  [grab, document.getElementById("who")].forEach(function (node) {
-    if (!node) return;
-    node.addEventListener("pointerdown", down);
-    node.addEventListener("pointermove", move);
-    node.addEventListener("pointerup", up);
-    node.addEventListener("pointercancel", up);
-  });
+  sheet.addEventListener("pointerdown", down);
+  sheet.addEventListener("pointermove", move);
+  sheet.addEventListener("pointerup", up);
+  sheet.addEventListener("pointercancel", up);
 }
 
 function onSend(event) {
@@ -2570,15 +2607,19 @@ document.getElementById("minimap").addEventListener("click", function () {
 if (window.LongMap && LongMap.onMove) {
   LongMap.onMove(function () {
     if (!centerPick) return;
+    mapMoved = true;
     movingMap = true;
-    setSentence(placing === "start" ? script.movePickup : script.moveDest, "");
+    centerNamed = null;
+    setSentence(aimCopy(), "");
     const node = document.getElementById("sentence");
     if (node) node.textContent = current;
+    const foot = document.getElementById("sheet-foot");
+    if (foot) foot.replaceChildren();
   });
 }
 if (window.LongMap && LongMap.onIdle) {
   LongMap.onIdle(function () {
-    if (!centerPick) return;
+    if (!centerPick || !mapMoved) return;
     clearTimeout(window._aim);
     window._aim = setTimeout(nameCenter, 400);
   });
