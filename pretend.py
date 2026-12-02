@@ -49,11 +49,10 @@ def build_plan(body, hour=None):
     spare = max(0, min(120, spare))
     if unsafe_phrase(str(mood), str(body.get("talk") or ""), str(note)):
         return _direct(body, spare, mood, talk, urgent=True)
-    places = [p for p in (body.get("places") or []) if (p.get("detourMinutes") or 0) <= spare + 2]
-    places.sort(key=lambda p: p.get("detourMinutes") or 0)
+    places = _scenic_pool(body.get("places") or [], spare)
     options = [_direct_option()]
     lit = next((p for p in places if p.get("afterDark") == "lit"), None)
-    # One stop each. A pair of stops on this ride turns the car around, and that answer is refused.
+    # One stop each, and only an id from the list. A pair of stops turns the car around.
     scenic = [p for p in places if not lit or p["id"] != lit["id"]]
     if scenic:
         options.append(
@@ -102,6 +101,34 @@ def build_plan(body, hour=None):
         "remembered": remembered,
         "urgent": False,
     }
+
+
+def _minutes(place):
+    value = place.get("detourMinutes") if isinstance(place, dict) else 0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return int(value)
+
+
+def _scenic_pool(places, spare):
+    """Places the message listed, preferring a detour of 4 to 12 minutes."""
+    listed = []
+    for place in places:
+        if not isinstance(place, dict):
+            continue
+        place_id = place.get("id")
+        if not isinstance(place_id, str) or not place_id:
+            continue
+        if _minutes(place) > spare + 2:
+            continue
+        listed.append(place)
+    band = [place for place in listed if 4 <= _minutes(place) <= 12]
+    if band:
+        band.sort(key=lambda place: abs(_minutes(place) - 8))
+        return band
+    longer = [place for place in listed if _minutes(place) >= 3]
+    longer.sort(key=_minutes)
+    return longer
 
 
 def _direct_option():

@@ -598,6 +598,18 @@ function sentenceName(place) {
   return (place && (place.title || place.name)) || "";
 }
 
+function sameSpot(a, b) {
+  return !!(a && b && a.lat != null && b.lat != null && hav(a, b) < 30);
+}
+
+function heardPlace(body) {
+  const phrase = body && body.name && body.name !== "a pinned place" ? body.name : "";
+  if (!phrase) return { name: "on this street", pin: "Pickup" };
+  if (phrase.indexOf("near ") === 0) return { name: phrase, pin: phrase.slice(5) };
+  if (phrase.indexOf("on ") === 0) return { name: phrase, pin: phrase.slice(3) };
+  return { name: phrase, pin: shortFor(phrase) };
+}
+
 function inBox(point) {
   const box = config.box || {};
   return point && point.lat >= box.south && point.lat <= box.north && point.lng >= box.west && point.lng <= box.east;
@@ -874,6 +886,12 @@ async function pickEnd(place) {
     picked: true,
   };
   if (!inBox(named)) { fact = script.outside; closeSearch(); return; }
+  const other = editing === "start" ? destination : pickup;
+  if (sameSpot(named, other)) {
+    fact = script.samePlace;
+    closeSearch();
+    return;
+  }
   if (editing === "start") pickup = named;
   else destination = named;
   if (pickup && destination) {
@@ -885,6 +903,15 @@ async function pickEnd(place) {
 }
 
 async function quoteBoth() {
+  if (sameSpot(pickup, destination)) {
+    searching = false;
+    placing = "";
+    document.getElementById("search").hidden = true;
+    document.getElementById("sheet").hidden = false;
+    fact = script.samePlace;
+    render();
+    return;
+  }
   searching = false;
   placing = "";
   document.getElementById("search").hidden = true;
@@ -1110,10 +1137,16 @@ function addPlainLabel(svg, x, y, text, w, h) {
   group.appendChild(label);
   svg.appendChild(group);
   const box = label.getBBox();
-  let left = x + 12;
-  let top = y - box.height - 10;
-  if (left + box.width + 8 > w - 8) left = Math.max(8, x - box.width - 18);
-  if (top < 8) top = Math.min(h - box.height - 8, y + 12);
+  const lw = box.width + 12;
+  const lh = box.height + 6;
+  const gap = 10;
+  const margin = 8;
+  const roomRight = w - x - gap - margin;
+  const roomLeft = x - gap - margin;
+  let left = roomRight >= lw || roomRight >= roomLeft ? x + gap : x - gap - lw;
+  let top = y - lh / 2;
+  left = Math.max(margin, Math.min(left, Math.max(margin, w - lw - margin)));
+  top = Math.max(margin, Math.min(top, Math.max(margin, h - lh - margin)));
   const rect = svgEl("rect");
   rect.setAttribute("x", left.toFixed(1));
   rect.setAttribute("y", top.toFixed(1));
@@ -1876,7 +1909,6 @@ function finishIntro(ms) {
   phase = "choose";
   selected = selected || ride.recommend || (directOption() && directOption().name) || "";
   setSentence(ride.reason || ride.riderLine || "", checkedLine(ride.checked));
-  if (googleUp()) LongMap.draw(mapSpec("choose"));
   const done = function () {
     document.getElementById("progress").hidden = true;
     document.getElementById("minimap").hidden = true;
@@ -2000,7 +2032,8 @@ async function useMyLocation() {
   const point = await readPosition();
   if (!point || !inBox(point)) { fact = script.outside; closeSearch(); return; }
   const near = await api("/api/places/near?lat=" + point.lat + "&lng=" + point.lng).catch(function () { return {}; });
-  pickup = { lat: point.lat, lng: point.lng, name: near.name || "a pinned place", pin: shortFor(near.name || "") };
+  const heard = heardPlace(near);
+  pickup = { lat: point.lat, lng: point.lng, name: heard.name, pin: heard.pin };
   lost = false;
   if (destination) await quoteBoth();
   else {
@@ -2036,18 +2069,22 @@ async function locate() {
     pickup = { lat: ross.lat, lng: ross.lng, name: "Ross School of Business", pin: "Ross" };
     return;
   }
-  const near = await api("/api/places/near?lat=" + point.lat + "&lng=" + point.lng);
-  pickup = { lat: point.lat, lng: point.lng, name: near.name || "a pinned place", pin: shortFor(near.name || "") };
+  const near = await api("/api/places/near?lat=" + point.lat + "&lng=" + point.lng).catch(function () { return {}; });
+  const heard = heardPlace(near);
+  pickup = { lat: point.lat, lng: point.lng, name: heard.name, pin: heard.pin };
   lost = false;
 }
 
 async function onMap(lat, lng) {
-  if (!placing && phase !== "where") return;
+  if (!placing) return;
   const point = { lat: lat, lng: lng };
   if (!inBox(point)) { fact = script.outside; render(); return; }
   const near = await api("/api/places/near?lat=" + lat + "&lng=" + lng).catch(function () { return {}; });
-  const named = { lat: lat, lng: lng, name: near.name || "a pinned place", pin: shortFor(near.name || "a pinned place") };
-  if (placing === "start" || (!placing && !pickup)) pickup = named;
+  const heard = heardPlace(near);
+  const named = { lat: lat, lng: lng, name: heard.name, pin: heard.pin, picked: true };
+  const other = placing === "start" ? destination : pickup;
+  if (sameSpot(named, other)) { fact = script.samePlace; render(); return; }
+  if (placing === "start") pickup = named;
   else destination = named;
   placing = "";
   fact = "";

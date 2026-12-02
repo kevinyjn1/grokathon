@@ -202,15 +202,20 @@
     };
     Label.prototype.draw = function () {
       const point = this.getProjection().fromLatLngToDivPixel(this.position);
-      if (!point || !this.el) return;
+      if (!point || !this.el || !map) return;
       const width = this.el.offsetWidth || 60;
-      const height = this.el.offsetHeight || 18;
-      const box = map.getDiv().getBoundingClientRect();
-      let left = point.x + 14;
-      let top = point.y - 14;
-      if (left + width > box.width - 8) left = Math.max(8, point.x - width - 8);
-      if (top < 8) top = 8;
-      if (top + height > box.height - 8) top = Math.max(8, box.height - height - 8);
+      const height = this.el.offsetHeight || 22;
+      const box = map.getDiv();
+      const mapW = box.clientWidth || 0;
+      const mapH = box.clientHeight || 0;
+      const gap = 10;
+      const margin = 8;
+      const roomRight = mapW - point.x - gap - margin;
+      const roomLeft = point.x - gap - margin;
+      let left = roomRight >= width || roomRight >= roomLeft ? point.x + gap : point.x - gap - width;
+      let top = point.y - height / 2;
+      left = Math.max(margin, Math.min(left, Math.max(margin, mapW - width - margin)));
+      top = Math.max(margin, Math.min(top, Math.max(margin, mapH - height - margin)));
       this.el.style.left = left + "px";
       this.el.style.top = top + "px";
     };
@@ -255,13 +260,22 @@
     }));
   }
 
+  function hideViewer(viewer) {
+    if (!viewer) return;
+    try { viewer.setVisible(false); } catch (error) { /* already quiet */ }
+  }
+
   function showMap() {
     if (failed) return;
     document.getElementById("gmap").hidden = false;
     ["pano", "pano-b", "map3d"].forEach(function (id) {
       const node = document.getElementById(id);
-      if (node && !node.classList.contains("on")) node.hidden = true;
+      if (!node) return;
+      node.classList.remove("on");
+      node.hidden = true;
     });
+    hideViewer(pano);
+    hideViewer(panoB);
     document.getElementById("plain").hidden = true;
     document.getElementById("photo").hidden = true;
     if (map) google.maps.event.trigger(map, "resize");

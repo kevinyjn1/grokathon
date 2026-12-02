@@ -18,7 +18,7 @@ from ledger import (
 )
 from office import callback_url, check_fields, env, post_webhook
 from places import choose_via
-from routing import cached_via, table
+from routing import bad_place_ids, cached_via, table
 
 FAILED = "The call to Grok failed before a run started."
 SLOW_ACK = "Grok did not acknowledge within 8 seconds; a run may have started"
@@ -38,8 +38,11 @@ def offer_places(ride):
     origin = (ride["pickup_lat"], ride["pickup_lng"])
     dest = (ride["dest_lat"], ride["dest_lng"])
     direct = int(ride["direct_minutes"])
+    blocked = bad_place_ids(origin, dest)
     found = []
     for place, point, seconds in choose_via(origin, dest):
+        if place.get("id") in blocked:
+            continue
         if point is None or seconds is None:
             continue
         detour = int(round(seconds / 60)) - direct

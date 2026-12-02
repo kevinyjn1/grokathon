@@ -1,5 +1,6 @@
 {
-  "where": "Hi. You're at {place}. Where to?",
+  "where": "Hi. You're {place}. Where to?",
+  "samePlace": "Pick a different place for the destination.",
   "lost": "I couldn't find you, so I'll pick you up at Ross School of Business. Tap the map to move the pin.",
   "time": "Straight there is {minutes} minutes. How much time can you spare for a nicer drive?",
   "mood": "How are you feeling?",

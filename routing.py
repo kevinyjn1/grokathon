@@ -278,6 +278,27 @@ def via_times(origin, dest, points):
     return totals
 
 
+def _bad_key(origin, dest):
+    return f"bad|{coord_key((origin, dest))}"
+
+
+def bad_place_ids(origin, dest):
+    """Places that made this pickup and destination turn the car around."""
+    hit = cache_get(_bad_key(origin, dest))
+    if not isinstance(hit, list):
+        return set()
+    return {item for item in hit if isinstance(item, str) and item}
+
+
+def remember_bad_places(origin, dest, place_ids):
+    ids = [item for item in place_ids if isinstance(item, str) and item]
+    if not ids:
+        return
+    kept = bad_place_ids(origin, dest)
+    kept.update(ids)
+    cache_put(_bad_key(origin, dest), "bad", sorted(kept))
+
+
 def cached_via(origin, via, dest):
     """Joined route when both legs are already cached. Does not call the router."""
     first = cache_get(f"route|{coord_key((origin, via))}")

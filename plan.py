@@ -5,7 +5,7 @@ import json
 from office import refusal, whole_minutes
 from places import MAP_DOWN, SOURCES, place_by_id
 from pricing import fare
-from routing import route_leg, route_via
+from routing import remember_bad_places, route_leg, route_via
 
 TALKS = ("Silence", "A little", "Talk to me")
 
@@ -195,6 +195,7 @@ def _route(ride, body):
             if routed["doubled"] > 150:
                 where = place_by_id(option["via"][0])
                 spot = where["name"] if where else option["via"][0]
+                remember_bad_places(origin, dest, option["via"])
                 return "refuse", (
                     f"{name} has to turn around at {spot}. Use another place or another order."
                 )

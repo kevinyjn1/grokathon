@@ -195,19 +195,33 @@ def photon(query):
     return hits
 
 
+def plain_name(place):
+    """The place as a person would say it, without a scenic tail such as marquee."""
+    name = sentence_name(place)
+    if name.lower().endswith(" marquee"):
+        name = name[: -len(" marquee")].strip()
+    return name
+
+
 def near(lat, lng):
     best = None
     best_m = 250
+    nearest_place = None
+    nearest_m = None
     for place in list(popular()) + list(scenic()):
         dist = hav((lat, lng), (place["lat"], place["lng"]))
+        if nearest_m is None or dist < nearest_m:
+            nearest_place, nearest_m = place, dist
         if dist < best_m:
             best, best_m = place, dist
     if best:
-        return f"near {sentence_name(best)}"
+        return f"near {plain_name(best)}"
     street = _reverse_street(lat, lng)
     if street:
         return street
-    return "a pinned place"
+    if nearest_place and nearest_place.get("street"):
+        return f"on {nearest_place['street']}"
+    return "on this street"
 
 
 def _reverse_street(lat, lng):

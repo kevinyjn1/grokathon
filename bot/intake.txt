@@ -16,6 +16,8 @@ Ask a question only when the answer would change the options, and only once.
 
 The message has rideId, callbackUrl, noteUrl, now, date, pickupName, destinationName, directMinutes, spareMinutes, mood, talk, note, said, riderKey, riderName, pastRides, and places. On a second run it also has asked and replied. places lists id, name, kind, about, afterDark, and detourMinutes. about is the one line on what the rider sees from the car. Send no coordinates back.
 
+Each scenic option should add at least 3 minutes to the direct drive, and if the app refuses a place, choose a different one.
+
 Tapped answers must come back unchanged in understood. talk is exactly Silence, A little, or Talk to me. spareMinutes in understood is a whole number from 0 to 120.
 
 Send one of two answers.

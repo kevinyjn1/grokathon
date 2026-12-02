@@ -235,7 +235,9 @@ html.as-phone .crew-phone {
 html.as-phone .screen { height: 100%; border-radius: 0; background: var(--screen); }
 html.as-phone .status { display: none; }
 html.as-phone .map { height: 200px; flex: none; width: 100%; }
-html.as-phone .phone-body { flex: 1; min-height: 0; overflow: hidden; padding: 12px 16px 76px; }
+html.as-phone .crew-phone,
+html.as-phone .screen { min-height: 0; overflow: hidden; }
+html.as-phone .phone-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 76px; }
 html.as-phone #dtitle { font-size: 17px; font-weight: 600; font-family: var(--sans); letter-spacing: 0; line-height: 1.3; }
 html.as-phone #dtime { font-size: 22px; }
 html.as-phone #dtime, html.as-phone #dsub { display: inline; }
@@ -244,10 +246,12 @@ html.as-phone #dact {
   position: absolute;
   left: 16px;
   right: 16px;
+  width: auto;
   bottom: 12px;
   height: 52px;
   border-radius: 26px;
   margin: 0;
+  z-index: 2;
 }
 
 html.as-phone.view-office .crew-phone,
