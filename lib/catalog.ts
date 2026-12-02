@@ -1,6 +1,6 @@
 import approved from "@/data/routes.json";
 import { CREW } from "@/lib/crew";
-import { densifyRoadLine } from "@/lib/road-line";
+import { densifyRoadLine, withoutSelfCrossings } from "@/lib/road-line";
 import type { DriverProfile, RouteRecord, Soundtrack } from "@/lib/types";
 
 type ApprovedRoute = {
@@ -25,7 +25,7 @@ export const approvedRoutes: Array<RouteRecord & { road: true }> = (
   moods: route.moods ?? route.tags ?? [],
   legs: (route.waypoints ?? []).map((waypoint) => waypoint.name),
   direct: route.direct === true,
-  coordinates: densifyRoadLine(route.coordinates as [number, number][]),
+  coordinates: densifyRoadLine(withoutSelfCrossings(route.coordinates as [number, number][])),
   road: true as const,
 }));
 

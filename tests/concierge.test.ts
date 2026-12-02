@@ -4,7 +4,7 @@ import { decideTurn } from "@/lib/concierge";
 import { lineForMap } from "@/lib/road-line";
 import { chooseCurated, parseCuratedFile } from "@/lib/curated-routes";
 import { greetingFor } from "@/lib/riders";
-import { drawableRoadLine, ROAD_LINE_RULES } from "@/lib/road-line";
+import { drawableRoadLine, ROAD_LINE_RULES, withoutSelfCrossings } from "@/lib/road-line";
 import { conciergeModelEnabled, grokModel } from "@/lib/grok";
 import type { RideMessage, ScenicPlan } from "@/lib/types";
 
@@ -194,6 +194,29 @@ test("road lines reject shortcuts and accept a dense trace", () => {
     ] as [number, number][],
   };
   assert.equal(lineForMap(sketch, null), null);
+});
+
+test("a simplified trace loses the loop that crosses itself", () => {
+  const line: [number, number][] = [
+    [42.27, -83.75],
+    [42.271, -83.748],
+    [42.272, -83.746],
+    [42.273, -83.744],
+    [42.274, -83.742],
+    [42.273, -83.74],
+    [42.272, -83.738],
+    [42.276, -83.741],
+    [42.277, -83.743],
+    [42.271, -83.736],
+    [42.272, -83.734],
+    [42.273, -83.732],
+  ];
+  const open = withoutSelfCrossings(line);
+  assert.equal(open.some((point) => point[0] > 42.275), false);
+  assert.equal(open.length < line.length, true);
+  const drawn = drawableRoadLine(line);
+  assert.equal(drawn != null, true);
+  assert.equal(drawn?.some((point) => point[0] > 42.275), false);
 });
 
 test("curated routes are chosen only when their polyline is a real trace", () => {

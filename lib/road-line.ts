@@ -32,6 +32,54 @@ export function decodePolyline(encoded: string): [number, number][] {
   return points;
 }
 
+type MeterPoint = { x: number; y: number };
+
+function toMeters(points: [number, number][]): MeterPoint[] {
+  const lat0 = (points[0]?.[0] ?? 0) * (Math.PI / 180);
+  const cos = Math.cos(lat0);
+  return points.map(([lat, lng]) => ({ x: lng * cos * 111320, y: lat * 110540 }));
+}
+
+function cross(a: MeterPoint, b: MeterPoint, c: MeterPoint) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+/** True when the open segments cross, not when they merely touch. */
+function segmentsCross(a: MeterPoint, b: MeterPoint, c: MeterPoint, d: MeterPoint) {
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  if (Math.abs(d1) < 1 || Math.abs(d2) < 1 || Math.abs(d3) < 1 || Math.abs(d4) < 1) return false;
+  return d1 > 0 !== d2 > 0 && d3 > 0 !== d4 > 0;
+}
+
+/**
+ * Drop a loop created by a simplified trace that jumps off the road and crosses itself.
+ * A real road that only touches itself (a turn, a shared endpoint) is left alone.
+ */
+export function withoutSelfCrossings(points: [number, number][]): [number, number][] {
+  let line = points;
+  for (let guard = 0; guard < 24; guard += 1) {
+    const meters = toMeters(line);
+    let cut: [number, number] | null = null;
+    for (let i = 0; i < meters.length - 1 && !cut; i += 1) {
+      for (let j = i + 2; j < meters.length - 1; j += 1) {
+        if (segmentsCross(meters[i], meters[i + 1], meters[j], meters[j + 1])) {
+          cut = [i, j];
+          break;
+        }
+      }
+    }
+    if (!cut) return line;
+    const [i, j] = cut;
+    const next = line.slice(0, i + 1).concat(line.slice(j + 1));
+    if (next.length < 2 || next.length >= line.length) return line;
+    line = next;
+  }
+  return line;
+}
+
 /** Insert points along long approved segments so the map can draw the road. */
 export function densifyRoadLine(points: [number, number][], maxGapMeters = MAX_SEGMENT_METERS): [number, number][] {
   if (points.length < 2) return points;
@@ -85,8 +133,10 @@ export function drawableRoadLine(points: [number, number][] | null | undefined):
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
     if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   }
-  if (isStraightChord(points)) return null;
-  const dense = densifyRoadLine(points);
+  const open = withoutSelfCrossings(points);
+  if (open.length < MIN_POINTS) return null;
+  if (isStraightChord(open)) return null;
+  const dense = densifyRoadLine(open);
   for (let index = 1; index < dense.length; index += 1) {
     const [lat, lng] = dense[index];
     const [prevLat, prevLng] = dense[index - 1];

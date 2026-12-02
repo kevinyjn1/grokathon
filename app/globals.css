@@ -132,11 +132,14 @@ html[data-started="1"] [data-startup] {
   max-height: none !important;
 }
 
-/* Leaflet sets plus-lighter on tiles, which adds a light fringe. Darken wins by specificity. */
+/* Keep the topo hues (blue river, green parks) and darken them so the map sits in the night UI. */
+.leaflet-tile-pane {
+  filter: brightness(0.58) contrast(1.18) saturate(1.45);
+}
+
+/* Leaflet sets plus-lighter on tiles, which adds a light fringe. */
 html body .leaflet-container img.leaflet-tile {
-  width: 258px !important;
-  height: 258px !important;
-  mix-blend-mode: darken !important;
+  mix-blend-mode: normal !important;
 }
 
 html[data-embed="1"],
@@ -160,37 +163,42 @@ html[data-embed="1"] .driver-shell {
 }
 
 .leaflet-control-attribution {
-  background: rgba(11, 11, 12, 0.82) !important;
-  color: #a1a1a6 !important;
-  font-size: 10px !important;
-  line-height: 1.25 !important;
-  margin: 0 8px 8px 0 !important;
-  padding: 3px 7px !important;
+  background: rgba(11, 11, 12, 0.78) !important;
+  color: #f5f5f7 !important;
+  font-size: 9px !important;
+  line-height: 1.2 !important;
+  margin: 0 !important;
+  padding: 2px 5px !important;
   border-radius: 4px !important;
-  max-width: min(280px, calc(100% - 16px));
-  white-space: normal;
-  overflow: visible;
+  max-width: 132px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaflet-control-attribution a {
-  color: #a1a1a6 !important;
+  color: #f5f5f7 !important;
 }
 
-.night-stage .leaflet-bottom.leaflet-right {
-  top: 18px;
-  bottom: auto;
-  right: 8px;
+.map-frame .leaflet-bottom.leaflet-right {
+  display: none;
 }
 
-.night-stage.rider-voice .leaflet-bottom.leaflet-right {
-  top: 112px;
-  bottom: auto;
-  right: 8px;
-}
-
-.night-stage .leaflet-control-attribution {
+.map-credit {
+  position: absolute !important;
+  right: 6px;
+  bottom: var(--map-credit-bottom, 8px);
+  z-index: 500;
+  margin: 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(11, 11, 12, 0.78);
+  color: #f5f5f7;
+  font-size: 9px;
+  line-height: 1.2;
+  letter-spacing: 0;
   pointer-events: none;
-  margin: 0 !important;
+  white-space: nowrap;
 }
 
 .agentation-dock {

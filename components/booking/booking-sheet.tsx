@@ -7,6 +7,7 @@ import { SayField } from "@/components/voice/say-field";
 import { SpeakerToggle } from "@/components/voice/speaker-toggle";
 import { useSpeaker } from "@/components/voice/use-speaker";
 import { RideMap } from "@/components/ride-map";
+import { useRoadLine } from "@/components/use-road-line";
 import { Button } from "@/components/ui/button";
 import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campus-places";
 import { getRoute } from "@/lib/catalog";
@@ -437,8 +438,9 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   const straightMinutes =
     directMinutes ??
     (recommended ? Math.max(1, recommended.durationMinutes - recommended.extraMinutes) : null);
-  const pad = draft.step === 4 ? 420 : draft.step === 1 ? 460 : 520;
-  const mapStops = (draft.step === 4 ? [] : [from, to].filter((place): place is CampusPlace => Boolean(place))).map(
+  const pad = draft.step === 4 ? 520 : draft.step === 1 ? 460 : 520;
+  const directLine = useRoadLine(null, to ? from : null, to);
+  const mapStops = [from, to].filter((place): place is CampusPlace => Boolean(place)).map(
     (place) => ({
       id: place.id,
       name: place.name,
@@ -464,8 +466,10 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
           testId="ride-map"
           fitPadBottom={pad}
           moving={false}
+          pinEnds
           stops={mapStops}
           ends={to ? [from, to] : null}
+          alts={showRoute && directLine ? [{ id: "direct", line: directLine }] : []}
         />
       </div>
 

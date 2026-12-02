@@ -38,11 +38,12 @@ export function LeafletStage({
     clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
-      attributionControl: true,
+      attributionControl: false,
       scrollWheelZoom: false,
       dragging: true,
     });
-    L.tileLayer(tiles.dark, { attribution: "&copy; Esri, HERE, Garmin, OSM", maxZoom: 16, className: "map-tiles-dark" }).addTo(map);
+    map.setView([42.2808, -83.743], 13);
+    L.tileLayer(tiles.dark, { maxZoom: 16, className: "map-tiles-dark" }).addTo(map);
     const overlay = L.layerGroup().addTo(map);
     mapRef.current = map;
     overlayRef.current = overlay;
@@ -132,5 +133,13 @@ export function LeafletStage({
     frame.current = requestAnimationFrame(tick);
   }, [focus, follow, glideMs]);
 
-  return <div ref={node} className={cn("h-full w-full bg-[#0E0F12]", className)} />;
+  return (
+    <div
+      className={cn("map-frame relative h-full w-full", className)}
+      style={{ ["--map-credit-bottom" as string]: "88px" }}
+    >
+      <div ref={node} className="absolute inset-0 bg-[#161618]" />
+      <span className="map-credit">© Esri</span>
+    </div>
+  );
 }

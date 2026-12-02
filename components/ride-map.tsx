@@ -22,6 +22,7 @@ export function RideMap({
   fitPadBottom = 40,
   moving = true,
   ends,
+  pinEnds = false,
 }: {
   routeId?: string | null;
   polyline?: [number, number][] | null;
@@ -33,6 +34,8 @@ export function RideMap({
   moving?: boolean;
   /** Pickup and destination. Used when the stored line is not a real road. */
   ends?: { lat: number; lng: number }[] | null;
+  /** Keep the pickup and destination pins on the places themselves. */
+  pinEnds?: boolean;
 }) {
   const route = routeId ? getRoute(routeId) : null;
   const stored = lineForMap(route, polyline);
@@ -49,13 +52,16 @@ export function RideMap({
       data-testid={testId}
       data-route-id={routeId || "live"}
       data-road-line={line ? "true" : "false"}
-      className={cn("relative overflow-hidden bg-[#161618]", className)}
+      data-compare={alts.length}
+      className={cn("map-frame relative overflow-hidden bg-[#161618]", className)}
+      style={{ ["--map-credit-bottom" as string]: `${Math.max(8, fitPadBottom)}px` }}
     >
       <Inner
         line={line}
         alts={alts}
         fitPadBottom={fitPadBottom}
         moving={moving}
+        pinEnds={pinEnds}
         stops={stops.map((stop, index) => ({
           id: stop.id,
           name: stop.name,
@@ -66,6 +72,7 @@ export function RideMap({
           number: index + 1,
         }))}
       />
+      <span className="map-credit">© Esri</span>
     </div>
   );
 }

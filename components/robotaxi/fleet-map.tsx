@@ -43,13 +43,12 @@ export function FleetMap({
     clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
-      attributionControl: true,
+      attributionControl: false,
       scrollWheelZoom: false,
       dragging: true,
     });
     map.setView([42.285, -83.74], 13);
     L.tileLayer(tiles.dark, {
-      attribution: "&copy; Esri, HERE, Garmin, OSM",
       maxZoom: 16,
       className: "map-tiles-dark",
     }).addTo(map);
@@ -129,8 +128,9 @@ export function FleetMap({
   }, [cars, onSelect, selectedId]);
 
   return (
-    <div className={`relative bg-[#0b0b0c] ${className}`} data-testid="fleet-map">
+    <div className={`map-frame relative bg-[#161618] ${className}`} data-testid="fleet-map">
       <div ref={node} className="absolute inset-0" />
+      <span className="map-credit">© Esri</span>
     </div>
   );
 }

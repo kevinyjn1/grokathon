@@ -97,9 +97,9 @@ function pointAt(map: L.Map, line: L.LatLng[], distance: number) {
 }
 
 /** Put each number on the yellow line. If two stops would overlap, separate them along the road. */
-function placePins(map: L.Map, stops: Pin[], line: L.LatLng[]) {
+function placePins(map: L.Map, stops: Pin[], line: L.LatLng[], pinEnds: boolean) {
   if (stops.length === 0) return [] as { latlng: L.LatLng; label: string }[];
-  if (line.length < 2) {
+  if (line.length < 2 || pinEnds) {
     return stops.map((stop, index) => ({
       latlng: L.latLng(stop.lat, stop.lng),
       label: String(stop.number ?? index + 1),
@@ -128,6 +128,7 @@ export default function RideMapInner({
   alts = [],
   fitPadBottom = 40,
   moving = true,
+  pinEnds = false,
 }: {
   line: [number, number][] | null;
   stops: Pin[];
@@ -135,6 +136,8 @@ export default function RideMapInner({
   /** Extra bottom padding so the route stays above a bottom sheet overlay. */
   fitPadBottom?: number;
   moving?: boolean;
+  /** Keep the pickup and destination on their real coordinates. */
+  pinEnds?: boolean;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const ink = palette.dark;
@@ -162,7 +165,7 @@ export default function RideMapInner({
     const bottom = Math.max(EDGE_PAD, padBottomRef.current);
     if (bounds.length > 1) {
       map.fitBounds(L.latLngBounds(bounds), {
-        paddingTopLeft: [EDGE_PAD, EDGE_PAD],
+        paddingTopLeft: [EDGE_PAD, 72],
         paddingBottomRight: [EDGE_PAD, bottom],
         maxZoom: 14,
       });
@@ -178,13 +181,12 @@ export default function RideMapInner({
     clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
-      attributionControl: true,
+      attributionControl: false,
       scrollWheelZoom: false,
       dragging: true,
     });
     map.setView([42.2808, -83.743], 13);
     L.tileLayer(tiles.dark, {
-      attribution: "&copy; Esri, HERE, Garmin, OSM",
       maxZoom: 16,
       className: "map-tiles-dark",
     }).addTo(map);
@@ -235,10 +237,11 @@ export default function RideMapInner({
       const latLngs = alt.line.map(([lat, lng]) => L.latLng(lat, lng));
       if (latLngs.length < 2) continue;
       L.polyline(latLngs, {
-        color: ink.mute,
-        weight: 4,
-        opacity: 0.85,
-        lineCap: "round",
+        color: "#d2d2d7",
+        weight: 3,
+        opacity: 0.95,
+        dashArray: "7 9",
+        lineCap: "butt",
         lineJoin: "round",
       }).addTo(overlay);
       bounds.push(...latLngs);
@@ -266,9 +269,8 @@ export default function RideMapInner({
         lineJoin: "round",
       }).addTo(overlay);
       bounds.push(...latLngs);
-    } else {
-      for (const stop of stops) bounds.push(L.latLng(stop.lat, stop.lng));
     }
+    for (const stop of stops) bounds.push(L.latLng(stop.lat, stop.lng));
 
     if (latLngs.length >= 2) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -297,7 +299,7 @@ export default function RideMapInner({
       overlay.eachLayer((layer) => {
         if (layer instanceof L.Marker) layer.remove();
       });
-      for (const placed of placePins(map, stops, latLngs)) {
+      for (const placed of placePins(map, stops, latLngs, pinEnds)) {
         L.marker(placed.latlng, { icon: pinIcon(placed.label) }).addTo(overlay);
       }
     };
@@ -348,7 +350,7 @@ export default function RideMapInner({
     return () => {
       for (const frame of frames) cancelAnimationFrame(frame);
     };
-  }, [ink, lineKey, altKey, stopKey, line, stops, alts, fitPadBottom, moving]);
+  }, [ink, lineKey, altKey, stopKey, line, stops, alts, fitPadBottom, moving, pinEnds]);
 
   // Car motion is independent of overlay redraws; progress comes from a fixed start time.
   useEffect(() => {

@@ -50,13 +50,12 @@ export function DriverRouteMap({
     clearLeafletId(element);
     const map = L.map(element, {
       zoomControl: false,
-      attributionControl: true,
+      attributionControl: false,
       scrollWheelZoom: false,
       dragging: true,
     });
     map.setView([42.2808, -83.743], 13);
     L.tileLayer(tiles.dark, {
-      attribution: "&copy; Esri, HERE, Garmin, OSM",
       maxZoom: 16,
       className: "map-tiles-dark",
     }).addTo(map);
@@ -160,8 +159,9 @@ export function DriverRouteMap({
   }, [line, lineKey, focus, focusKey, fitPadBottom]);
 
   return (
-    <div className={`relative overflow-hidden bg-[#0b0b0c] ${className}`} data-testid="driver-route-map">
+    <div className={`map-frame relative overflow-hidden bg-[#161618] ${className}`} data-testid="driver-route-map">
       <div ref={node} className="absolute inset-0" />
+      <span className="map-credit">© Esri</span>
     </div>
   );
 }

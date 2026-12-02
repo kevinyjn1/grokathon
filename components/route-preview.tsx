@@ -440,7 +440,7 @@ function RoutePlayer({
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {showMap || (engine === "street" && panos.length === 0) ? (
-          <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow />
+          <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow={engine !== "fallback"} />
         ) : null}
         {engine === "flyover" ? (
           <FlyoverStage

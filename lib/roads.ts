@@ -21,7 +21,7 @@ const roadCache = new Map<string, { polyline: [number, number][]; minutes: numbe
 
 function cacheKey(input: { origin: LatLng; destination: LatLng }) {
   const r = (n: number) => n.toFixed(5);
-  return `${r(input.origin.lat)},${r(input.origin.lng)}>${r(input.destination.lat)},${r(input.destination.lng)}`;
+  return `hq:${r(input.origin.lat)},${r(input.origin.lng)}>${r(input.destination.lat)},${r(input.destination.lng)}`;
 }
 
 async function osrmDrive(input: { origin: LatLng; destination: LatLng }) {
@@ -69,6 +69,7 @@ async function googleDrive(input: { origin: LatLng; destination: LatLng; via?: L
         })),
         travelMode: "DRIVE",
         routingPreference: "TRAFFIC_UNAWARE",
+        polylineQuality: "HIGH_QUALITY",
       }),
       signal: AbortSignal.timeout(2000),
     });

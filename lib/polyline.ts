@@ -1,4 +1,5 @@
 import raw from "@/data/routes.json";
+import { densifyRoadLine, withoutSelfCrossings } from "@/lib/road-line";
 import { distanceMeters, type LatLng } from "@/lib/route-path";
 
 export type GlideSight = {
@@ -75,7 +76,7 @@ function asRoute(rawRoute: RawRoute): GlideRoute | null {
     durationMinutes: Number.isFinite(rawRoute.durationMinutes) ? (rawRoute.durationMinutes as number) : null,
     direct: rawRoute.direct === true,
     legs,
-    coordinates,
+    coordinates: densifyRoadLine(withoutSelfCrossings(coordinates)),
     sights,
     road: true,
   };
