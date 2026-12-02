@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DriveMoment } from "@/components/glide/drive-moment";
 import { FlyoverStage, type GlideBridge } from "@/components/glide/flyover-stage";
 import { LegTitle } from "@/components/glide/leg-title";
 import { StreetStage } from "@/components/glide/street-stage";
+import { useSpeaker } from "@/components/voice/use-speaker";
 import { LeafletStage } from "@/components/leaflet-stage";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,17 +48,18 @@ export function RoutePreview({
   onClose,
   recording = false,
   force2d = false,
+  bottomInset = 0,
 }: {
   routeId: string;
   coordinates?: [number, number][] | null;
   onClose?: () => void;
   recording?: boolean;
   force2d?: boolean;
+  bottomInset?: number;
 }) {
   const filmed = getGlideRoute(routeId);
   if (!filmed) return <MissingRoute routeId={routeId} onClose={onClose} recording={recording} />;
-  const route =
-    coordinates && coordinates.length >= 2 ? { ...filmed, coordinates, sights: [] } : filmed;
+  const route = coordinates && coordinates.length >= 2 ? { ...filmed, coordinates } : filmed;
   return (
     <RoutePlayer
       key={`${route.routeId}:${coordinates?.length ?? 0}`}
@@ -64,6 +67,7 @@ export function RoutePreview({
       onClose={onClose}
       recording={recording}
       force2d={force2d}
+      bottomInset={bottomInset}
     />
   );
 }
@@ -125,11 +129,13 @@ function RoutePlayer({
   onClose,
   recording,
   force2d,
+  bottomInset,
 }: {
   route: GlideRoute;
   onClose?: () => void;
   recording: boolean;
   force2d: boolean;
+  bottomInset: number;
 }) {
   const placedSights = useMemo(() => sightDistances(route.coordinates, route.sights), [route]);
   const glide = useMemo(
@@ -171,6 +177,9 @@ function RoutePlayer({
     return { progress: clock.progress, playing: clock.playing, speed: clock.speed, leg: pose.leg, pose };
   });
   const [awaitingPlay, setAwaitingPlay] = useState(() => !recording && !force2d && Boolean(key));
+  const [lookAnchored, setLookAnchored] = useState(false);
+  const { speak } = useSpeaker();
+  const spoken = useRef("");
 
   const bridge = useRef<GlideBridge>({
     sample: glide.sample,
@@ -255,15 +264,20 @@ function RoutePlayer({
     let lastUi = 0;
     let shownLeg = glide.sample(playback.current.progress).leg;
     let shownPlaying = playback.current.playing;
+    let shownPhase = "";
     let active = true;
     const loop = (now: number) => {
       if (!active) return;
       const next = advancePlayback(playback.current, now, glide.durationMs);
       playback.current = next;
       const pose = glide.sample(next.progress);
-      if (pose.leg !== shownLeg || next.playing !== shownPlaying || now - lastUi > 100) {
+      const phase = pose.moment
+        ? `${pose.moment.index}:${pose.moment.elapsedMs > pose.moment.holdMs - 220 ? "out" : "in"}`
+        : "";
+      if (pose.leg !== shownLeg || next.playing !== shownPlaying || phase !== shownPhase || now - lastUi > 100) {
         shownLeg = pose.leg;
         shownPlaying = next.playing;
+        shownPhase = phase;
         lastUi = now;
         setUi({ progress: next.progress, playing: next.playing, speed: next.speed, leg: pose.leg, pose });
       }
@@ -275,6 +289,18 @@ function RoutePlayer({
       cancelAnimationFrame(frame);
     };
   }, [glide]);
+
+  useEffect(() => {
+    const moment = ui.pose.moment;
+    if (!moment) {
+      spoken.current = "";
+      return;
+    }
+    const id = `${moment.index}:${moment.caption}`;
+    if (spoken.current === id) return;
+    spoken.current = id;
+    speak(moment.caption);
+  }, [speak, ui.pose.moment]);
 
   useEffect(() => {
     if (!key || force2d) return;
@@ -366,7 +392,10 @@ function RoutePlayer({
   const dialog = Boolean(onClose) && !recording;
   const showMap = engine === "fallback" || engine === "pending";
   const showInset = chrome && (engine === "flyover" || engine === "street");
-  const streetOverlay = engine === "flyover" && ui.pose.view === "street" && panos.length > 0;
+  const streetOverlay = engine === "flyover" && ui.pose.view === "street" && panos.length > 0 && !ui.pose.moment;
+  const moment = ui.pose.moment;
+  const momentMark = moment ? { lat: moment.lookLat, lng: moment.lookLng, caption: moment.caption } : null;
+  const headerButton = { height: 36, minHeight: 36, paddingInline: 10, fontSize: 13 } as const;
   const timing =
     ui.pose.etaMinutes != null
       ? `${ui.pose.etaMinutes} min left · +${route.extraMinutes} min`
@@ -375,6 +404,7 @@ function RoutePlayer({
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col bg-canvas"
+      style={bottomInset > 0 ? { bottom: bottomInset } : undefined}
       role={dialog ? "dialog" : undefined}
       aria-modal={dialog ? true : undefined}
       aria-label={`Preview ${route.name}`}
@@ -418,19 +448,23 @@ function RoutePlayer({
         </header>
       ) : null}
       {chrome && onClose ? (
-        <div className="relative z-30 flex h-[72px] shrink-0 items-center justify-between gap-4 px-4 md:px-8">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-muted">{route.name}</p>
-            <p className="mt-1 truncate text-sm text-muted" data-preview-eta>
+        <div
+          className="relative z-30 flex shrink-0 flex-nowrap items-center gap-2 px-3 py-2"
+          style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
+        >
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-semibold text-ink">{route.name}</p>
+            <p className="truncate text-[12px] text-muted" data-preview-eta>
               {timing}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-3">
+          <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
             {canFlyover && canStreet ? (
               <>
                 <Button
                   variant={engine === "flyover" ? "primary" : "secondary"}
                   aria-pressed={engine === "flyover"}
+                  style={headerButton}
                   onClick={() => setEngine("flyover")}
                 >
                   3D flyover
@@ -438,13 +472,20 @@ function RoutePlayer({
                 <Button
                   variant={engine === "street" ? "primary" : "secondary"}
                   aria-pressed={engine === "street"}
+                  style={headerButton}
                   onClick={() => setEngine("street")}
                 >
                   Street level
                 </Button>
               </>
             ) : null}
-            <Button variant="secondary" autoFocus={!awaitingPlay} onClick={onClose} data-testid="preview-close">
+            <Button
+              variant="secondary"
+              autoFocus={!awaitingPlay}
+              onClick={onClose}
+              data-testid="preview-close"
+              style={headerButton}
+            >
               Close
             </Button>
           </div>
@@ -452,13 +493,20 @@ function RoutePlayer({
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {showMap || (engine === "street" && panos.length === 0) ? (
-          <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow={engine !== "fallback"} />
+          <LeafletStage
+            coordinates={route.coordinates}
+            focus={ui.pose}
+            glideMs={ui.playing ? 120 : 0}
+            follow={engine !== "fallback"}
+            mark={engine === "fallback" ? momentMark : null}
+          />
         ) : null}
         {engine === "flyover" ? (
           <FlyoverStage
             coordinates={route.coordinates}
             label={`Flyover of ${route.name}`}
             bridge={bridge}
+            onLookAnchor={setLookAnchored}
             onReady={() => {
               setNote("");
               if (recording) begin();
@@ -475,6 +523,7 @@ function RoutePlayer({
             <StreetStage
               panos={panos}
               distance={ui.pose.distance}
+              look={moment ? { lat: moment.lookLat, lng: moment.lookLng } : null}
               onReady={() => {
                 if (engine === "street") begin();
               }}
@@ -487,8 +536,23 @@ function RoutePlayer({
             <LeafletStage coordinates={route.coordinates} focus={ui.pose} glideMs={ui.playing ? 120 : 0} follow={false} />
           </div>
         ) : null}
+        {moment && (engine === "street" || engine === "flyover") ? (
+          <DriveMoment
+            key={moment.index}
+            moment={moment}
+            pose={ui.pose}
+            mode={engine}
+            hideArrow={engine === "flyover" && lookAnchored}
+          />
+        ) : null}
         <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex max-w-[70%] flex-col gap-4">
-          <LegTitle leg={ui.leg} />
+          {moment ? (
+            <p className="inline-block max-w-full whitespace-nowrap rounded-card bg-canvas px-3 py-2 text-[15px] font-semibold" data-preview-moment>
+              {moment.index} of {moment.total} · {moment.name}
+            </p>
+          ) : (
+            <LegTitle leg={ui.leg} />
+          )}
           {!chrome && note ? (
             <p className="inline-block max-w-full rounded-card bg-canvas px-4 py-2 text-sm font-semibold text-muted" role="status" data-preview-status>
               {note}
@@ -497,25 +561,38 @@ function RoutePlayer({
         </div>
       </div>
       {chrome ? (
-        <footer className="px-4 py-4 md:px-8">
+        <footer className="px-3 pt-3 md:px-8" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
           {note ? (
             <p className="mb-4 text-sm text-muted" role="status" data-preview-status>
               {note}
             </p>
           ) : null}
-          <input
-            type="range"
-            min={0}
-            max={1000}
-            step={1}
-            value={Math.round(ui.progress * 1000)}
-            aria-label="Route preview"
-            aria-valuemin={0}
-            aria-valuemax={1000}
-            aria-valuenow={Math.round(ui.progress * 1000)}
-            onChange={(event) => scrub(Number(event.target.value) / 1000)}
-            className="h-12 w-full cursor-pointer accent-maize"
-          />
+          <div className="relative">
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              step={1}
+              value={Math.round(ui.progress * 1000)}
+              aria-label="Route preview"
+              aria-valuemin={0}
+              aria-valuemax={1000}
+              aria-valuenow={Math.round(ui.progress * 1000)}
+              onChange={(event) => scrub(Number(event.target.value) / 1000)}
+              className="relative z-0 h-12 w-full cursor-pointer accent-maize"
+            />
+            {glide.moments.map((mark) => (
+              <button
+                key={mark.index}
+                type="button"
+                data-testid="moment-tick"
+                aria-label={`${mark.index} of ${mark.total}, ${mark.name}`}
+                className="absolute top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.45)]"
+                style={{ left: `${mark.progress * 100}%` }}
+                onClick={() => scrub(Math.min(0.999, mark.progress + 120 / glide.durationMs))}
+              />
+            ))}
+          </div>
           <div className="mt-4 flex flex-wrap items-center gap-4">
             <Button onClick={togglePlay} autoFocus={awaitingPlay} data-preview-play>
               {awaitingPlay ? "Play the drive" : ui.playing ? "Pause" : "Play the drive"}

@@ -127,6 +127,27 @@ const GLIDE_SPACING_M = 36;
 const GLIDE_SAMPLE_M = 12;
 const GLIDE_CORRIDOR_M = 20;
 
+export type GlideMoment = {
+  index: number;
+  total: number;
+  name: string;
+  caption: string;
+  lookLat: number;
+  lookLng: number;
+  elapsedMs: number;
+  holdMs: number;
+};
+
+export type GlideMomentMark = {
+  index: number;
+  total: number;
+  name: string;
+  caption: string;
+  lookLat: number;
+  lookLng: number;
+  progress: number;
+};
+
 export type GlidePose = LatLng & {
   distance: number;
   leg: string;
@@ -135,11 +156,13 @@ export type GlidePose = LatLng & {
   tilt: number;
   view: "fly" | "street";
   etaMinutes: number | null;
+  moment: GlideMoment | null;
 };
 
 export type GlidePath = {
   total: number;
   durationMs: number;
+  moments: GlideMomentMark[];
   sample: (progress: number) => GlidePose;
   atDistance: (distance: number) => GlidePose;
 };
@@ -294,15 +317,22 @@ function stillPath(point: LatLng, leg: string): GlidePath {
     tilt: glideTilt(progress),
     view: "fly",
     etaMinutes: null,
+    moment: null,
   });
-  return { total: 0, durationMs: GLIDE_MIN_MS, sample: pose, atDistance: () => pose(0) };
+  return { total: 0, durationMs: GLIDE_MIN_MS, moments: [], sample: pose, atDistance: () => pose(0) };
 }
 
 export function buildGlide(
   coordinates: [number, number][],
   legs: string[],
   options?: {
-    sights?: Array<{ name: string; distance: number }>;
+    sights?: Array<{
+      name: string;
+      distance: number;
+      caption?: string;
+      lookLat?: number;
+      lookLng?: number;
+    }>;
     durationMinutes?: number | null;
   },
 ): GlidePath {
@@ -383,10 +413,19 @@ export function buildGlide(
 
   const rideMinutes = options?.durationMinutes ?? null;
   const moveMs = glideDuration(total);
-  type Beat = { kind: "move" | "pause"; startMs: number; endMs: number; fromDist: number; toDist: number; leg: string };
+  type Beat = {
+    kind: "move" | "pause";
+    startMs: number;
+    endMs: number;
+    fromDist: number;
+    toDist: number;
+    leg: string;
+    moment?: Omit<GlideMoment, "elapsedMs" | "total">;
+  };
   const beats: Beat[] = [];
   let cursorMs = 0;
   let cursorDist = 0;
+  let momentCount = 0;
   for (const sight of sightStops) {
     const span = Math.max(0, sight.distance - cursorDist);
     const moveForSight = total > 0 ? (span / total) * moveMs : 0;
@@ -401,6 +440,9 @@ export function buildGlide(
       });
       cursorMs += moveForSight;
     }
+    const caption = sight.caption?.trim() ?? "";
+    const marked =
+      caption.length > 0 && Number.isFinite(sight.lookLat) && Number.isFinite(sight.lookLng) ? ++momentCount : 0;
     beats.push({
       kind: "pause",
       startMs: cursorMs,
@@ -408,6 +450,17 @@ export function buildGlide(
       fromDist: sight.distance,
       toDist: sight.distance,
       leg: sight.name,
+      moment:
+        marked > 0
+          ? {
+              index: marked,
+              name: sight.name,
+              caption,
+              lookLat: sight.lookLat as number,
+              lookLng: sight.lookLng as number,
+              holdMs: SIGHT_HOLD_MS,
+            }
+          : undefined,
     });
     cursorMs += SIGHT_HOLD_MS;
     cursorDist = sight.distance;
@@ -449,8 +502,25 @@ export function buildGlide(
       tilt: glideTilt(progressAlong),
       view,
       etaMinutes: rideMinutes == null ? null : Math.max(0, Math.round(rideMinutes * remaining)),
+      moment: null,
     };
   };
+
+  const moments: GlideMomentMark[] = beats.flatMap((beat) =>
+    beat.moment
+      ? [
+          {
+            index: beat.moment.index,
+            total: momentCount,
+            name: beat.moment.name,
+            caption: beat.moment.caption,
+            lookLat: beat.moment.lookLat,
+            lookLng: beat.moment.lookLng,
+            progress: durationMs > 0 ? beat.startMs / durationMs : 0,
+          },
+        ]
+      : [],
+  );
 
   const atDistance = (distance: number): GlidePose => {
     const sight = sightStops.find((stop) => Math.abs(stop.distance - distance) < 8);
@@ -463,7 +533,16 @@ export function buildGlide(
     const beat = beats.find((item) => elapsed <= item.endMs + 0.001) ?? beats[beats.length - 1];
     if (!beat) return poseAtDistance(0, 0, "fly", names[0]);
     if (beat.kind === "pause") {
-      return poseAtDistance(beat.fromDist, total === 0 ? 0 : beat.fromDist / total, "street", beat.leg);
+      const pose = poseAtDistance(beat.fromDist, total === 0 ? 0 : beat.fromDist / total, "street", beat.leg);
+      if (!beat.moment) return pose;
+      return {
+        ...pose,
+        moment: {
+          ...beat.moment,
+          total: momentCount,
+          elapsedMs: Math.max(0, elapsed - beat.startMs),
+        },
+      };
     }
     const local = beat.endMs === beat.startMs ? 1 : (elapsed - beat.startMs) / (beat.endMs - beat.startMs);
     const eased = smootherstep(clamp01(local));
@@ -471,5 +550,5 @@ export function buildGlide(
     return poseAtDistance(distance, t, "fly", legAt(anchors, distance));
   };
 
-  return { total, durationMs, sample, atDistance };
+  return { total, durationMs, moments, sample, atDistance };
 }

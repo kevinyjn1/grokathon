@@ -7,6 +7,10 @@ export type GlideSight = {
   lat: number;
   lng: number;
   tags: string[];
+  caption?: string;
+  blurb?: string;
+  lookLat?: number;
+  lookLng?: number;
 };
 
 export type GlideRoute = {
@@ -41,6 +45,9 @@ type RawRoute = {
     lat?: number;
     lng?: number;
     tags?: string[];
+    caption?: string;
+    blurb?: string;
+    look?: { lat?: number; lng?: number };
   }>;
   coordinates?: [number, number][];
   polyline?: [number, number][];
@@ -57,11 +64,17 @@ function asRoute(rawRoute: RawRoute): GlideRoute | null {
   const sights: GlideSight[] = [];
   for (const waypoint of rawRoute.waypoints ?? []) {
     if (!waypoint?.name || !Number.isFinite(waypoint.lat) || !Number.isFinite(waypoint.lng)) continue;
+    const lookLat = waypoint.look?.lat;
+    const lookLng = waypoint.look?.lng;
     sights.push({
       name: waypoint.name.trim(),
       lat: waypoint.lat as number,
       lng: waypoint.lng as number,
       tags: Array.isArray(waypoint.tags) ? waypoint.tags.filter((tag): tag is string => typeof tag === "string") : [],
+      caption: typeof waypoint.caption === "string" ? waypoint.caption.trim() : undefined,
+      blurb: typeof waypoint.blurb === "string" ? waypoint.blurb.trim() : undefined,
+      lookLat: typeof lookLat === "number" ? lookLat : undefined,
+      lookLng: typeof lookLng === "number" ? lookLng : undefined,
     });
   }
   const legs = sights.length > 0 ? sights.map((sight) => sight.name) : [name];

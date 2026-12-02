@@ -45,6 +45,8 @@ export type FlyoverCamera = {
 
 export type FlyoverRig = {
   look: (camera: FlyoverCamera, durationMillis: number) => void;
+  /** Anchor a marker on a look point. Returns false when the 3D marker cannot be placed. */
+  showLook: (point: { lat: number; lng: number } | null) => boolean;
   ready: Promise<void>;
   destroy: () => void;
 };
@@ -363,12 +365,54 @@ export async function mountFlyover(
   };
 
   look(initial, 0);
+
+  // Marker3DElement.position is the tip. SVG must live in a <template> slot;
+  // the marker rasterizes it, so the caption stays an HTML overlay.
+  // https://developers.google.com/maps/documentation/javascript/3d/markers
+  const Marker = maps3d.Marker3DElement as (new (options?: object) => HTMLElement & { position?: object }) | undefined;
+  let lookMarker: (HTMLElement & { position?: object }) | null = null;
+  const showLook = (point: { lat: number; lng: number } | null) => {
+    if (removed) return false;
+    if (!point || !Marker) {
+      lookMarker?.remove();
+      lookMarker = null;
+      return false;
+    }
+    const position = { lat: point.lat, lng: point.lng, altitude: 0 };
+    if (lookMarker) {
+      lookMarker.position = position;
+      return true;
+    }
+    try {
+      const template = document.createElement("template");
+      template.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="52" viewBox="0 0 40 52"><path d="M20 50 7 24h8V2h10v22h8Z" fill="white" stroke="rgba(0,0,0,0.55)" stroke-width="2" stroke-linejoin="round"/></svg>';
+      const marker = new Marker({
+        position,
+        altitudeMode: "CLAMP_TO_GROUND",
+        sizePreserved: true,
+        drawsWhenOccluded: true,
+        collisionBehavior: "REQUIRED",
+      });
+      marker.append(template);
+      map.append(marker);
+      lookMarker = marker;
+      return true;
+    } catch {
+      lookMarker?.remove();
+      lookMarker = null;
+      return false;
+    }
+  };
+
   return {
     look,
+    showLook,
     ready,
     destroy() {
       if (removed) return;
       removed = true;
+      lookMarker?.remove();
       map.stopCameraAnimation?.();
       map.remove();
     },

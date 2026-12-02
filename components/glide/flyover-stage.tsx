@@ -23,19 +23,24 @@ export function FlyoverStage({
   bridge,
   onReady,
   onError,
+  onLookAnchor,
 }: {
   coordinates: [number, number][];
   label: string;
   bridge: { current: GlideBridge };
   onReady: () => void;
   onError: () => void;
+  onLookAnchor?: (anchored: boolean) => void;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const readyRef = useRef(onReady);
   const errorRef = useRef(onError);
+  const anchorRef = useRef(onLookAnchor);
+  const anchored = useRef(false);
   useEffect(() => {
     readyRef.current = onReady;
     errorRef.current = onError;
+    anchorRef.current = onLookAnchor;
   });
 
   useEffect(() => {
@@ -66,11 +71,20 @@ export function FlyoverStage({
           return;
         }
         readyRef.current();
+        const placeLook = (progress: number) => {
+          if (!rig) return;
+          const moment = bridge.current.sample(progress).moment;
+          const placed = rig.showLook(moment ? { lat: moment.lookLat, lng: moment.lookLng } : null);
+          if (placed === anchored.current) return;
+          anchored.current = placed;
+          anchorRef.current?.(placed);
+        };
         const tick = () => {
           if (cancel || !rig) return;
           const play = bridge.current;
           const progress = play.getProgress();
           const playing = play.getPlaying();
+          placeLook(progress);
           if (!playing || progress + 1e-4 < issued) {
             if (Math.abs(progress - issued) > 1e-3) {
               rig.look(toCamera(play.sample(progress)), 0);
@@ -87,6 +101,7 @@ export function FlyoverStage({
         };
         const playingNow = bridge.current;
         issued = playingNow.getProgress();
+        placeLook(issued);
         if (playingNow.getPlaying()) {
           const target = nextHop(issued, playingNow.getSpeed(), playingNow.durationMs, HOP_MS);
           rig.look(toCamera(playingNow.sample(target)), HOP_MS);

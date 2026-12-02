@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, type ErrorInfo, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import {
   closeDrivePreview,
   getDrivePreviewServerState,
@@ -98,6 +98,21 @@ export function DrivePreviewHost() {
   const mounted = useIsClient();
   const routeId = active ?? warm;
   const visible = Boolean(active);
+  const river = routeId === "huron-river-drive";
+  const [dock, setDock] = useState(0);
+
+  useEffect(() => {
+    if (!visible || !river) return;
+    const tabs = document.querySelector("[data-testid='phone-tabs']");
+    if (!tabs) return;
+    const measure = () => setDock(Math.round(tabs.getBoundingClientRect().height));
+    const frame = requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", measure);
+    };
+  }, [river, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -133,13 +148,24 @@ export function DrivePreviewHost() {
       inert={!visible}
       className={
         visible
-          ? "fixed inset-0 z-[1300] bg-black"
+          ? "fixed inset-x-0 top-0 z-[1300] bg-black"
           : "pointer-events-none fixed top-0 left-[-2000px] z-0 h-[844px] w-[390px] overflow-hidden opacity-0"
       }
+      style={visible ? { bottom: dock } : undefined}
     >
       <PreviewBoundary routeId={routeId} line={line}>
-        {/* capture hides Close while warming; effect ignores capture so tiles stay warm. */}
-        <DriveFlythroughLazy routeId={routeId} line={line} onClose={closeDrivePreview} capture={!visible} />
+        {river ? (
+          visible ? (
+            <RouteGlideLazy
+              routeId={routeId}
+              coordinates={line}
+              onClose={closeDrivePreview}
+              bottomInset={dock}
+            />
+          ) : null
+        ) : (
+          <DriveFlythroughLazy routeId={routeId} line={line} onClose={closeDrivePreview} capture={!visible} />
+        )}
       </PreviewBoundary>
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { googleMapsKey, mountStreetLayer, streetViewThumb, type PanoStep, type StreetLayer } from "@/lib/google-maps";
-import { frameIndexForDistance, lerpAngle } from "@/lib/route-path";
+import { frameIndexForDistance, headingDegrees, lerpAngle } from "@/lib/route-path";
 
 const FADE_MS = 600;
 
@@ -26,11 +26,13 @@ function easeHeading(layer: StreetLayer, from: number, to: number, ms: number, t
 export function StreetStage({
   panos,
   distance,
+  look = null,
   onReady,
   onError,
 }: {
   panos: PanoStep[];
   distance: number;
+  look?: { lat: number; lng: number } | null;
   onReady: () => void;
   onError: () => void;
 }) {
@@ -42,22 +44,27 @@ export function StreetStage({
   const visible = useRef(0);
   const index = useRef(-1);
   const heading = useRef(0);
+  const roadHeading = useRef(0);
   const token = useRef(0);
   const go = useRef<(nextIndex: number) => void>(() => {});
   const readyRef = useRef(onReady);
   const errorRef = useRef(onError);
   const distanceRef = useRef(distance);
+  const lookRef = useRef(look);
   const key = googleMapsKey();
   const [frame, setFrame] = useState(() => frameIndexForDistance(panos.map((pano) => pano.distance), distance));
   const [live, setLive] = useState(false);
   const still = useMemo(() => {
     const pano = panos[Math.min(Math.max(frame, 0), Math.max(panos.length - 1, 0))];
-    return pano && key ? streetViewThumb(pano, key) : null;
-  }, [frame, key, panos]);
+    if (!pano || !key) return null;
+    const facing = look ? headingDegrees(pano, look) : pano.heading;
+    return streetViewThumb({ ...pano, heading: facing }, key);
+  }, [frame, key, look, panos]);
   useEffect(() => {
     readyRef.current = onReady;
     errorRef.current = onError;
     distanceRef.current = distance;
+    lookRef.current = look;
   });
 
   useEffect(() => {
@@ -87,8 +94,10 @@ export function StreetStage({
       void wrapIn.offsetWidth;
       wrapIn.style.transition = reduced ? "none" : `opacity ${FADE_MS}ms ease`;
       wrapIn.style.opacity = "1";
-      easeHeading(rig[incoming], from, next.heading, reduced ? 0 : FADE_MS, token);
-      heading.current = next.heading;
+      roadHeading.current = next.heading;
+      const facing = lookRef.current ? headingDegrees(next, lookRef.current) : next.heading;
+      easeHeading(rig[incoming], from, facing, reduced ? 0 : lookRef.current ? 600 : FADE_MS, token);
+      heading.current = facing;
       visible.current = incoming;
       index.current = nextIndex;
       setFrame(nextIndex);
@@ -117,7 +126,8 @@ export function StreetStage({
         });
         const start = frameIndexForDistance(distances, distanceRef.current);
         const pano = panos[start];
-        front.show(pano.panoId, pano.heading);
+        const opening = lookRef.current ? headingDegrees(pano, lookRef.current) : pano.heading;
+        front.show(pano.panoId, opening);
         if (wrapA.current) {
           wrapA.current.style.opacity = "1";
           wrapA.current.style.zIndex = "2";
@@ -128,7 +138,8 @@ export function StreetStage({
         }
         visible.current = 0;
         index.current = start;
-        heading.current = pano.heading;
+        roadHeading.current = pano.heading;
+        heading.current = opening;
         setFrame(start);
         const following = panos[start + 1];
         if (following) back.prefetch(following.panoId);
@@ -158,6 +169,17 @@ export function StreetStage({
     );
     go.current(target);
   }, [distance, panos]);
+
+  useEffect(() => {
+    const rig = layers.current;
+    if (!rig || index.current < 0) return;
+    const pano = panos[index.current];
+    if (!pano) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const target = look ? headingDegrees(pano, look) : roadHeading.current;
+    easeHeading(rig[visible.current], heading.current, target, reduced || !look ? 0 : 600, token);
+    heading.current = target;
+  }, [look, panos]);
 
   return (
     <div className="absolute inset-0 bg-canvas" data-street-glide>

@@ -13,12 +13,14 @@ export function LeafletStage({
   focus,
   glideMs,
   follow,
+  mark = null,
   className,
 }: {
   coordinates: [number, number][];
   focus: LatLng | null;
   glideMs: number;
   follow: boolean;
+  mark?: { lat: number; lng: number; caption: string } | null;
   className?: string;
 }) {
   const node = useRef<HTMLDivElement>(null);
@@ -27,6 +29,7 @@ export function LeafletStage({
   const mountedRef = useRef(true);
   const markerRef = useRef<L.CircleMarker | null>(null);
   const overlayRef = useRef<L.LayerGroup | null>(null);
+  const markLayer = useRef<L.LayerGroup | null>(null);
   const frame = useRef(0);
   const fromRef = useRef<LatLng | null>(null);
   const coordKey = coordinates.map((point) => point.join(",")).join(";");
@@ -45,8 +48,10 @@ export function LeafletStage({
     map.setView([42.2808, -83.743], 13);
     L.tileLayer(tiles.dark, { maxZoom: 16, className: "map-tiles-dark" }).addTo(map);
     const overlay = L.layerGroup().addTo(map);
+    const marks = L.layerGroup().addTo(map);
     mapRef.current = map;
     overlayRef.current = overlay;
+    markLayer.current = marks;
     const fit = () => {
       safeMapCall(map, mountedRef.current, (alive) => alive.invalidateSize?.());
     };
@@ -62,6 +67,7 @@ export function LeafletStage({
       mapRef.current = null;
       markerRef.current = null;
       overlayRef.current = null;
+      markLayer.current = null;
       try {
         map.remove();
       } catch {
@@ -94,6 +100,25 @@ export function LeafletStage({
     fromRef.current = null;
     map.dragging[follow ? "disable" : "enable"]();
   }, [coordKey, coordinates, follow, ink]);
+
+  useEffect(() => {
+    const layer = markLayer.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!mark) return;
+    const caption = mark.caption
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+    const icon = L.divIcon({
+      className: "moment-pin-icon",
+      iconSize: [22, 22],
+      iconAnchor: [11, 11],
+      html: `<div class="moment-pin" data-testid="moment-ring"><span class="moment-pin-pulse"></span><span class="moment-pin-dot"></span><span class="moment-pin-caption" data-testid="moment-caption">${caption}</span></div>`,
+    });
+    L.marker([mark.lat, mark.lng], { icon, interactive: false, keyboard: false }).addTo(layer);
+  }, [mark]);
 
   useEffect(() => {
     const map = mapRef.current;

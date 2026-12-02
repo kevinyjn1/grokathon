@@ -26,12 +26,14 @@ export function RouteGlide({
   autoplay = false,
   onClose,
   force2d = false,
+  bottomInset = 0,
 }: {
   routeId: string;
   coordinates?: [number, number][] | null;
   autoplay?: boolean;
   onClose?: () => void;
   force2d?: boolean;
+  bottomInset?: number;
 }) {
   return (
     <RoutePreview
@@ -40,6 +42,7 @@ export function RouteGlide({
       recording={autoplay}
       onClose={onClose}
       force2d={force2d}
+      bottomInset={bottomInset}
     />
   );
 }

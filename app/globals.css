@@ -391,12 +391,118 @@ html[data-embed="1"] .driver-shell {
   display: none;
 }
 
+.moment-pin-icon {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.moment-pin {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
+
+.moment-pin-dot,
+.moment-pin-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+.moment-pin-pulse {
+  animation: moment-pulse 1.4s var(--ease-out-ui) infinite;
+}
+
+.moment-pin-caption {
+  position: absolute;
+  left: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 600;
+  padding: 6px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.drive-moment {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.95);
+  transition:
+    opacity 200ms var(--ease-out-ui),
+    transform 300ms var(--ease-out-ui),
+    left 600ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.drive-moment[data-shown="1"] {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.drive-moment-arrow {
+  transform: scaleY(0.92);
+  opacity: 0;
+  transform-origin: center bottom;
+  transition:
+    opacity 300ms var(--ease-out-ui),
+    transform 300ms var(--ease-out-ui);
+}
+
+.drive-moment[data-shown="1"] .drive-moment-arrow {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.drive-moment-caption {
+  opacity: 0;
+  margin-top: 8px;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 600;
+  padding: 6px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: opacity 200ms var(--ease-out-ui);
+}
+
+.drive-moment[data-shown="1"] .drive-moment-caption {
+  opacity: 1;
+  transition-delay: 150ms;
+}
+
+.drive-moment[data-track="1"] {
+  transition:
+    opacity 200ms var(--ease-out-ui),
+    transform 300ms var(--ease-out-ui);
+}
+
+@keyframes moment-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .route-in,
   .rise,
   .sheet-enter,
   .book-step,
-  .skeleton {
+  .skeleton,
+  .moment-pin-pulse {
     animation: none;
   }
 
