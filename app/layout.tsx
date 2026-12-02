@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { AgentationToolbar } from "@/components/agentation-toolbar";
 import { DrivePreviewHost } from "@/components/drive-preview-host";
@@ -18,10 +18,19 @@ const gtaArtDeco = localFont({
   fallback: ["Arial", "ui-sans-serif", "system-ui", "sans-serif"],
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#000000",
+};
+
 export const metadata: Metadata = {
   title: { default: "The Long Way", template: "%s · The Long Way" },
   description: "Take the long way. Scenic campus rides in Ann Arbor, guided by Grok.",
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: "/favicon.svg", apple: "/apple-icon.png" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent" },
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
