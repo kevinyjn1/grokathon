@@ -1,4 +1,5 @@
 import { getRoute } from "@/lib/catalog";
+import { agreedMinutes } from "@/lib/trip-minutes";
 import { playableRouteId } from "@/lib/drive-preview";
 import { getGlideRoute } from "@/lib/polyline";
 import type { Ride } from "@/lib/types";
@@ -41,7 +42,9 @@ export function shortDriverBrief(brief: string | null | undefined) {
 export function scenicDeltaLabel(ride: Pick<Ride, "scenic" | "plan" | "extraMinutes">) {
   const delta = ride.scenic?.deltaMinutes ?? ride.extraMinutes ?? getRoute(ride.plan?.routeId)?.extraMinutes;
   if (delta == null || delta <= 0) return "Direct";
-  return `Scenic +${delta} min`;
+  const direct = ride.scenic?.directMinutes;
+  const extra = direct != null ? agreedMinutes(direct, delta).extra : delta;
+  return `Scenic +${extra} min`;
 }
 
 export function routeDisplayName(ride: Pick<Ride, "scenic" | "plan">) {

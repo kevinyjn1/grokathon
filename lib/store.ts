@@ -22,10 +22,13 @@ import { driveBetween } from "@/lib/roads";
 import {
   pickSoundtrackForPrefs,
   quoteReason,
+  routePreference,
   talkForPrefs,
   writePersonaBrief,
 } from "@/lib/persona-route";
-import { directMinutesFor, directRoadOption, roadsForSpare, roadsForTrip, type RouteOption } from "@/lib/route-options";
+import { offerReachingRoads } from "@/lib/road-reach";
+import { directMinutesFor, type RouteOption } from "@/lib/route-options";
+import { agreedMinutes } from "@/lib/trip-minutes";
 import { ensureReason, isSpareLevel, parseFeeling, parseSpareMinutes, riderReason, type SpareLevel } from "@/lib/spare";
 import { findSong, type SongHit } from "@/lib/song";
 import { postcardLine } from "@/lib/story";
@@ -770,6 +773,7 @@ function writeChosenRoad(
   const fare = chooseFare(isDirect ? 0 : extra, false);
   const line = ensureReason(reason, offer.spareMinutes, ride.mood, option.title);
   const directMinutes = offer.directMinutes ?? Math.max(1, option.durationMinutes - option.extraMinutes);
+  const agreed = agreedMinutes(directMinutes, isDirect ? 0 : option.extraMinutes);
   const scenic: ScenicPlan = {
     title: option.title,
     destinationName: ride.destination,
@@ -778,9 +782,9 @@ function writeChosenRoad(
     routeId: option.routeId,
     polyline: option.polyline,
     geometry: option.routeId === "direct" ? null : "curated",
-    directMinutes,
-    scenicMinutes: isDirect ? directMinutes : option.durationMinutes,
-    deltaMinutes: isDirect ? 0 : option.extraMinutes,
+    directMinutes: agreed.direct,
+    scenicMinutes: agreed.total,
+    deltaMinutes: agreed.extra,
     changeLine: line,
     prompts: [
       { label: "More nature", text: "more nature" },
@@ -815,7 +819,11 @@ function applyFallbackRoad(id: string) {
   const ride = requireRide(id);
   if (ride.status !== "awaiting_road") return;
   const offer = readOffer(id);
-  const option = offer.options[0];
+  const preferred = routePreference({ mood: ride.mood, persona: ride.persona });
+  const option =
+    offer.options
+      .filter((item) => item.routeId && preferred.includes(item.routeId))
+      .sort((a, b) => preferred.indexOf(a.routeId ?? "") - preferred.indexOf(b.routeId ?? ""))[0] ?? offer.options[0];
   if (!option?.routeId) throw new HttpError(500, "No offered road");
   const reason =
     offer.spareMinutes == null
@@ -875,27 +883,17 @@ export async function startIntake(input: {
   const prefs = { mood, persona, said, destinationName: destination.name };
   const driven = await driveBetween({ origin, destination: goal });
   const directMinutes = driven?.minutes ?? directMinutesFor(origin, goal);
-  const planned =
-    spare == null
-      ? {
-          directMinutes,
-          direct: directRoadOption(origin, goal, directMinutes),
-          options: roadsForTrip(origin, goal, prefs),
-        }
-      : roadsForSpare(origin, goal, spare, prefs);
-  if (driven) {
-    planned.direct.polyline = driven.polyline;
-    planned.direct.durationMinutes = driven.minutes;
-    planned.direct.subtitle = `${driven.minutes} min`;
-    planned.directMinutes = driven.minutes;
-    for (const option of planned.options) {
-      if (option.id === "direct" || option.routeId === "direct") {
-        option.polyline = driven.polyline;
-        option.durationMinutes = driven.minutes;
-        option.subtitle = `${driven.minutes} min`;
-      }
-    }
-  }
+  const planned = await offerReachingRoads({
+    origin,
+    destination: goal,
+    directMinutes,
+    spare,
+    prefs,
+    connect: async (from, to) => {
+      if (from === origin && to === goal && driven) return driven;
+      return driveBetween({ origin: from, destination: to });
+    },
+  });
   const options = planned.options;
   if (options.length === 0) throw new HttpError(400, "No road reaches that trip");
   const id = newRideId();
