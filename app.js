@@ -632,7 +632,7 @@ function sizeSheet() {
   document.getElementById("locate").style.bottom = lift;
   document.getElementById("minimap").style.bottom = lift;
   document.getElementById("place-chip").style.bottom = lift;
-  ["gmap", "pano", "plain"].forEach(function (id) {
+  ["gmap", "pano", "pano-b", "plain", "map3d"].forEach(function (id) {
     const node = document.getElementById(id);
     if (node) node.style.bottom = next + "px";
   });
@@ -1206,6 +1206,24 @@ function plainDraw(spec) {
   paintPlain(spec, null);
 }
 
+function easeTravel(t) {
+  const ramp = 0.18;
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const v = 1 / (1 - ramp);
+  if (t < ramp) return v * t * t / (2 * ramp);
+  if (t <= 1 - ramp) return v * (ramp / 2 + (t - ramp));
+  const u = t - (1 - ramp);
+  return v * (1 - 1.5 * ramp) + v * (u - u * u / (2 * ramp));
+}
+
+function previewMs(path, straight) {
+  let dist = 0;
+  for (let i = 1; i < path.length; i += 1) dist += hav(path[i - 1], path[i]);
+  const ms = Math.min(14000, Math.max(8000, (dist / 1000) * 3000));
+  return straight ? Math.min(6000, ms) : ms;
+}
+
 function plainDrive(drive) {
   const token = ++plainToken;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1228,12 +1246,14 @@ function plainDrive(drive) {
       settled = true;
       resolve(ok);
     }
-    skipIntro = function () { plainToken += 1; finish(false); };
     const started = performance.now();
     function frame(now) {
       if (token !== plainToken) { finish(false); return; }
+      if (drive.signal && drive.signal.skip) { finish("skip"); return; }
       const t = ms ? Math.min(1, (now - started) / ms) : 1;
-      paintPlain(spec, { path: drive.path || [], t: t, style: drive.style || "scenic" });
+      const eased = ms ? easeTravel(t) : 1;
+      paintPlain(spec, { path: drive.path || [], t: eased, style: drive.style || "scenic" });
+      if (drive.onProgress) drive.onProgress(eased);
       if (t < 1) requestAnimationFrame(frame);
       else finish(true);
     }
@@ -1537,7 +1557,8 @@ async function retryRide() {
 
 async function book(name) {
   introToken += 1;
-  if (window.LongMap) LongMap.stopTurn();
+  if (window.LongMap && LongMap.fadeOut) await LongMap.fadeOut(300);
+  else if (window.LongMap) LongMap.stopTurn();
   await api("/api/rides/" + rideId + "/choose", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1569,10 +1590,17 @@ function fresh() {
   });
 }
 
+let introSignal = null;
+
 function hold(ms) {
   return new Promise(function (resolve) {
-    const timer = setTimeout(resolve, ms);
-    skipIntro = function () { clearTimeout(timer); resolve(); };
+    const started = performance.now();
+    function tick() {
+      if (introSignal && introSignal.skip) { resolve("skip"); return; }
+      if (performance.now() - started >= ms) { resolve(); return; }
+      setTimeout(tick, 40);
+    }
+    tick();
   });
 }
 
@@ -1610,11 +1638,18 @@ function introSheet(option, countLabel, again) {
   considerSpeech(current);
 }
 
+function pointAlong(path, fraction) {
+  const sliced = slicePath(path, Math.max(0, Math.min(1, fraction || 0)));
+  return sliced.length ? sliced[sliced.length - 1] : null;
+}
+
+let miniKey = "";
 function drawMini(path, at) {
   const svg = document.getElementById("minimap");
-  svg.hidden = false;
   const pts = path || [];
   if (pts.length < 2) { svg.hidden = true; return; }
+  svg.hidden = false;
+  const fraction = typeof at === "number" ? Math.max(0, Math.min(1, at > 1 ? 1 : at)) : 0;
   let minLat = pts[0].lat, maxLat = pts[0].lat, minLng = pts[0].lng, maxLng = pts[0].lng;
   pts.forEach(function (point) {
     minLat = Math.min(minLat, point.lat); maxLat = Math.max(maxLat, point.lat);
@@ -1622,12 +1657,24 @@ function drawMini(path, at) {
   });
   const dx = maxLng - minLng || 0.001;
   const dy = maxLat - minLat || 0.001;
-  const xy = pts.map(function (point) {
+  function xy(point) {
     return [(point.lng - minLng) / dx * 64 + 12, (maxLat - point.lat) / dy * 64 + 12];
-  });
-  const d = xy.map(function (pair, index) { return (index ? "L" : "M") + pair[0].toFixed(1) + " " + pair[1].toFixed(1); }).join(" ");
-  const dot = xy[Math.min(xy.length - 1, at || 0)];
-  svg.innerHTML = '<path d="' + d + '" fill="none" stroke="#1f6f62" stroke-width="3" stroke-linecap="round"/><circle cx="' + dot[0].toFixed(1) + '" cy="' + dot[1].toFixed(1) + '" r="4" fill="#1f6f62"/>';
+  }
+  const key = pts.length + ":" + pts[0].lat.toFixed(5) + ":" + pts[pts.length - 1].lng.toFixed(5);
+  if (miniKey !== key || !svg.querySelector("circle")) {
+    miniKey = key;
+    const d = pts.map(function (point, index) {
+      const pair = xy(point);
+      return (index ? "L" : "M") + pair[0].toFixed(1) + " " + pair[1].toFixed(1);
+    }).join(" ");
+    svg.innerHTML = '<path d="' + d + '" fill="none" stroke="#1f6f62" stroke-width="3" stroke-linecap="round"/><circle r="4" fill="#1f6f62"/>';
+  }
+  const pos = pointAlong(pts, fraction) || pts[0];
+  const dot = xy(pos);
+  const circle = svg.querySelector("circle");
+  if (!circle) return;
+  circle.setAttribute("cx", dot[0].toFixed(1));
+  circle.setAttribute("cy", dot[1].toFixed(1));
 }
 
 async function showPhoto(place) {
@@ -1650,76 +1697,32 @@ async function playIntro(onlyName) {
   const token = ++introToken;
   startedIntro = true;
   phase = "intro";
+  introSignal = { skip: false };
+  skipIntro = function () { if (introSignal) introSignal.skip = true; };
   if (window.LongMap && LongMap.road) LongMap.road();
   if (!onlyName && ride.remembered) {
     phase = "looking";
     setSentence(ride.remembered, "");
     render();
-    await hold(3000);
+    const held = await hold(3000);
     if (token !== introToken) return;
+    if (held === "skip") introSignal.skip = false;
+    phase = "intro";
   }
   const list = onlyName ? [optionNamed(onlyName)].filter(Boolean) : scenicOptions();
   const count = scenicOptions().length + (directOption() ? 1 : 0);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   for (let index = 0; index < list.length; index += 1) {
     if (token !== introToken) return;
+    if (introSignal && introSignal.skip) introSignal.skip = false;
     const option = list[index];
     const places = (option.via || []).map(spot).filter(Boolean);
     introSheet(option, "Route " + (index + 1) + " of " + count, !!onlyName);
-    const path = option.path || [];
-    document.getElementById("progress").hidden = false;
-    document.getElementById("progress").style.width = "8%";
-    const lineSpec = {
-      path: path,
-      places: places,
-      pickup: ride.pickupPoint,
-      destination: ride.destinationPoint,
-      pickupName: shortFor(ride.pickupName),
-      destinationName: shortFor(ride.destination),
-    };
-    let played = false;
-    if (googleUp() && path.length > 1) {
-      played = await LongMap.driveRoute(Object.assign({ hybrid: true, ms: reduced ? 0 : 4000 }, lineSpec));
-    }
-    if (!played) {
-      const scenicLine = option.via && option.via.length;
-      if (path.length > 1) {
-        await plainDrive(Object.assign({ style: scenicLine ? "scenic" : "direct", ms: reduced ? 0 : 4000 }, lineSpec));
-      } else {
-        plainDraw(Object.assign({ routes: [], halo: false, zoom: 0 }, lineSpec));
-      }
-    }
+    const outcome = await playRoutePicture(option, places, token, reduced, false);
     if (token !== introToken) return;
-    if (!reduced) {
-      for (let placeIndex = 0; placeIndex < places.length; placeIndex += 1) {
-        const place = places[placeIndex];
-        viewChips("Route " + (index + 1) + " of " + count, place.name);
-        document.getElementById("progress").style.width = (20 + 70 * ((placeIndex + 0.2) / Math.max(1, places.length))) + "%";
-        let droveStreet = false;
-        if (googleUp()) {
-          try {
-            droveStreet = await LongMap.driveStreet({ path: path, places: [place] });
-          } catch (error) {
-            droveStreet = false;
-          }
-        }
-        if (!droveStreet) {
-          const shown = await showPhoto(place);
-          if (shown) {
-            drawMini(path, Math.round((path.length - 1) * (placeIndex + 1) / (places.length + 1)));
-            await hold(6000);
-          }
-        } else {
-          drawMini(path, Math.round(path.length * 0.7));
-        }
-        if (token !== introToken) return;
-      }
-    }
+    if (outcome === "skip") continue;
     await waitPitch(option.pitch || "", token);
     if (token !== introToken) return;
-    document.getElementById("minimap").hidden = true;
-    document.getElementById("photo").hidden = true;
-    document.getElementById("progress").style.width = "100%";
   }
   if (token !== introToken) return;
   if (!onlyName) {
@@ -1738,41 +1741,143 @@ async function playIntro(onlyName) {
     pitch.className = "pitch";
     pitch.textContent = line;
     replies.appendChild(pitch);
+    chips([script.take, script.next, script.seeAll], function (label) {
+      if (label === script.take) book(straight ? straight.name : "");
+      else if (label === script.seeAll) { introToken += 1; finishIntro(300); }
+      else if (skipIntro) skipIntro();
+    });
     tripHead();
     viewChips("", "");
     sizeSheet();
-    const path = (straight && straight.path) || [];
-    const lineSpec = {
-      path: path,
-      pickup: ride.pickupPoint,
-      destination: ride.destinationPoint,
-      pickupName: shortFor(ride.pickupName),
-      destinationName: shortFor(ride.destination),
-    };
-    let played = false;
-    if (googleUp() && path.length > 1) {
-      if (LongMap.road) LongMap.road();
-      played = await LongMap.driveRoute(Object.assign({ hybrid: false, ms: reduced ? 0 : 3000 }, lineSpec));
-    }
-    if (!played && path.length > 1) {
-      await plainDrive(Object.assign({ style: "direct", ms: reduced ? 0 : 3000 }, lineSpec));
-    }
-    await hold(reduced ? 3000 : 0);
-    await waitPitch(current, token);
+    considerSpeech(line);
+    if (introSignal && introSignal.skip) introSignal.skip = false;
+    const outcome = await playRoutePicture(straight || { path: [], via: [] }, [], token, reduced, true);
+    if (token !== introToken) return;
+    if (outcome !== "skip") await waitPitch(current, token);
   }
   if (token !== introToken) return;
   finishIntro();
 }
 
-function finishIntro() {
+function routeSpec(option, places, straight) {
+  return {
+    path: (option && option.path) || [],
+    places: places || [],
+    straight: straight || !(places && places.length),
+    pickup: ride.pickupPoint,
+    destination: ride.destinationPoint,
+    pickupName: shortFor(ride.pickupName),
+    destinationName: shortFor(ride.destination),
+    intro: true,
+    signal: introSignal,
+  };
+}
+
+function paintProgress(path, fraction) {
+  const bar = document.getElementById("progress");
+  if (bar) {
+    bar.hidden = false;
+    bar.style.width = (Math.max(0, Math.min(1, fraction || 0)) * 100) + "%";
+  }
+  drawMini(path, fraction || 0);
+}
+
+async function showRouteStill(spec) {
+  const styled = {
+    pickup: spec.pickup,
+    destination: spec.destination,
+    pickupName: spec.pickupName,
+    destinationName: spec.destinationName,
+    places: spec.places || [],
+    routes: [{ path: spec.path, style: spec.straight ? "direct" : "scenic", selected: true }],
+    halo: false,
+    zoom: 0,
+  };
+  if (!(googleUp() && LongMap.draw(styled))) plainDraw(styled);
+  paintProgress(spec.path, 1);
+}
+
+async function playRoutePicture(option, places, token, reduced, straight) {
+  const spec = routeSpec(option, places, straight);
+  const path = spec.path;
+  document.getElementById("progress").hidden = false;
+  if (path.length < 2) {
+    await showRouteStill(spec);
+    await hold(reduced ? 3000 : 800);
+    return introSignal && introSignal.skip ? "skip" : true;
+  }
+  if (reduced) {
+    await showRouteStill(spec);
+    const held = await hold(3000);
+    return held === "skip" ? "skip" : true;
+  }
+  const started = performance.now();
+  const flightShare = spec.straight ? 1 : 0.62;
+  function onFlight(fraction) {
+    if (token !== introToken) return;
+    paintProgress(path, fraction * flightShare);
+  }
+  let played = false;
+  if (googleUp() && LongMap.flyRoute && !LongMap.preferFlat()) {
+    played = await LongMap.flyRoute(Object.assign({ onProgress: onFlight }, spec));
+  }
+  if (token !== introToken) return false;
+  if (played === "skip") return "skip";
+  if (!played) {
+    const ms = previewMs(path, spec.straight);
+    if (googleUp()) {
+      played = await LongMap.driveRoute(Object.assign({ onProgress: onFlight, ms: ms }, spec));
+    } else {
+      played = await plainDrive(Object.assign({
+        style: spec.straight ? "direct" : "scenic",
+        ms: ms,
+        onProgress: onFlight,
+        signal: introSignal,
+      }, spec));
+    }
+  }
+  if (token !== introToken) return false;
+  if (played === "skip") return "skip";
+  if (!spec.straight && places.length && googleUp() && LongMap.glideStreet) {
+    const left = 30000 - (performance.now() - started);
+    if (left > 1200) {
+      const street = await LongMap.glideStreet(Object.assign({
+        budgetMs: left,
+        onProgress: function (fraction) {
+          if (token !== introToken) return;
+          paintProgress(path, flightShare + (1 - flightShare) * fraction);
+        },
+        onView: function (place) {
+          const route = document.getElementById("view-chip").textContent;
+          viewChips(route, place && place.name);
+        },
+      }, spec));
+      if (token !== introToken) return false;
+      if (street === "skip") return "skip";
+    }
+  }
+  paintProgress(path, 1);
+  return true;
+}
+
+function finishIntro(ms) {
+  const fadeMs = ms == null ? 500 : ms;
   phase = "choose";
   selected = selected || ride.recommend || (directOption() && directOption().name) || "";
   setSentence(ride.reason || ride.riderLine || "", checkedLine(ride.checked));
-  document.getElementById("progress").hidden = true;
-  document.getElementById("minimap").hidden = true;
-  if (window.LongMap) LongMap.stopTurn();
-  if (mapsOn && LongMap.road) LongMap.road();
-  render();
+  if (googleUp()) LongMap.draw(mapSpec("choose"));
+  const done = function () {
+    document.getElementById("progress").hidden = true;
+    document.getElementById("minimap").hidden = true;
+    miniKey = "";
+    if (mapsOn && LongMap.road) LongMap.road();
+    render();
+  };
+  if (fadeMs && window.LongMap && LongMap.fadeOut) LongMap.fadeOut(fadeMs).then(done);
+  else {
+    if (window.LongMap) LongMap.stopTurn();
+    done();
+  }
 }
 
 function replay(name) {

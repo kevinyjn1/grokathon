@@ -1,12 +1,19 @@
-/* One Map and one StreetViewPanorama for the whole ride. Nothing from Google is stored. */
+/* One Map, one Map3DElement, and two StreetViewPanoramas for the page. Nothing from Google is stored. */
 (function () {
-  const counts = { map: 0, panorama: 0 };
+  const counts = { map: 0, panorama: 0, map3d: 0 };
   window.__longwayMaps = counts;
+  const preview = { kind: "", fps: null, reason: "" };
+  window.__longwayPreview = preview;
   const INK = "#12251f";
   const GREEN = "#1f6f62";
   let map = null;
   let pano = null;
+  let panoB = null;
   let service = null;
+  let map3d = null;
+  let map3dLib = null;
+  let map3dBox = null;
+  let flatForVisit = false;
   let ready = null;
   let failed = false;
   let markers = [];
@@ -27,6 +34,39 @@
     { elementType: "labels.text.fill", stylers: [{ color: "#5a6e66" }] },
     { elementType: "labels.text.stroke", stylers: [{ color: "#f7faf6" }] },
   ];
+
+  function ensureBoxes() {
+    const view = document.getElementById("view");
+    if (!view) return;
+    ["map3d", "pano-b"].forEach(function (id) {
+      if (document.getElementById(id)) return;
+      const node = document.createElement("div");
+      node.id = id;
+      node.hidden = true;
+      const plain = document.getElementById("plain");
+      view.insertBefore(node, plain || null);
+    });
+  }
+
+  function makePano(StreetViewPanorama, el) {
+    const view = new StreetViewPanorama(el, {
+      visible: true,
+      addressControl: false,
+      linksControl: false,
+      panControl: false,
+      zoomControl: false,
+      fullscreenControl: false,
+      motionTracking: false,
+      motionTrackingControl: false,
+      clickToGo: false,
+      scrollwheel: false,
+      disableDefaultUI: true,
+      showRoadLabels: false,
+      enableCloseButton: false,
+    });
+    counts.panorama += 1;
+    return view;
+  }
 
   function boot(key) {
     if (ready) return ready;
@@ -97,22 +137,9 @@
           backgroundColor: "#e7eee6",
         });
         counts.map += 1;
-        pano = new StreetViewPanorama(document.getElementById("pano"), {
-          visible: false,
-          addressControl: false,
-          linksControl: false,
-          panControl: false,
-          zoomControl: false,
-          fullscreenControl: false,
-          motionTracking: false,
-          motionTrackingControl: false,
-          clickToGo: false,
-          scrollwheel: false,
-          disableDefaultUI: true,
-          showRoadLabels: false,
-          enableCloseButton: false,
-        });
-        counts.panorama += 1;
+        ensureBoxes();
+        pano = makePano(StreetViewPanorama, document.getElementById("pano"));
+        panoB = makePano(StreetViewPanorama, document.getElementById("pano-b"));
         service = new StreetViewService();
         map.addListener("click", function (event) {
           if (onPick) onPick(event.latLng.lat(), event.latLng.lng());
@@ -231,7 +258,10 @@
   function showMap() {
     if (failed) return;
     document.getElementById("gmap").hidden = false;
-    document.getElementById("pano").hidden = true;
+    ["pano", "pano-b", "map3d"].forEach(function (id) {
+      const node = document.getElementById(id);
+      if (node && !node.classList.contains("on")) node.hidden = true;
+    });
     document.getElementById("plain").hidden = true;
     document.getElementById("photo").hidden = true;
     if (map) google.maps.event.trigger(map, "resize");
@@ -239,8 +269,10 @@
 
   let cover = { top: 48, right: 16, bottom: 32, left: 16 };
   let motionToken = 0;
+  let driverToken = 0;
   let car = null;
   let hybridTimer = 0;
+  let film = null;
 
   function padding() {
     return { top: cover.top, right: cover.right, bottom: cover.bottom, left: cover.left };
@@ -289,8 +321,10 @@
   function stopMotion() {
     motionToken += 1;
     turnToken += 1;
+    driverToken += 1;
     if (hybridTimer) { clearTimeout(hybridTimer); hybridTimer = 0; }
     if (car) { car.setMap(null); car = null; }
+    parkFilm();
   }
 
   function roadMap() {
@@ -410,13 +444,195 @@
     };
   }
 
+  function flightMs(total, straight) {
+    const ms = Math.min(14000, Math.max(8000, (total / 1000) * 3000));
+    return straight ? Math.min(6000, ms) : ms;
+  }
+
+  function flightClock(samples, total, places, nominalMs) {
+    const ramp = 0.18;
+    const step = Math.max(8, total / 280);
+    const slices = [];
+    let plain = 0;
+    for (let d = 0; d < total; ) {
+      const next = Math.min(total, d + step);
+      const mid = (d + next) / 2;
+      const frac = total ? mid / total : 0;
+      let ease = 1;
+      if (frac < ramp) ease = Math.max(0.18, frac / ramp);
+      else if (frac > 1 - ramp) ease = Math.max(0.18, (1 - frac) / ramp);
+      let near = false;
+      (places || []).forEach(function (place) {
+        if (Math.abs(nearestAlong(samples, place) - mid) <= 150) near = true;
+      });
+      const weight = (next - d) / ease;
+      slices.push({ d: next, weight: weight, near: near });
+      plain += weight;
+      d = next;
+    }
+    const scale = nominalMs / (plain || 1);
+    const marks = [{ d: 0, t: 0 }];
+    let time = 0;
+    slices.forEach(function (slice) {
+      time += slice.weight * scale * (slice.near ? 2 : 1);
+      marks.push({ d: slice.d, t: time });
+    });
+    return marks;
+  }
+
+  function easedMarks(total, ms) {
+    const ramp = 0.18;
+    const frames = 80;
+    const marks = [{ d: 0, t: 0 }];
+    function trap(t) {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      const v = 1 / (1 - ramp);
+      if (t < ramp) return v * t * t / (2 * ramp);
+      if (t <= 1 - ramp) return v * (ramp / 2 + (t - ramp));
+      const u = t - (1 - ramp);
+      return v * (1 - 1.5 * ramp) + v * (u - u * u / (2 * ramp));
+    }
+    for (let i = 1; i <= frames; i += 1) {
+      const t = i / frames;
+      marks.push({ d: total * trap(t), t: ms * t });
+    }
+    return marks;
+  }
+
+  function distAtTime(marks, time) {
+    if (!marks.length || time <= 0) return 0;
+    const last = marks[marks.length - 1];
+    if (time >= last.t) return last.d;
+    for (let i = 1; i < marks.length; i += 1) {
+      if (marks[i].t >= time) {
+        const prev = marks[i - 1];
+        const span = marks[i].t - prev.t || 1;
+        return prev.d + (marks[i].d - prev.d) * ((time - prev.t) / span);
+      }
+    }
+    return last.d;
+  }
+
+  function timeAtDist(marks, dist) {
+    if (!marks.length || dist <= 0) return 0;
+    const last = marks[marks.length - 1];
+    if (dist >= last.d) return last.t;
+    for (let i = 1; i < marks.length; i += 1) {
+      if (marks[i].d >= dist) {
+        const prev = marks[i - 1];
+        const span = marks[i].d - prev.d || 1;
+        return prev.t + (marks[i].t - prev.t) * ((dist - prev.d) / span);
+      }
+    }
+    return last.t;
+  }
+
+  function Film() {}
+
+  function bindFilm() {
+    if (bindFilm.done || !google.maps.OverlayView) return;
+    bindFilm.done = true;
+    Film.prototype = new google.maps.OverlayView();
+    Film.prototype.onAdd = function () {
+      this.canvas = document.createElement("canvas");
+      this.canvas.className = "route-film";
+      this.getPanes().overlayLayer.appendChild(this.canvas);
+    };
+    Film.prototype.draw = function () { this.paint(); };
+    Film.prototype.paint = function () {
+      if (!this.canvas) return;
+      const proj = this.getProjection();
+      if (!proj || !map) return;
+      const bounds = map.getBounds();
+      if (!bounds) return;
+      const ne = proj.fromLatLngToDivPixel(bounds.getNorthEast());
+      const sw = proj.fromLatLngToDivPixel(bounds.getSouthWest());
+      if (!ne || !sw) return;
+      const left = Math.min(ne.x, sw.x);
+      const top = Math.min(ne.y, sw.y);
+      const w = Math.max(1, Math.abs(ne.x - sw.x));
+      const h = Math.max(1, Math.abs(ne.y - sw.y));
+      const dpr = window.devicePixelRatio || 1;
+      if (this.canvas.width !== Math.floor(w * dpr) || this.canvas.height !== Math.floor(h * dpr)) {
+        this.canvas.width = Math.floor(w * dpr);
+        this.canvas.height = Math.floor(h * dpr);
+      }
+      this.canvas.style.left = left + "px";
+      this.canvas.style.top = top + "px";
+      this.canvas.style.width = w + "px";
+      this.canvas.style.height = h + "px";
+      const ctx = this.canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (this.mode === "line" && this.samples) {
+        const pts = sliceTo(this.samples, this.dist || 0);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        pts.forEach(function (point, index) {
+          const px = proj.fromLatLngToDivPixel(new google.maps.LatLng(point.lat, point.lng));
+          if (!px) return;
+          const x = px.x - left;
+          const y = px.y - top;
+          if (index) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        });
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 10;
+        ctx.stroke();
+        ctx.strokeStyle = GREEN;
+        ctx.lineWidth = 6;
+        ctx.stroke();
+      }
+      const here = this.mode === "driver" ? this.carPoint : (this.samples ? pointAt(this.samples, this.dist || 0) : null);
+      if (!here) return;
+      const carPx = proj.fromLatLngToDivPixel(new google.maps.LatLng(here.lat, here.lng));
+      if (!carPx) return;
+      const x = carPx.x - left;
+      const y = carPx.y - top;
+      ctx.beginPath();
+      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = GREEN;
+      ctx.stroke();
+      ctx.fillStyle = GREEN;
+      ctx.fillRect(x - 6, y - 3, 12, 6);
+    };
+    Film.prototype.onRemove = function () {
+      if (this.canvas) this.canvas.remove();
+    };
+  }
+
+  function ensureFilm() {
+    bindFilm();
+    if (!film) {
+      film = new Film();
+      film.setMap(map);
+    }
+    return film;
+  }
+
+  function parkFilm() {
+    if (!film) return;
+    film.mode = "off";
+    film.samples = null;
+    film.paint();
+  }
+
+  function skipped(spec) {
+    return !!(spec && spec.signal && spec.signal.skip);
+  }
+
   function driveRoute(spec) {
     if (failed || !map || !spec.path || spec.path.length < 2) return Promise.resolve(false);
     const token = ++motionToken;
+    bindLabel();
     showMap();
     clear();
-    if (spec.hybrid) hybridMap();
-    else roadMap();
+    roadMap();
     if (spec.pickup) pin(spec.pickup, "pickup", spec.pickupName || "");
     if (spec.destination) pin(spec.destination, "destination", spec.destinationName || "");
     (spec.places || []).forEach(function (place) {
@@ -439,37 +655,41 @@
       map: map,
       path: spec.path,
       strokeOpacity: 0,
-      icons: [{ icon: dotIcon("#ffffff", 3.2, spec.hybrid ? 0.7 : 0.45), offset: "0", repeat: "16px" }],
+      icons: [{ icon: dotIcon("#ffffff", 3.2, 0.55), offset: "0", repeat: "16px" }],
       zIndex: 1,
     }));
-    const driven = new google.maps.Polyline({
-      map: map,
-      path: [spec.path[0]],
-      strokeColor: "#ffffff",
-      strokeOpacity: 1,
-      strokeWeight: 9,
-      icons: [{ icon: dotIcon(GREEN, 3.2, 1), offset: "0", repeat: "16px" }],
-      zIndex: 2,
-    });
-    lines.push(driven);
     fit(spec.path, 0);
+    const board = ensureFilm();
+    board.samples = samples;
+    board.mode = "line";
+    const straight = spec.straight || !(spec.places && spec.places.length);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const ms = reduced ? 0 : (spec.ms || 4000);
+    const marks = spec.intro
+      ? flightClock(samples, total, spec.places || [], flightMs(total, straight))
+      : easedMarks(total, reduced ? 0 : (spec.ms || 4000));
+    const from = spec.fromDist || 0;
     return new Promise(function (resolve) {
-      if (!ms) {
-        driven.setPath(spec.path);
-        placeCar(spec.path[spec.path.length - 1]);
+      if (reduced || !marks[marks.length - 1].t) {
+        board.dist = total;
+        board.paint();
+        if (spec.onProgress) spec.onProgress(1);
         resolve(true);
         return;
       }
+      const origin = timeAtDist(marks, from);
       const started = performance.now();
       function frame(now) {
         if (token !== motionToken) { resolve(false); return; }
-        const t = Math.min(1, (now - started) / ms);
-        const dist = total * t;
-        driven.setPath(sliceTo(samples, dist));
-        placeCar(pointAt(samples, dist));
-        if (t < 1) requestAnimationFrame(frame);
+        if (skipped(spec)) {
+          fadeOut(300).then(function () { resolve("skip"); });
+          return;
+        }
+        const elapsed = origin + (now - started);
+        const dist = distAtTime(marks, elapsed);
+        board.dist = dist;
+        board.paint();
+        if (spec.onProgress) spec.onProgress(dist / total);
+        if (dist < total - 0.5) requestAnimationFrame(frame);
         else resolve(true);
       }
       requestAnimationFrame(frame);
@@ -573,6 +793,504 @@
     return true;
   }
 
+  function notePreview(kind, reason, fps) {
+    preview.kind = kind;
+    if (reason) preview.reason = reason;
+    if (fps != null) preview.fps = Math.round(fps * 10) / 10;
+  }
+
+  function hasWebGL() {
+    try {
+      const canvas = document.createElement("canvas");
+      return !!(window.WebGLRenderingContext && (canvas.getContext("webgl2") || canvas.getContext("webgl")));
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function layerNodes() {
+    return ["map3d", "pano", "pano-b"].map(function (id) { return document.getElementById(id); }).filter(Boolean);
+  }
+
+  function matchBox(node) {
+    const gmap = document.getElementById("gmap");
+    if (gmap && node) node.style.bottom = gmap.style.bottom;
+  }
+
+  function fadeOut(ms) {
+    motionToken += 1;
+    const nodes = layerNodes();
+    nodes.forEach(function (node) {
+      matchBox(node);
+      node.style.transitionDuration = (ms || 300) + "ms";
+      node.classList.remove("on");
+    });
+    return new Promise(function (resolve) {
+      setTimeout(function () {
+        nodes.forEach(function (node) {
+          if (!node.classList.contains("on")) node.hidden = true;
+        });
+        const gmap = document.getElementById("gmap");
+        if (gmap && !failed) gmap.hidden = false;
+        resolve(true);
+      }, ms || 300);
+    });
+  }
+
+  function fadeIn(node, ms) {
+    if (!node) return Promise.resolve();
+    matchBox(node);
+    node.hidden = false;
+    node.style.transitionDuration = ms + "ms";
+    node.classList.remove("on");
+    void node.offsetWidth;
+    node.classList.add("on");
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function showBase() {
+    const gmap = document.getElementById("gmap");
+    if (gmap) gmap.hidden = false;
+    const plain = document.getElementById("plain");
+    if (plain) plain.hidden = true;
+    const photo = document.getElementById("photo");
+    if (photo) photo.hidden = true;
+    if (map) google.maps.event.trigger(map, "resize");
+  }
+
+  function waitSteady(el) {
+    return new Promise(function (resolve) {
+      let done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        el.removeEventListener("gmp-steadychange", onSteady);
+        resolve();
+      }
+      function onSteady(event) {
+        if (event && event.isSteady) finish();
+      }
+      el.addEventListener("gmp-steadychange", onSteady);
+      setTimeout(finish, 2500);
+    });
+  }
+
+  function routeHeading(samples, dist) {
+    const total = samples.length ? samples[samples.length - 1].dist : 0;
+    const here = pointAt(samples, dist);
+    const ahead = pointAt(samples, Math.min(total, dist + 80));
+    if (here && ahead && havMeters(here, ahead) >= 1) return heading(here, ahead);
+    const back = pointAt(samples, Math.max(0, dist - 80));
+    if (back && here && havMeters(back, here) >= 1) return heading(back, here);
+    return 0;
+  }
+
+  let map3dRefused = false;
+
+  async function ensureMap3d(start, face) {
+    if (flatForVisit) return null;
+    if (!map3d) {
+      if (!hasWebGL()) {
+        flatForVisit = true;
+        notePreview("B", "webgl", null);
+        return null;
+      }
+      let lib = null;
+      try { lib = await google.maps.importLibrary("maps3d"); }
+      catch (error) { lib = null; }
+      if (!lib || !lib.Map3DElement || !lib.Polyline3DElement) {
+        flatForVisit = true;
+        notePreview("B", "library", null);
+        return null;
+      }
+      ensureBoxes();
+      map3dBox = document.getElementById("map3d");
+      try {
+        map3d = new lib.Map3DElement({
+          mode: "HYBRID",
+          center: { lat: start.lat, lng: start.lng },
+          range: 650,
+          tilt: 62,
+          heading: face,
+          defaultUIHidden: true,
+          gestureHandling: "COOPERATIVE",
+        });
+      } catch (error) {
+        flatForVisit = true;
+        notePreview("B", "library", null);
+        return null;
+      }
+      map3d.style.width = "100%";
+      map3d.style.height = "100%";
+      map3d.style.display = "block";
+      map3d.addEventListener("gmp-error", function () { map3dRefused = true; });
+      map3dBox.appendChild(map3d);
+      map3dLib = lib;
+      counts.map3d += 1;
+    }
+    map3d.mode = "HYBRID";
+    map3d.center = { lat: start.lat, lng: start.lng };
+    map3d.range = 650;
+    map3d.tilt = 62;
+    map3d.heading = face;
+    if (map3d.roll != null) map3d.roll = 0;
+    return map3d;
+  }
+
+  function paint3d(path, places) {
+    Array.from(map3d.children).forEach(function (kid) { kid.remove(); });
+    const casing = new map3dLib.Polyline3DElement({
+      path: path,
+      strokeColor: "#ffffff",
+      strokeWidth: 10,
+      altitudeMode: "CLAMP_TO_GROUND",
+      drawsOccludedSegments: true,
+    });
+    const line = new map3dLib.Polyline3DElement({
+      path: path,
+      strokeColor: "#1f6f62",
+      strokeWidth: 6,
+      altitudeMode: "CLAMP_TO_GROUND",
+      drawsOccludedSegments: true,
+    });
+    map3d.append(casing);
+    map3d.append(line);
+    (places || []).forEach(function (place) {
+      if (!place || place.lat == null || !place.name || !map3dLib.Marker3DElement) return;
+      map3d.append(new map3dLib.Marker3DElement({
+        position: { lat: place.lat, lng: place.lng },
+        label: place.name,
+        altitudeMode: "CLAMP_TO_GROUND",
+      }));
+    });
+  }
+
+  async function flyRoute(spec) {
+    if (flatForVisit || failed || !spec.path || spec.path.length < 2) return false;
+    const samples = measurePath(spec.path);
+    const total = samples[samples.length - 1].dist || 1;
+    const straight = !!spec.straight;
+    const face = routeHeading(samples, 0);
+    let el = null;
+    try { el = await ensureMap3d(samples[0].point, face); }
+    catch (error) { el = null; }
+    if (!el) return false;
+    if (skipped(spec)) return "skip";
+    paint3d(spec.path, straight ? [] : (spec.places || []));
+    showBase();
+    const token = ++motionToken;
+    let frames = 0;
+    const fpsStart = performance.now();
+    let fpsValue = null;
+    function count(now) {
+      if (token !== motionToken) return;
+      frames += 1;
+      if (fpsValue == null && now - fpsStart >= 2000) fpsValue = frames / ((now - fpsStart) / 1000);
+      if (fpsValue == null) requestAnimationFrame(count);
+    }
+    requestAnimationFrame(count);
+    fadeIn(map3dBox, 500);
+    const gate = await new Promise(function (resolve) {
+      let settled = false;
+      function finish(kind) { if (!settled) { settled = true; resolve(kind); } }
+      waitSteady(el).then(function () { finish("ready"); });
+      function tick() {
+        if (settled) return;
+        if (token !== motionToken) { finish("dead"); return; }
+        if (skipped(spec)) { finish("skip"); return; }
+        if (map3dRefused) { finish("refused"); return; }
+        setTimeout(tick, 40);
+      }
+      tick();
+    });
+    if (gate === "dead") return false;
+    if (gate === "skip") { await fadeOut(300); return "skip"; }
+    if (gate === "refused" || map3dRefused) {
+      flatForVisit = true;
+      notePreview("B", "refused", fpsValue);
+      await fadeOut(500);
+      return driveRoute(Object.assign({}, spec, { intro: true, fromDist: 0 }));
+    }
+    const coverWait = Math.max(0, 500 - (performance.now() - fpsStart));
+    if (coverWait) await new Promise(function (resolve) { setTimeout(resolve, coverWait); });
+    ["pano", "pano-b"].forEach(function (id) {
+      const node = document.getElementById(id);
+      if (!node) return;
+      node.classList.remove("on");
+      node.hidden = true;
+    });
+    if (map3dBox) map3dBox.style.zIndex = "5";
+    const marks = flightClock(samples, total, straight ? [] : (spec.places || []), flightMs(total, straight));
+    let head = face;
+    let last = performance.now();
+    const flyStart = performance.now();
+    const outcome = await new Promise(function (resolve) {
+      let settled = false;
+      function finish(kind) { if (!settled) { settled = true; resolve(kind); } }
+      function frame(now) {
+        if (settled) return;
+        if (token !== motionToken) { finish("dead"); return; }
+        if (skipped(spec)) { finish("skip"); return; }
+        if (map3dRefused) { finish("refused"); return; }
+        if (fpsValue != null && fpsValue < 24) { finish("fps"); return; }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        const dist = distAtTime(marks, now - flyStart);
+        const centre = pointAt(samples, dist);
+        if (centre) {
+          const target = routeHeading(samples, dist);
+          let delta = signedDiff(head, target);
+          const cap = 90 * dt;
+          if (delta > cap) delta = cap;
+          if (delta < -cap) delta = -cap;
+          head = (head + delta + 360) % 360;
+          el.center = { lat: centre.lat, lng: centre.lng };
+          el.heading = head;
+          el.tilt = 62;
+          el.range = 650;
+        }
+        if (spec.onProgress) spec.onProgress(dist / total);
+        if (dist >= total - 0.5) finish("done");
+        else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+    if (outcome === "done") {
+      if (!preview.kind) notePreview("A", "ok", fpsValue);
+      else if (fpsValue != null && preview.fps == null) notePreview(preview.kind, preview.reason, fpsValue);
+      return true;
+    }
+    if (outcome === "skip") { await fadeOut(300); return "skip"; }
+    if (outcome === "dead") return false;
+    flatForVisit = true;
+    notePreview("B", outcome === "fps" ? "fps" : "refused", fpsValue);
+    const distNow = distAtTime(marks, Math.max(0, performance.now() - flyStart));
+    const running = driveRoute(Object.assign({}, spec, { intro: true, fromDist: distNow }));
+    if (map3dBox) {
+      map3dBox.style.transitionDuration = "500ms";
+      map3dBox.classList.remove("on");
+      setTimeout(function () {
+        if (map3dBox && !map3dBox.classList.contains("on")) map3dBox.hidden = true;
+      }, 500);
+    }
+    return running;
+  }
+
+  function ease01(t) {
+    const u = Math.max(0, Math.min(1, t));
+    return u * u * (3 - 2 * u);
+  }
+
+  function panoReady(viewer, motion) {
+    if (!viewer || !motion || !google.maps.StreetViewStatus) return false;
+    const status = viewer.getStatus && viewer.getStatus();
+    return status === google.maps.StreetViewStatus.OK && (performance.now() - motion.loadedAt) >= 900;
+  }
+
+  async function lookupPano(point, lastId) {
+    try {
+      const result = await service.getPanorama({ location: point, radius: 30, sources: ["outdoor"] });
+      const data = result.data || result;
+      const id = data.location && data.location.pano;
+      if (!id || id === lastId) return null;
+      const where = data.location.latLng;
+      return {
+        id: id,
+        at: {
+          lat: where && typeof where.lat === "function" ? where.lat() : point.lat,
+          lng: where && typeof where.lng === "function" ? where.lng() : point.lng,
+        },
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function mountPano(viewer, box, info, place, samples) {
+    const along = nearestAlong(samples, info.at);
+    const routeH = routeHeading(samples, along);
+    const aim = (place && place.lookAt) || place || info.at;
+    let turn = signedDiff(routeH, heading(info.at, aim));
+    if (turn > 50) turn = 50;
+    if (turn < -50) turn = -50;
+    viewer.setPano(info.id);
+    viewer.setVisible(true);
+    viewer.setZoom(0);
+    viewer.setPov({ heading: routeH, pitch: 0 });
+    google.maps.event.trigger(viewer, "resize");
+    matchBox(box);
+    box.hidden = false;
+    box.classList.remove("on");
+    return {
+      viewer: viewer,
+      box: box,
+      info: info,
+      heading: routeH,
+      turn: turn,
+      started: performance.now(),
+      loadedAt: performance.now(),
+    };
+  }
+
+  function posePano(motion, now) {
+    const elapsed = now - motion.started;
+    const u = ease01(Math.min(1, elapsed / 3500));
+    let offset = motion.turn * u;
+    if (elapsed > 3500) {
+      offset += Math.sin((elapsed - 3500) / 700) * 4;
+      if (offset > 50) offset = 50;
+      if (offset < -50) offset = -50;
+    }
+    let zoom = 0.6 * u;
+    if (elapsed > 3500) zoom += Math.sin((elapsed - 3500) / 900) * 0.04;
+    if (zoom < 0) zoom = 0;
+    if (zoom > 0.6) zoom = 0.6;
+    motion.viewer.setPov({ heading: motion.heading + offset, pitch: 0 });
+    motion.viewer.setZoom(zoom);
+  }
+
+  async function glideStreet(spec) {
+    if (!service || !pano || !panoB || !spec.places || !spec.places.length) return false;
+    const samples = measurePath(spec.path || []);
+    if (samples.length < 2) return false;
+    const total = samples[samples.length - 1].dist || 1;
+    const queue = [];
+    spec.places.forEach(function (place) {
+      const along = nearestAlong(samples, place);
+      [Math.max(0, along - 100), along, Math.min(total, along + 100)].forEach(function (dist) {
+        queue.push({ point: pointAt(samples, dist), place: place, dist: dist });
+      });
+    });
+    const token = ++motionToken;
+    const viewers = [pano, panoB];
+    const boxes = [document.getElementById("pano"), document.getElementById("pano-b")];
+    let front = 0;
+    let lastId = "";
+    let cursor = 0;
+    const budgetAt = performance.now() + (spec.budgetMs || 20000);
+    const motions = [];
+    function alive() { return token === motionToken; }
+    function poser() {
+      if (!alive()) return;
+      const now = performance.now();
+      motions.forEach(function (motion) { posePano(motion, now); });
+      requestAnimationFrame(poser);
+    }
+    requestAnimationFrame(poser);
+    async function takeNext() {
+      while (cursor < queue.length) {
+        const view = queue[cursor];
+        cursor += 1;
+        const info = await lookupPano(view.point, lastId);
+        if (!alive()) return null;
+        if (!info) continue;
+        info.dist = view.dist;
+        info.place = view.place;
+        return info;
+      }
+      return null;
+    }
+    const first = await takeNext();
+    if (!first || !alive()) return false;
+    let current = mountPano(viewers[front], boxes[front], first, first.place, samples);
+    current.dist = first.dist;
+    motions.push(current);
+    lastId = first.id;
+    boxes[front].style.zIndex = "6";
+    if (spec.onView) spec.onView(first.place);
+    await fadeIn(boxes[front], 500);
+    if (!alive()) return false;
+    if (skipped(spec)) { await fadeOut(300); return "skip"; }
+    const covered = document.getElementById("map3d");
+    if (covered && boxes[front].classList.contains("on")) covered.hidden = true;
+    let shownAt = performance.now();
+    let fromDist = 0;
+    let pending = null;
+    let loading = false;
+    while (alive() && performance.now() < budgetAt) {
+      if (skipped(spec)) { await fadeOut(300); return "skip"; }
+      const elapsed = performance.now() - shownAt;
+      const u = ease01(Math.min(1, elapsed / 3500));
+      if (spec.onProgress) spec.onProgress((fromDist + (current.dist - fromDist) * u) / total);
+      if (!pending && !loading && elapsed >= 2600 && cursor < queue.length) {
+        loading = true;
+        takeNext().then(function (next) {
+          loading = false;
+          if (!alive() || !next || pending) return;
+          const back = 1 - front;
+          pending = mountPano(viewers[back], boxes[back], next, next.place, samples);
+          pending.dist = next.dist;
+          motions.push(pending);
+        });
+      }
+      if (elapsed >= 3500 && pending && panoReady(pending.viewer, pending)) {
+        const incoming = boxes[1 - front];
+        const outgoing = boxes[front];
+        incoming.style.transitionDuration = "700ms";
+        outgoing.style.transitionDuration = "700ms";
+        incoming.style.zIndex = "4";
+        incoming.classList.add("on");
+        outgoing.classList.remove("on");
+        await new Promise(function (resolve) { setTimeout(resolve, 700); });
+        if (!alive()) return false;
+        const old = current;
+        motions.splice(motions.indexOf(old), 1);
+        lastId = pending.info.id;
+        fromDist = current.dist;
+        front = 1 - front;
+        current = pending;
+        pending = null;
+        shownAt = performance.now();
+        if (spec.onView && current.info && current.info.place) spec.onView(current.info.place);
+        continue;
+      }
+      if (elapsed >= 3500 && !pending && !loading && cursor >= queue.length) break;
+      await new Promise(function (resolve) { setTimeout(resolve, 40); });
+    }
+    if (!alive()) return false;
+    if (spec.onProgress) spec.onProgress(1);
+    return true;
+  }
+
+  let driverFrom = null;
+  function moveDriver(pos, name) {
+    if (!map || !pos) return;
+    driverToken += 1;
+    const token = driverToken;
+    const board = ensureFilm();
+    const from = driverFrom || { lat: pos.lat, lng: pos.lng };
+    driverFrom = { lat: pos.lat, lng: pos.lng };
+    if (name) {
+      const label = new Label(new google.maps.LatLng(pos.lat, pos.lng), name);
+      label.setMap(map);
+      labels.push(label);
+    }
+    const started = performance.now();
+    function frame(now) {
+      if (token !== driverToken) return;
+      const t = Math.min(1, (now - started) / 700);
+      const ramp = 0.18;
+      const v = 1 / (1 - ramp);
+      let e = t;
+      if (t <= 0) e = 0;
+      else if (t >= 1) e = 1;
+      else if (t < ramp) e = v * t * t / (2 * ramp);
+      else if (t <= 1 - ramp) e = v * (ramp / 2 + (t - ramp));
+      else {
+        const u = t - (1 - ramp);
+        e = v * (1 - 1.5 * ramp) + v * (u - u * u / (2 * ramp));
+      }
+      board.mode = "driver";
+      board.carPoint = {
+        lat: from.lat + (pos.lat - from.lat) * e,
+        lng: from.lng + (pos.lng - from.lng) * e,
+      };
+      board.paint();
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
   window.LongMap = {
     counts: counts,
     failed: function () { return failed || !map; },
@@ -584,6 +1302,7 @@
     showMap: showMap,
     draw: function (spec) {
       if (failed || !map) return false;
+      parkFilm();
       bindLabel();
       showMap();
       clear();
@@ -609,7 +1328,7 @@
       }
       if (spec.pickup) pin(spec.pickup, "pickup", spec.pickupName || "");
       if (spec.destination) pin(spec.destination, "destination", spec.destinationName || "");
-      if (spec.driver) pin(spec.driver, "pickup", spec.driverName || "");
+      if (spec.driver) moveDriver(spec.driver, spec.driverName || "");
       const points = [spec.pickup, spec.destination, spec.driver].filter(Boolean);
       (spec.routes || []).forEach(function (route) { (route.path || []).forEach(function (point) { points.push(point); }); });
       fit(spec.zoom ? [spec.pickup] : points, spec.zoom || 0);
@@ -661,5 +1380,9 @@
     road: roadMap,
     driveRoute: driveRoute,
     driveStreet: driveStreet,
+    flyRoute: flyRoute,
+    glideStreet: glideStreet,
+    fadeOut: fadeOut,
+    preferFlat: function () { return flatForVisit; },
   };
 })();
