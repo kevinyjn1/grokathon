@@ -33,10 +33,16 @@ export function intakeInstructions(base: string, rideId: string) {
   ].join(" ");
 }
 
-export function intakeRequestInstructions(base: string, rideId: string) {
+export function intakeRequestInstructions(base: string, rideId: string, spare?: number | null) {
+  const spareLine =
+    spare === 0
+      ? "spareMinutes is 0. The only legal road is the direct one in options. Pick it. The fare is the base fare with no scenic premium."
+      : typeof spare === "number"
+        ? `The rider can spare ${spare} minutes. Every option fits inside that. Pick one routeId from options. Do not pick a road whose extraMinutes is greater than ${spare}.`
+        : "Pick one routeId from options. That list is every road that can serve this pickup and destination.";
   return [
-    "Pick one routeId from options. That list is every road that can serve this pickup and destination.",
-    "reason is one sentence the rider will read. Say why this road fits their mood and who is riding.",
+    spareLine,
+    "reason is one sentence the rider will read. It must mention the spare minutes as a number and how they feel, or that they skipped how they feel.",
     `POST ${base}/api/rides/${rideId}/road {"routeId","reason"}.`,
     "Send header X-Agent-Key.",
   ].join(" ");

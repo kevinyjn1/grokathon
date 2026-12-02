@@ -1,8 +1,10 @@
 import { loadCuratedRoutes, type CuratedRoute } from "@/lib/curated-routes";
 import { quoteReason, routePreference } from "@/lib/persona-route";
+import { straightLineMinutes } from "@/lib/pickup-eta";
 import { mapsServerKey } from "@/lib/places";
 import { decodePolyline, drawableRoadLine } from "@/lib/road-line";
 import { type RouteOption } from "@/lib/route-option-types";
+import type { SpareLevel } from "@/lib/spare";
 import type { RiderPersona } from "@/lib/types";
 
 export type RoutePrefs = {
@@ -196,6 +198,71 @@ function scenicOptions(
 /** Filmed roads that can serve this pickup and destination. Same list the Intake webhook sends. */
 export function roadsForTrip(origin: LatLng, destination: LatLng, prefs?: RoutePrefs): RouteOption[] {
   return scenicOptions(origin, destination, null, prefs).filter((item) => item.routeId);
+}
+
+function lineBetween(origin: LatLng, destination: LatLng): [number, number][] {
+  const steps = 6;
+  const line: [number, number][] = [];
+  for (let index = 0; index <= steps; index += 1) {
+    const t = index / steps;
+    line.push([
+      origin.lat + (destination.lat - origin.lat) * t,
+      origin.lng + (destination.lng - origin.lng) * t,
+    ]);
+  }
+  return line;
+}
+
+/** Direct minutes implied by the filmed roads, or a straight-line drive when none reach. */
+export function directMinutesFor(origin: LatLng, destination: LatLng) {
+  const implied = roadsForTrip(origin, destination)
+    .map((option) => option.durationMinutes - option.extraMinutes)
+    .filter((minutes) => Number.isFinite(minutes) && minutes >= 1);
+  if (implied.length > 0) return Math.max(1, Math.round(Math.min(...implied)));
+  return straightLineMinutes(origin, destination) ?? 8;
+}
+
+export function directRoadOption(origin: LatLng, destination: LatLng, minutes: number): RouteOption {
+  const line = lineBetween(origin, destination);
+  const mid = line[Math.floor(line.length / 2)] ?? [origin.lat, origin.lng];
+  return {
+    id: "direct",
+    kind: "fastest",
+    title: "Straight there",
+    subtitle: `${minutes} min`,
+    durationMinutes: minutes,
+    distanceMeters: null,
+    extraMinutes: 0,
+    polyline: line,
+    routeId: "direct",
+    reason: "Straight there.",
+    photoLat: mid[0],
+    photoLng: mid[1],
+    photoHeading: 0,
+    tags: ["direct"],
+  };
+}
+
+/**
+ * Roads Grok may choose for this spare time.
+ * Zero spare minutes offers only the direct ride.
+ * A longer spare time keeps the roads that use that time, so 10 and 30 cannot be the same short detour.
+ * Grok still picks which of those roads.
+ */
+export function roadsForSpare(origin: LatLng, destination: LatLng, spare: SpareLevel, prefs?: RoutePrefs) {
+  const directMinutes = directMinutesFor(origin, destination);
+  const direct = directRoadOption(origin, destination, directMinutes);
+  if (spare === 0) return { directMinutes, direct, options: [direct] };
+  const legal = roadsForTrip(origin, destination, prefs).filter(
+    (option) => option.extraMinutes > 0 && option.extraMinutes <= spare,
+  );
+  if (legal.length === 0) return { directMinutes, direct, options: [direct] };
+  const longest = Math.max(...legal.map((option) => option.extraMinutes));
+  const floor = Math.max(1, longest - 8);
+  const options = legal
+    .filter((option) => option.extraMinutes >= floor)
+    .sort((a, b) => b.extraMinutes - a.extraMinutes || a.title.localeCompare(b.title));
+  return { directMinutes, direct, options };
 }
 
 export async function computeRouteOptions(

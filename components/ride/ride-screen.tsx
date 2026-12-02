@@ -404,28 +404,6 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
             </div>
           ) : null}
 
-          {ride.status !== "done" ? (
-            <form
-              className="flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void sendChat(chat);
-              }}
-            >
-              <input
-                data-testid="chat-input"
-                value={chat}
-                onChange={(event) => setChat(event.target.value)}
-                className="h-12 min-w-0 flex-1 rounded-full border border-line bg-raised px-4 text-[15px] outline-none"
-                placeholder="Talk to Grok"
-                aria-label="Talk to Grok"
-              />
-              <Button data-testid="chat-send" type="submit" variant="secondary" disabled={sending || !chat.trim()}>
-                Send
-              </Button>
-            </form>
-          ) : null}
-          {chatError ? <p className="text-[13px] text-muted">{chatError}</p> : null}
         </div>
 
         <div className="mt-3 shrink-0 bg-[#0b0b0c] pt-1">
@@ -495,6 +473,25 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
               </button>
             )
           ) : null}
+          {ride.status !== "done" ? (
+            <form
+              className="mt-3 shrink-0"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendChat(chat);
+              }}
+            >
+              <input
+                data-testid="say-input"
+                value={chat}
+                onChange={(event) => setChat(event.target.value)}
+                className="h-12 w-full rounded-[12px] border border-line bg-raised px-4 text-[17px] outline-none placeholder:text-[#6e6e73]"
+                placeholder="Type or say it"
+                aria-label="Type or say it"
+              />
+            </form>
+          ) : null}
+          {chatError ? <p className="mt-2 text-[13px] text-muted">{chatError}</p> : null}
         </div>
       </section>
     </div>

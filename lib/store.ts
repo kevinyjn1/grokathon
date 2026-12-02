@@ -24,7 +24,8 @@ import {
   talkForPrefs,
   writePersonaBrief,
 } from "@/lib/persona-route";
-import { roadsForTrip, type RouteOption } from "@/lib/route-options";
+import { directMinutesFor, directRoadOption, roadsForSpare, roadsForTrip, type RouteOption } from "@/lib/route-options";
+import { ensureReason, isSpareLevel, parseFeeling, parseSpareMinutes, riderReason, type SpareLevel } from "@/lib/spare";
 import { postcardLine } from "@/lib/story";
 import { loadTonight } from "@/lib/tonight";
 import {
@@ -172,7 +173,7 @@ function hydrate(row: Record<string, unknown>): StoredRide {
   };
 }
 
-function parsePersona(value: string | null) {
+function parsePersona(value: string | null): Ride["persona"] {
   if (
     value === "prospective_student" ||
     value === "current_student" ||
@@ -657,6 +658,9 @@ type Offer = {
   options: RouteOption[];
   driverNames: string[];
   said: string | null;
+  spareMinutes: number | null;
+  directMinutes: number | null;
+  direct: RouteOption | null;
   road: { source: DecisionSource; latencyMs: number | null } | null;
   dispatch: { source: DecisionSource; latencyMs: number | null } | null;
   roadAskedAt: string | null;
@@ -669,6 +673,9 @@ function emptyOffer(): Offer {
     options: [],
     driverNames: [],
     said: null,
+    spareMinutes: null,
+    directMinutes: null,
+    direct: null,
     road: null,
     dispatch: null,
     roadAskedAt: null,
@@ -691,11 +698,17 @@ function parseOffer(value: unknown): Offer {
   const driverNames = Array.isArray(parsed.driverNames)
     ? parsed.driverNames.filter((item): item is string => typeof item === "string")
     : [];
+  const spareMinutes = typeof parsed.spareMinutes === "number" ? parsed.spareMinutes : null;
+  const directMinutes = typeof parsed.directMinutes === "number" ? parsed.directMinutes : null;
+  const direct = parsed.direct && typeof parsed.direct === "object" ? (parsed.direct as RouteOption) : null;
   return {
     routeIds,
     options: Array.isArray(parsed.options) ? parsed.options : [],
     driverNames,
     said: typeof parsed.said === "string" ? parsed.said : null,
+    spareMinutes,
+    directMinutes,
+    direct,
     road: asMark(parsed.road),
     dispatch: asMark(parsed.dispatch),
     roadAskedAt: typeof parsed.roadAskedAt === "string" ? parsed.roadAskedAt : null,
@@ -732,10 +745,29 @@ function applyChosenRoad(id: string, routeId: string, reason: string, source: De
   }
   const option = offer.options.find((item) => item.routeId === routeId);
   if (!option) throw new HttpError(400, `routeId must be one of: ${offer.routeIds.join(", ")}`);
-  const rawExtra = Math.max(0, Math.round(option.extraMinutes));
+  if (offer.spareMinutes != null && option.extraMinutes > offer.spareMinutes) {
+    const message = `${option.title} takes ${option.extraMinutes} extra minutes and the rider has ${offer.spareMinutes}.`;
+    logActivity({ kind: "agent", title: `Road rejected for ${id}`, detail: { status: 400, error: message }, rideId: id });
+    throw new HttpError(400, message);
+  }
+  writeChosenRoad(id, ride, offer, option, reason, source);
+}
+
+function writeChosenRoad(
+  id: string,
+  ride: Ride,
+  offer: Offer,
+  option: RouteOption,
+  reason: string,
+  source: DecisionSource,
+) {
+  const isDirect = option.routeId === "direct" || option.extraMinutes <= 0 || option.tags.includes("direct");
+  const rawExtra = isDirect ? 0 : Math.max(0, Math.round(option.extraMinutes));
   const extra: 0 | 8 | 15 = rawExtra <= 0 ? 0 : rawExtra <= 10 ? 8 : 15;
   const talk = talkForPrefs({ mood: ride.mood, urgent: false });
-  const fare = chooseFare(extra, false);
+  const fare = chooseFare(isDirect ? 0 : extra, false);
+  const line = ensureReason(reason, offer.spareMinutes, ride.mood, option.title);
+  const directMinutes = offer.directMinutes ?? Math.max(1, option.durationMinutes - option.extraMinutes);
   const scenic: ScenicPlan = {
     title: option.title,
     destinationName: ride.destination,
@@ -743,11 +775,11 @@ function applyChosenRoad(id: string, routeId: string, reason: string, source: De
     stops: stopsFromOption(option),
     routeId: option.routeId,
     polyline: option.polyline,
-    geometry: "curated",
-    directMinutes: Math.max(1, option.durationMinutes - option.extraMinutes),
-    scenicMinutes: option.durationMinutes,
-    deltaMinutes: option.extraMinutes,
-    changeLine: reason,
+    geometry: option.routeId === "direct" ? null : "curated",
+    directMinutes,
+    scenicMinutes: isDirect ? directMinutes : option.durationMinutes,
+    deltaMinutes: isDirect ? 0 : option.extraMinutes,
+    changeLine: line,
     prompts: [
       { label: "More nature", text: "more nature" },
       { label: "More lights", text: "more lights" },
@@ -762,19 +794,19 @@ function applyChosenRoad(id: string, routeId: string, reason: string, source: De
   const now = new Date().toISOString();
   db()
     .prepare(
-      `UPDATE rides SET status = 'filed', talk = ?, extra_minutes = ?, ride_type = 'scenic', fare = ?, scenic = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE rides SET status = 'filed', talk = ?, extra_minutes = ?, ride_type = ?, fare = ?, scenic = ?, updated_at = ? WHERE id = ?`,
     )
-    .run(talk, extra, fare, JSON.stringify(scenic), now, id);
+    .run(talk, extra, isDirect ? "direct" : "scenic", fare, JSON.stringify(scenic), now, id);
   writeOffer(id, { ...offer, road: { source, latencyMs } });
   const title =
     source === "grok" ? `Road for ${id} · Grok · ${secondsLabel(latencyMs)}s` : `Road for ${id} · Fallback`;
   logActivity({
     kind: "agent",
     title,
-    detail: { source, latencyMs, reason, routeId },
+    detail: { source, latencyMs, reason: line, routeId: option.routeId },
     rideId: id,
   });
-  addMessage(id, "grok", reason);
+  addMessage(id, "grok", line);
 }
 
 function applyFallbackRoad(id: string) {
@@ -783,15 +815,31 @@ function applyFallbackRoad(id: string) {
   const offer = readOffer(id);
   const option = offer.options[0];
   if (!option?.routeId) throw new HttpError(500, "No offered road");
-  const reason = quoteReason({
-    said: offer.said,
-    mood: ride.mood,
-    persona: ride.persona,
-    routeName: option.title,
-    destinationName: ride.destination,
-    reaches: !option.tags.includes("closest"),
-  });
+  const reason =
+    offer.spareMinutes == null
+      ? quoteReason({
+          said: offer.said,
+          mood: ride.mood,
+          persona: ride.persona,
+          routeName: option.title,
+          destinationName: ride.destination,
+          reaches: !option.tags.includes("closest"),
+        })
+      : riderReason({ spareMinutes: offer.spareMinutes, mood: ride.mood, routeName: option.title });
   applyChosenRoad(id, option.routeId, reason, "fallback");
+}
+
+export function takeDirect(id: string) {
+  const ride = requireRide(id);
+  if (ride.status !== "filed" || !ride.scenic) throw new HttpError(409, "Choose a road first");
+  const offer = readOffer(id);
+  const option = offer.direct;
+  if (!option) throw new HttpError(409, "No direct ride for this trip");
+  if (ride.scenic.routeId === "direct") return toPublic(ride);
+  const minutes = offer.directMinutes ?? option.durationMinutes;
+  const source = offer.road?.source ?? "grok";
+  writeChosenRoad(id, ride, offer, option, `Straight there. ${minutes} minutes, no detour.`, source);
+  return toPublic(requireRide(id));
 }
 
 export async function startIntake(input: {
@@ -801,6 +849,7 @@ export async function startIntake(input: {
   persona?: string | null;
   major?: string | null;
   said?: string | null;
+  spareMinutes?: number | null;
   callbackBaseUrl?: string;
 }) {
   const pickup = getCampusPlace(input.pickupId);
@@ -808,14 +857,30 @@ export async function startIntake(input: {
   if (!pickup || !destination) throw new HttpError(400, "Unknown place");
   if (pickup.id === destination.id) throw new HttpError(400, "Pickup and destination are the same");
   const persona = parsePersona(input.persona ?? null);
-  const mood = input.mood?.trim() || null;
-  const major = input.major?.trim() || null;
   const said = input.said?.trim() || null;
-  const options = roadsForTrip(
-    { lat: pickup.lat, lng: pickup.lng },
-    { lat: destination.lat, lng: destination.lng },
-    { mood, persona, said, destinationName: destination.name },
-  );
+  const mood = input.mood?.trim() || (said ? parseFeeling(said) : null);
+  const major = input.major?.trim() || null;
+  const origin = { lat: pickup.lat, lng: pickup.lng };
+  const goal = { lat: destination.lat, lng: destination.lng };
+  let spare: SpareLevel | null = null;
+  if (input.spareMinutes != null && Number.isFinite(input.spareMinutes)) {
+    const rounded = Math.round(input.spareMinutes);
+    if (!isSpareLevel(rounded)) throw new HttpError(400, "spareMinutes must be 0, 10, 15, 20, or 30");
+    spare = rounded;
+  } else if (said) {
+    spare = parseSpareMinutes(said);
+  }
+  const prefs = { mood, persona, said, destinationName: destination.name };
+  const directMinutes = directMinutesFor(origin, goal);
+  const planned =
+    spare == null
+      ? {
+          directMinutes,
+          direct: directRoadOption(origin, goal, directMinutes),
+          options: roadsForTrip(origin, goal, prefs),
+        }
+      : roadsForSpare(origin, goal, spare, prefs);
+  const options = planned.options;
   if (options.length === 0) throw new HttpError(400, "No road reaches that trip");
   const id = newRideId();
   const now = new Date().toISOString();
@@ -824,6 +889,9 @@ export async function startIntake(input: {
     options,
     driverNames: [],
     said,
+    spareMinutes: spare,
+    directMinutes: planned.directMinutes,
+    direct: planned.direct,
     road: null,
     dispatch: null,
     roadAskedAt: now,
@@ -843,7 +911,17 @@ export async function startIntake(input: {
     process.env.GROK_WEBHOOK_URL_INTAKE,
     {
       event: "intake.request",
-      ride: { rideId: id, pickup: pickup.name, destination: destination.name, mood, persona, major },
+      ride: {
+        rideId: id,
+        pickup: pickup.name,
+        destination: destination.name,
+        mood,
+        spareMinutes: spare,
+        directMinutes: planned.directMinutes,
+        said,
+        persona,
+        major,
+      },
       options: options.map((option) => ({
         routeId: option.routeId,
         name: option.title,
@@ -852,7 +930,7 @@ export async function startIntake(input: {
         tags: option.tags,
       })),
       callbackBaseUrl: base,
-      instructions: intakeRequestInstructions(base, id),
+      instructions: intakeRequestInstructions(base, id, spare),
     },
     id,
   );
@@ -1349,9 +1427,6 @@ export async function postRiderMessage(
 
   const ride = requireRide(id);
   if (ride.status === "done") throw new HttpError(409, "This ride is already done");
-  if (ride.status !== "talking" && ride.status !== "filed" && ride.status !== "assigned" && ride.status !== "en_route") {
-    throw new HttpError(409, "This ride is already filed");
-  }
   if (options?.riderId && !ride.riderId) {
     db().prepare("UPDATE rides SET rider_id = ? WHERE id = ?").run(options.riderId, id);
   }
@@ -1379,7 +1454,7 @@ export async function postRiderMessage(
         const turn = companionTurn(current, body);
         if (turn.reply) addMessage(id, "grok", turn.reply);
       }
-    } else {
+    } else if (current.status !== "awaiting_road" && current.status !== "awaiting_driver") {
       answerLiveRide(id, body);
     }
   }
