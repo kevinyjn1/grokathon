@@ -1,4 +1,4 @@
-import { feelingPhrase, roadPhrase } from "@/lib/persona-route";
+import { feelingPhrase, riderScene } from "@/lib/persona-route";
 
 export const SPARE_LEVELS = [0, 10, 15, 20, 30] as const;
 
@@ -32,21 +32,21 @@ export function parseFeeling(text: string): Feeling | null {
 }
 
 export function riderReason(input: { spareMinutes: number | null; mood: string | null; routeName: string }) {
-  const road = roadPhrase(input.routeName);
-  const named = road.charAt(0).toUpperCase() + road.slice(1);
   const feeling = input.mood ? feelingPhrase(input.mood) : null;
-  const direct = /straight|direct/i.test(input.routeName);
   const who = feeling ? ` You're ${feeling}.` : "";
   if (input.spareMinutes === 0) {
     return `Straight there, no extra stops.${who}`;
   }
+  const scene = riderScene(input.routeName);
   if (input.spareMinutes == null) {
-    return feeling ? `${named}.${who}` : named;
+    return feeling ? `${scene}${who}` : scene;
   }
-  if (direct) {
-    return `You have ${input.spareMinutes} minutes to spare.${who} This stop only has the direct road, so that's the one.`;
-  }
-  return `${named}. You have ${input.spareMinutes} minutes to spare.${who}`;
+  const time = `It fits the ${input.spareMinutes} minutes you can spare`;
+  if (feeling === "tired") return `${scene} ${time}, and it asks nothing of you when you are tired.`;
+  if (feeling === "feeling low") return `${scene} ${time}, and it gives you somewhere soft to look.`;
+  if (feeling === "overwhelmed") return `${scene} ${time}, and it keeps the noise down.`;
+  if (feeling === "celebrating") return `${scene} ${time}, and it feels like a small occasion when you are celebrating.`;
+  return `${scene} ${time}.${who}`;
 }
 
 /**

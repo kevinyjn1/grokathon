@@ -139,6 +139,18 @@ function sentence(text: string) {
   return /[.!?]$/.test(capped) ? capped : `${capped}.`;
 }
 
+/** What the rider will see. Does not start with the road name. */
+export function riderScene(routeName: string | null | undefined) {
+  const text = (routeName ?? "").toLowerCase();
+  if (/straight|direct/.test(text)) return "The direct road gets you there without a detour.";
+  if (/river/.test(text)) return "The water stays beside you, and the road stays quiet.";
+  if (/arb/.test(text)) return "Trees close in, then the river opens up.";
+  if (/main/.test(text)) return "The lights along the street do the talking.";
+  if (/hill|burns|washtenaw/.test(text)) return "Porches and old houses slide past the window.";
+  if (/dixboro|geddes/.test(text)) return "The blocks give way to open country.";
+  return "The drive gives you a little room to look around.";
+}
+
 export function roadPhrase(name: string | null | undefined) {
   const text = (name ?? "").trim();
   if (/main street/i.test(text)) return "the Main Street lights";
@@ -176,13 +188,17 @@ export function quoteReason(input: {
   const whoBit = who === "family" ? ", and family is riding" : who ? `, and a ${who} is riding` : "";
   const ideal = input.idealName ? roadPhrase(input.idealName) : "";
   const place = input.destinationName?.trim();
+  const scene = riderScene(input.routeName);
   if (input.reaches === false) {
     const wanted = ideal || road;
     const stop = place || "that stop";
     if (ideal && ideal !== road) {
-      return `I cannot take ${wanted} all the way to ${stop}. You said you are ${feeling}${whoBit}, so I picked ${road}.`;
+      return `I cannot take ${wanted} all the way to ${stop}. You said you are ${feeling}${whoBit}. ${scene}`;
     }
-    return `${road.charAt(0).toUpperCase()}${road.slice(1)} is the closest road I can offer, and it does not end at ${stop}. You said you are ${feeling}${whoBit}.`;
+    return `I cannot keep you on ${road} all the way to ${stop}. You said you are ${feeling}${whoBit}. ${scene}`;
   }
-  return `You said you are ${feeling}${whoBit}, so I picked ${road}.`;
+  const named = /river/i.test(input.routeName ?? "")
+    ? scene.replace("the road stays quiet", "the River Road stays quiet")
+    : scene;
+  return `You said you are ${feeling}${whoBit}. ${named}`;
 }
