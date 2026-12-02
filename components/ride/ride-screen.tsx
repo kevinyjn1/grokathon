@@ -8,6 +8,7 @@ import { useSpeaker } from "@/components/voice/use-speaker";
 import { RideMap } from "@/components/ride-map";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { campusPlaceByName } from "@/lib/campus-places";
+import { SLOW_PICK } from "@/lib/fallback-copy";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, playableRouteId } from "@/lib/drive-preview";
 import { nowPlaying, offerSong, prefetchWow, songWaiting, startSong, stopSong, subscribeNowPlaying, wowHit } from "@/lib/now-playing";
@@ -280,6 +281,10 @@ export function RideScreen({
           <div className="mt-3">
             <GrokWait startedAt={findingStarted ?? now} answeredSeconds={null} />
           </div>
+        ) : stage.stage === "coming" && ride.decision.dispatch?.source === "fallback" ? (
+          <p className="mt-2 text-[17px] leading-6" data-testid="grok-wait">
+            {SLOW_PICK}
+          </p>
         ) : foundIn != null && stage.stage === "coming" ? (
           <p className="mt-2 text-[17px] leading-6" data-testid="grok-wait">
             Grok answered in {foundIn} s

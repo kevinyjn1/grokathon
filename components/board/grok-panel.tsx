@@ -1,7 +1,12 @@
 "use client";
 
 import type { DemoState, DemoWorkflow, DemoWorkflowStep } from "@/lib/demo/types";
+import { SLOW_PICK } from "@/lib/fallback-copy";
 import "./story-board.css";
+
+function slowDetail(detail: string | null | undefined) {
+  return detail === "Fallback" || detail === SLOW_PICK;
+}
 
 function ago(iso: string | null) {
   if (!iso) return "";
@@ -29,7 +34,7 @@ function stepTag(mode: StepMode) {
   if (mode === "sent") return "Sent";
   if (mode === "failed") return "Did not succeed";
   if (mode === "waiting") return "Waiting on Grok";
-  if (mode === "builtin") return "Fallback";
+  if (mode === "builtin") return null;
   if (mode === "grok") return "Grok";
   return null;
 }
@@ -49,7 +54,7 @@ function flowMode(flow: DemoWorkflow, started: boolean): FlowMode {
 function flowStatus(mode: FlowMode) {
   if (mode === "waiting") return "Waiting on Grok";
   if (mode === "grok") return "Grok";
-  if (mode === "builtin") return "Fallback";
+  if (mode === "builtin") return SLOW_PICK;
   if (mode === "sent") return "Sent";
   if (mode === "failed") return "Did not succeed";
   if (mode === "absent") return "Not sent";
@@ -67,9 +72,10 @@ function flowNote(flow: DemoWorkflow, started: boolean) {
       : "Not sent on this ride. Dispatch runs when the rider confirms.";
   }
   if (steps.some((step) => step.state === "active")) return "Waiting on Grok.";
-  const mark = steps.map((step) => step.detail).find((detail) => detail === "Fallback" || detail?.startsWith("Grok ·"));
+  const mark = steps.map((step) => step.detail).find((detail) => slowDetail(detail) || detail?.startsWith("Grok ·"));
+  if (slowDetail(mark)) return SLOW_PICK;
   if (mark) return mark;
-  if (steps.some((step) => step.scripted)) return "Fallback";
+  if (steps.some((step) => step.scripted)) return SLOW_PICK;
   if (steps.some((step) => step.state === "done" && !step.scripted && !step.id.endsWith("-0"))) return "Grok";
   if (steps[0]?.state === "done") return "Webhook sent. Waiting on Grok.";
   return null;
@@ -92,7 +98,7 @@ export function GrokPanel({
     flow.steps.some((step) => step.state === "done" && !step.scripted && !step.id.endsWith("-0")),
   );
   const builtin = state.workflows.some((flow) => flow.steps.some((step) => step.scripted));
-  const pill = !started ? null : waiting ? "Waiting on Grok" : grokAnswer ? "Grok" : builtin ? "Fallback" : null;
+  const pill = !started ? null : waiting ? "Waiting on Grok" : grokAnswer ? "Grok" : builtin ? "Built-in" : null;
   const fareDetail = dispatch?.steps.map((step) => step.detail).find((detail) => detail?.startsWith("$")) ?? null;
   const fare = fareDetail?.startsWith("$") ? fareDetail : null;
   const selectedRoad = state.reasoning?.options.find((option) => option.selected) ?? null;
@@ -106,9 +112,11 @@ export function GrokPanel({
   );
   const dispatchBuiltin = Boolean(dispatch?.steps.some((step) => step.scripted));
   const dispatchWaiting = Boolean(dispatch?.steps.some((step) => step.state === "active"));
-  const resultNote =
-    dispatch?.steps.find((step) => step.detail === "Fallback" || step.detail?.startsWith("Grok ·"))?.detail ??
-    (dispatchWaiting ? "Waiting on Grok." : dispatchGrok ? "Grok" : dispatchBuiltin ? "Fallback" : null);
+  const dispatchMark = dispatch?.steps.find((step) => slowDetail(step.detail) || step.detail?.startsWith("Grok ·"))?.detail;
+  const resultNote = slowDetail(dispatchMark)
+    ? SLOW_PICK
+    : dispatchMark ??
+      (dispatchWaiting ? "Waiting on Grok." : dispatchGrok ? "Grok" : dispatchBuiltin ? SLOW_PICK : null);
 
   return (
     <div className="board-grok" data-testid="grok-panel">

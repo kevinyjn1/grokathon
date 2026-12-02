@@ -11,6 +11,7 @@ import type {
   RideStatusKey,
   StepState,
 } from "@/lib/demo/types";
+import { SLOW_PICK } from "@/lib/fallback-copy";
 import { listActivityRows, getPublicRide } from "@/lib/store";
 import type { Ride } from "@/lib/types";
 
@@ -70,7 +71,7 @@ function rowDetail(row: ActivityRow) {
 }
 
 function sourceMark(source: "grok" | "fallback" | null, latencyMs: number | null) {
-  if (source === "fallback") return "Fallback";
+  if (source === "fallback") return SLOW_PICK;
   if (source === "grok") {
     const seconds = Math.max(0, Math.round((latencyMs ?? 0) / 1000));
     return `Grok · ${seconds}s`;

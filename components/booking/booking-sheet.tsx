@@ -17,6 +17,7 @@ import { fareParts } from "@/lib/interpret";
 import { pickupEtaLabel } from "@/lib/pickup-eta";
 import type { RouteOption } from "@/lib/route-option-types";
 import { parseFeeling, parseSpareMinutes, type Feeling, type SpareLevel } from "@/lib/spare";
+import { SLOW_PICK } from "@/lib/fallback-copy";
 import { agreedMinutes } from "@/lib/trip-minutes";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -947,8 +948,12 @@ export function BookingSheet({
 
             {draft.step === 4 && !picking && recommended ? (
               <div className="space-y-2" data-testid="road-reveal">
-                <p className="text-[13px] font-medium text-muted">
-                  {answeredSeconds != null ? `Grok answered in ${answeredSeconds} s` : roadMark === "fallback" ? "Fallback" : "Grok"}
+                <p className="text-[13px] font-medium text-muted" data-testid="road-kicker">
+                  {roadMark === "fallback"
+                    ? SLOW_PICK
+                    : answeredSeconds != null
+                      ? `Grok answered in ${answeredSeconds} s`
+                      : "Grok"}
                 </p>
                 <h1 className="text-[28px] leading-8 font-medium" data-testid="road-name">
                   {roadName(recommended)}
