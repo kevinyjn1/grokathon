@@ -83,9 +83,11 @@ function notesHtml(ride) {
 }
 
 function lookedUp(ride) {
-  const rows = (ride.checked || []).map((item) =>
-    `<p class="t13 check-row"><span>${Desk.clean(item.fact || "")}</span><span class="on-muted">${hostOf(item.source)}</span></p>`
-  ).join("");
+  const rows = (ride.checked || []).map((item) => {
+    const host = hostOf(item.source);
+    const source = host ? `<span class="on-muted">${host}</span>` : "";
+    return `<p class="t13 check-row"><span>${Desk.clean(item.fact || "")}</span>${source}</p>`;
+  }).join("");
   return `<p class="t15">Looked up tonight</p>${rows}`;
 }
 

@@ -237,7 +237,7 @@
     if (map) google.maps.event.trigger(map, "resize");
   }
 
-  let cover = { top: 60, right: 24, bottom: 280, left: 24 };
+  let cover = { top: 48, right: 16, bottom: 32, left: 16 };
   let motionToken = 0;
   let car = null;
   let hybridTimer = 0;
@@ -411,7 +411,7 @@
   }
 
   function driveRoute(spec) {
-    if (!map || !spec.path || spec.path.length < 2) return Promise.resolve(false);
+    if (failed || !map || !spec.path || spec.path.length < 2) return Promise.resolve(false);
     const token = ++motionToken;
     showMap();
     clear();
@@ -653,7 +653,11 @@
       }).catch(function () { return false; });
     },
     stopTurn: stopMotion,
-    cover: function (bottom) { cover.bottom = Math.max(24, bottom + 24); },
+    cover: function () {
+      cover.bottom = 32;
+      if (map) google.maps.event.trigger(map, "resize");
+      if (pano) google.maps.event.trigger(pano, "resize");
+    },
     road: roadMap,
     driveRoute: driveRoute,
     driveStreet: driveStreet,

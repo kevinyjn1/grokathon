@@ -21,6 +21,8 @@ let searching = false;
 let editing = "dest";
 let placing = "";
 let drove = false;
+let quoting = false;
+let plainToken = 0;
 
 const say = document.getElementById("say");
 const replies = document.getElementById("replies");
@@ -485,9 +487,9 @@ async function commitSearch(text) {
   if (words) {
     try {
       const body = await api("/api/places/search?q=" + encodeURIComponent(words));
-      found = body.places || [];
+      found = blendResults(words, body.places || []);
     } catch (error) {
-      found = [];
+      found = blendResults(words, []);
     }
   }
   if (token !== searchGen) return;
@@ -591,23 +593,47 @@ function pinIcon() {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6-6.2 6-10a6 6 0 1 0-12 0c0 3.8 6 10 6 10z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/></svg>';
 }
 
+function mapIcon() {
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5-2 6 2 5-2v12l-5 2-6-2-5 2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 5v12M15 7v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+}
+
+function googleUp() {
+  return !!(mapsOn && window.LongMap && !LongMap.failed());
+}
+
+function sheetFoot() {
+  let foot = document.getElementById("sheet-foot");
+  if (foot) return foot;
+  foot = document.createElement("div");
+  foot.id = "sheet-foot";
+  const bar = document.getElementById("answer");
+  if (bar && bar.parentNode) bar.parentNode.insertBefore(foot, bar);
+  return foot;
+}
+
 function sizeSheet() {
   const sheet = document.getElementById("sheet");
   const body = document.getElementById("sheet-body");
   const bar = document.getElementById("answer");
-  if (searching || sheet.hidden) return;
-  const barH = bar.hidden ? 0 : 60;
-  const wanted = 20 + body.scrollHeight + barH;
+  const foot = sheetFoot();
+  if (searching || !sheet || sheet.hidden) return;
+  const grab = 20;
+  const pad = 12;
+  const barH = bar.hidden ? 0 : 12 + bar.offsetHeight;
+  const footH = foot ? foot.offsetHeight : 0;
+  const wanted = grab + body.scrollHeight + footH + barH + pad;
   const next = Math.min(440, wanted);
   sheet.style.height = next + "px";
-  body.style.maxHeight = Math.max(80, next - 20 - barH) + "px";
-  const locate = document.getElementById("locate");
-  locate.style.bottom = (next + 12) + "px";
-  const mini = document.getElementById("minimap");
-  mini.style.bottom = (next + 12) + "px";
-  const place = document.getElementById("place-chip");
-  place.style.bottom = (next + 16) + "px";
-  if (window.LongMap && LongMap.cover) LongMap.cover(next);
+  body.style.maxHeight = Math.max(80, next - grab - footH - barH - pad) + "px";
+  const lift = (next + 28) + "px";
+  document.getElementById("locate").style.bottom = lift;
+  document.getElementById("minimap").style.bottom = lift;
+  document.getElementById("place-chip").style.bottom = lift;
+  ["gmap", "pano", "plain"].forEach(function (id) {
+    const node = document.getElementById(id);
+    if (node) node.style.bottom = next + "px";
+  });
+  if (window.LongMap && LongMap.cover) LongMap.cover();
 }
 
 function viewChips(left, place) {
@@ -660,11 +686,59 @@ function suggestions() {
   }).slice(0, 3);
 }
 
-function listRow(name, detail, onClick) {
+function listName(place) {
+  return String(sentenceName(place) || (place && place.name) || "").replace(/^the\s+/i, "");
+}
+
+function placeKey(place) {
+  return norm(sentenceName(place) || (place && place.name) || "").replace(/^the /, "");
+}
+
+function looseKey(place) {
+  return placeKey(place).replace(/ market$/, "");
+}
+
+function dedupePlaces(list) {
+  const kept = [];
+  list.forEach(function (place) {
+    const key = looseKey(place);
+    if (!key) return;
+    if (kept.some(function (item) { return looseKey(item) === key; })) return;
+    kept.push(place);
+  });
+  return kept;
+}
+
+function blendResults(text, places) {
+  const q = norm(text);
+  const list = (places || []).slice();
+  const full = "ross school of business";
+  const wantsRoss = q && (full.indexOf(q) === 0 || q.indexOf("ross") === 0);
+  const already = list.some(function (place) {
+    const blob = placeKey(place);
+    return blob === "ross" || blob.indexOf("ross ") === 0 || blob.indexOf("ross school") === 0;
+  });
+  if (wantsRoss && !already) {
+    const demo = (config.demoPickups || []).find(function (item) { return item.id === "ross"; });
+    if (demo) {
+      list.unshift({
+        id: "ross",
+        name: "Ross School of Business",
+        title: "Ross School of Business",
+        detail: "701 Tappan",
+        lat: demo.lat,
+        lng: demo.lng,
+      });
+    }
+  }
+  return dedupePlaces(list).slice(0, 5);
+}
+
+function listRow(name, detail, onClick, icon) {
   const row = document.createElement("button");
   row.type = "button";
   row.className = "list-row";
-  row.innerHTML = '<span class="mark">' + pinIcon() + '</span><span><b></b><small></small></span>';
+  row.innerHTML = '<span class="mark">' + (icon || pinIcon()) + '</span><span><b></b><small></small></span>';
   row.querySelector("b").textContent = name;
   row.querySelector("small").textContent = detail || "";
   row.addEventListener("click", onClick);
@@ -703,7 +777,9 @@ function mainButton(label, onClick) {
   button.className = "main-btn";
   button.textContent = label;
   button.addEventListener("click", onClick);
-  replies.appendChild(button);
+  const foot = sheetFoot();
+  if (foot) foot.appendChild(button);
+  else replies.appendChild(button);
 }
 
 function showSearch(which) {
@@ -737,15 +813,19 @@ function paintEnds() {
 
 function searchNow() {
   const field = editing === "start" ? startSay : destSay;
+  const token = ++searchGen;
   clearTimeout(window._search);
   window._search = setTimeout(async function () {
     const text = field.value.trim();
+    if (token !== searchGen) return;
     if (!text) { results = []; paintResults(); return; }
     try {
       const body = await api("/api/places/search?q=" + encodeURIComponent(text));
-      results = body.places || [];
+      if (token !== searchGen) return;
+      results = blendResults(text, body.places || []);
     } catch (error) {
-      results = [];
+      if (token !== searchGen) return;
+      results = blendResults(text, []);
     }
     paintResults();
   }, 300);
@@ -760,7 +840,7 @@ function paintResults() {
   results.forEach(function (place) {
     box.appendChild(listRow(sentenceName(place), place.detail || "", function () { pickEnd(place); }));
   });
-  box.appendChild(listRow(script.setOnMap, script.setOnMapDetail, function () { armMap(); }));
+  box.appendChild(listRow(script.setOnMap, script.setOnMapDetail, function () { armMap(); }, mapIcon()));
 }
 
 function armMap() {
@@ -782,11 +862,21 @@ async function pickEnd(place) {
   if (!inBox(named)) { fact = script.outside; closeSearch(); return; }
   if (editing === "start") pickup = named;
   else destination = named;
-  if (pickup && destination) await quoteBoth();
-  else closeSearch();
+  if (pickup && destination) {
+    await quoteBoth();
+    return;
+  }
+  setSentence(fill(script.where, { place: pickup.name }), "");
+  closeSearch();
 }
 
 async function quoteBoth() {
+  searching = false;
+  placing = "";
+  document.getElementById("search").hidden = true;
+  document.getElementById("sheet").hidden = false;
+  quoting = true;
+  render();
   try {
     quoteBody = await api("/api/quote", {
       method: "POST",
@@ -797,18 +887,19 @@ async function quoteBoth() {
       }),
     });
   } catch (error) {
+    quoting = false;
     fact = (error.message || "").indexOf("Ann Arbor") >= 0 ? script.outside : "";
-    closeSearch();
+    render();
     return;
   }
   pickup.lat = quoteBody.pickup.lat;
   pickup.lng = quoteBody.pickup.lng;
   destination.lat = quoteBody.destination.lat;
   destination.lng = quoteBody.destination.lng;
-  fact = "";
+  quoting = false;
   phase = "time";
   setSentence(fill(script.time, { minutes: quoteBody.minutes }), "");
-  closeSearch();
+  render();
 }
 
 function mapSpec(mode) {
@@ -848,46 +939,308 @@ function mapSpec(mode) {
 function drawMap(mode) {
   const spec = mapSpec(mode);
   viewChips(spec.chip, "");
-  if (mapsOn && LongMap.draw(spec)) return;
+  if (googleUp() && LongMap.draw(spec)) return;
   plainDraw(spec);
 }
 
-function plainDraw(spec) {
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function slicePath(path, t) {
+  if (!path || path.length < 2) return path || [];
+  if (t >= 1) return path.slice();
+  const samples = [];
+  let dist = 0;
+  path.forEach(function (point, index) {
+    if (index) dist += hav(path[index - 1], point);
+    samples.push({ point: point, dist: dist });
+  });
+  const total = samples[samples.length - 1].dist || 1;
+  const target = total * Math.max(0, t);
+  const out = [samples[0].point];
+  for (let i = 1; i < samples.length; i += 1) {
+    if (samples[i].dist < target) { out.push(samples[i].point); continue; }
+    const prev = samples[i - 1];
+    const span = samples[i].dist - prev.dist || 1;
+    const u = (target - prev.dist) / span;
+    out.push({
+      lat: prev.point.lat + (samples[i].point.lat - prev.point.lat) * u,
+      lng: prev.point.lng + (samples[i].point.lng - prev.point.lng) * u,
+    });
+    break;
+  }
+  return out;
+}
+
+function plainFrame(spec) {
+  const pts = [];
+  function add(point) { if (point && point.lat != null && point.lng != null) pts.push(point); }
+  add(spec.pickup);
+  add(spec.destination);
+  add(spec.driver);
+  (spec.places || []).forEach(add);
+  (spec.routes || []).forEach(function (route) { (route.path || []).forEach(add); });
+  if (spec.zoom && spec.pickup) {
+    const cos = Math.cos(spec.pickup.lat * Math.PI / 180) || 1;
+    const half = 0.0045;
+    return {
+      south: spec.pickup.lat - half,
+      north: spec.pickup.lat + half,
+      west: spec.pickup.lng - half / cos,
+      east: spec.pickup.lng + half / cos,
+    };
+  }
+  if (!pts.length) {
+    const box = config.box || { south: 42.225, north: 42.325, west: -83.8, east: -83.665 };
+    return { south: box.south, north: box.north, west: box.west, east: box.east };
+  }
+  let south = pts[0].lat, north = pts[0].lat, west = pts[0].lng, east = pts[0].lng;
+  pts.forEach(function (point) {
+    south = Math.min(south, point.lat);
+    north = Math.max(north, point.lat);
+    west = Math.min(west, point.lng);
+    east = Math.max(east, point.lng);
+  });
+  const padLat = Math.max((north - south) * 0.18, 0.0015);
+  const padLng = Math.max((east - west) * 0.18, 0.0015);
+  return { south: south - padLat, north: north + padLat, west: west - padLng, east: east + padLng };
+}
+
+function plainProjector(frame, w, h) {
+  const latSpan = (frame.north - frame.south) || 0.001;
+  const lngSpan = (frame.east - frame.west) || 0.001;
+  const mid = (frame.north + frame.south) / 2;
+  const cos = Math.cos(mid * Math.PI / 180) || 1;
+  const pad = 36;
+  const scale = Math.min(Math.max(10, w - pad * 2) / (lngSpan * cos), Math.max(10, h - pad * 2) / latSpan);
+  const usedW = lngSpan * cos * scale;
+  const usedH = latSpan * scale;
+  const ox = (w - usedW) / 2;
+  const oy = (h - usedH) / 2;
+  return {
+    xy: function (point) {
+      return [ox + (point.lng - frame.west) * cos * scale, oy + (frame.north - point.lat) * scale];
+    },
+    ll: function (x, y) {
+      return {
+        lng: frame.west + (x - ox) / (cos * scale),
+        lat: frame.north - (y - oy) / scale,
+      };
+    },
+  };
+}
+
+function svgEl(name) {
+  return document.createElementNS(SVGNS, name);
+}
+
+function plainPath(points) {
+  return points.map(function (pair, index) {
+    return (index ? "L" : "M") + pair[0].toFixed(1) + " " + pair[1].toFixed(1);
+  }).join(" ");
+}
+
+function addPlainLine(svg, pairs, kind, bright) {
+  if (pairs.length < 2) return;
+  const d = plainPath(pairs);
+  if (kind === "direct") {
+    const path = svgEl("path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "#12251f");
+    path.setAttribute("stroke-opacity", "1");
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-dasharray", "7 9");
+    svg.appendChild(path);
+    return;
+  }
+  const under = svgEl("path");
+  under.setAttribute("d", d);
+  under.setAttribute("fill", "none");
+  under.setAttribute("stroke", "#ffffff");
+  under.setAttribute("stroke-opacity", bright ? "0.95" : "0.55");
+  under.setAttribute("stroke-width", "9");
+  under.setAttribute("stroke-linecap", "round");
+  svg.appendChild(under);
+  const dots = svgEl("path");
+  dots.setAttribute("d", d);
+  dots.setAttribute("fill", "none");
+  dots.setAttribute("stroke", "#1f6f62");
+  dots.setAttribute("stroke-opacity", bright ? "1" : "0.4");
+  dots.setAttribute("stroke-width", "6");
+  dots.setAttribute("stroke-linecap", "round");
+  dots.setAttribute("stroke-dasharray", "0.1 16");
+  svg.appendChild(dots);
+}
+
+function addPlainPin(svg, x, y, filled) {
+  const dot = svgEl("circle");
+  dot.setAttribute("cx", x.toFixed(1));
+  dot.setAttribute("cy", y.toFixed(1));
+  dot.setAttribute("r", filled === "place" ? "5" : "8");
+  dot.setAttribute("fill", filled ? "#1f6f62" : "#ffffff");
+  dot.setAttribute("stroke", filled && filled !== "place" ? "#ffffff" : "#12251f");
+  dot.setAttribute("stroke-width", filled === "place" ? "0" : "3");
+  svg.appendChild(dot);
+}
+
+function addPlainLabel(svg, x, y, text, w, h) {
+  if (!text) return;
+  const group = svgEl("g");
+  const label = svgEl("text");
+  label.textContent = text;
+  label.setAttribute("font-size", "12");
+  label.setAttribute("font-weight", "600");
+  label.setAttribute("fill", "#12251f");
+  label.setAttribute("font-family", "Avenir Next, Helvetica Neue, Arial, sans-serif");
+  group.appendChild(label);
+  svg.appendChild(group);
+  const box = label.getBBox();
+  let left = x + 12;
+  let top = y - box.height - 10;
+  if (left + box.width + 8 > w - 8) left = Math.max(8, x - box.width - 18);
+  if (top < 8) top = Math.min(h - box.height - 8, y + 12);
+  const rect = svgEl("rect");
+  rect.setAttribute("x", left.toFixed(1));
+  rect.setAttribute("y", top.toFixed(1));
+  rect.setAttribute("width", (box.width + 12).toFixed(1));
+  rect.setAttribute("height", (box.height + 6).toFixed(1));
+  rect.setAttribute("rx", "8");
+  rect.setAttribute("fill", "#ffffff");
+  label.setAttribute("x", (left + 6).toFixed(1));
+  label.setAttribute("y", (top + box.height).toFixed(1));
+  group.insertBefore(rect, label);
+}
+
+function addPlainCar(svg, x, y) {
+  const group = svgEl("g");
+  group.setAttribute("transform", "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ")");
+  const circle = svgEl("circle");
+  circle.setAttribute("r", "14");
+  circle.setAttribute("fill", "#ffffff");
+  circle.setAttribute("stroke", "#1f6f62");
+  circle.setAttribute("stroke-width", "2");
+  const icon = svgEl("path");
+  icon.setAttribute("d", "M-7 2l1.2-3.2A1.6 1.6 0 0 1-4.3-2.4h8.6a1.6 1.6 0 0 1 1.5 1.2L7 2v3.2h-14z");
+  icon.setAttribute("fill", "#1f6f62");
+  group.appendChild(circle);
+  group.appendChild(icon);
+  svg.appendChild(group);
+}
+
+function paintPlain(spec, partial) {
   document.getElementById("gmap").hidden = true;
   document.getElementById("pano").hidden = true;
   document.getElementById("photo").hidden = true;
   const plain = document.getElementById("plain");
   plain.hidden = false;
+  const rect = plain.getBoundingClientRect();
+  const w = Math.max(200, Math.round(rect.width || 390));
+  const h = Math.max(200, Math.round(rect.height || 520));
+  const frame = plainFrame(spec);
+  const project = plainProjector(frame, w, h);
   plain.innerHTML = "";
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 390 700");
-  if (spec.destination) {
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-    line.setAttribute("x1", "80");
-    line.setAttribute("y1", "220");
-    line.setAttribute("x2", "300");
-    line.setAttribute("y2", "120");
-    line.setAttribute("stroke", "#12251f");
-    line.setAttribute("stroke-width", "3");
-    svg.appendChild(line);
-  }
-  [["80", "220", spec.pickupName], ["300", "120", spec.destination ? spec.destinationName : ""]].forEach(function (pin) {
-    if (!pin[2]) return;
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("cx", pin[0]);
-    dot.setAttribute("cy", pin[1]);
-    dot.setAttribute("r", "8");
-    dot.setAttribute("fill", pin[0] === "80" ? "#fff" : "#1f6f62");
-    dot.setAttribute("stroke", pin[0] === "80" ? "#12251f" : "#fff");
-    dot.setAttribute("stroke-width", "3");
-    svg.appendChild(dot);
-  });
+  const svg = svgEl("svg");
+  svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", "100%");
   plain.appendChild(svg);
+  if (spec.halo && spec.pickup) {
+    const at = project.xy(spec.pickup);
+    const halo = svgEl("circle");
+    halo.setAttribute("cx", at[0].toFixed(1));
+    halo.setAttribute("cy", at[1].toFixed(1));
+    halo.setAttribute("r", "24");
+    halo.setAttribute("fill", "#1f6f62");
+    halo.setAttribute("fill-opacity", "0.18");
+    svg.appendChild(halo);
+  }
+  if (partial && partial.path && partial.path.length > 1) {
+    const grown = slicePath(partial.path, partial.t).map(project.xy);
+    addPlainLine(svg, grown, partial.style === "direct" ? "direct" : "scenic", true);
+    const head = grown[grown.length - 1];
+    if (head) addPlainCar(svg, head[0], head[1]);
+  } else {
+    const routes = (spec.routes || []).slice().sort(function (a, b) {
+      return (a.selected ? 1 : 0) - (b.selected ? 1 : 0);
+    });
+    routes.forEach(function (route) {
+      if (!route.path || route.path.length < 2) return;
+      addPlainLine(svg, route.path.map(project.xy), route.style === "direct" ? "direct" : "scenic", !!route.selected);
+    });
+  }
+  (spec.places || []).forEach(function (place) {
+    const at = project.xy(place);
+    addPlainPin(svg, at[0], at[1], "place");
+    addPlainLabel(svg, at[0], at[1], place.name || "", w, h);
+  });
+  if (spec.pickup) {
+    const at = project.xy(spec.pickup);
+    addPlainPin(svg, at[0], at[1], false);
+    addPlainLabel(svg, at[0], at[1], spec.pickupName || "", w, h);
+  }
+  if (spec.destination) {
+    const at = project.xy(spec.destination);
+    addPlainPin(svg, at[0], at[1], true);
+    addPlainLabel(svg, at[0], at[1], spec.destinationName || "", w, h);
+  }
+  if (!partial && spec.driver) {
+    const at = project.xy(spec.driver);
+    addPlainCar(svg, at[0], at[1]);
+  }
+  svg.addEventListener("click", function (event) {
+    const box = svg.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const x = (event.clientX - box.left) / box.width * w;
+    const y = (event.clientY - box.top) / box.height * h;
+    const point = project.ll(x, y);
+    onMap(point.lat, point.lng);
+  });
+}
+
+function plainDraw(spec) {
+  plainToken += 1;
+  paintPlain(spec, null);
+}
+
+function plainDrive(drive) {
+  const token = ++plainToken;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ms = reduced ? 0 : (drive.ms || 4000);
+  const spec = {
+    pickup: drive.pickup,
+    destination: drive.destination,
+    pickupName: drive.pickupName,
+    destinationName: drive.destinationName,
+    places: drive.places || [],
+    driver: drive.driver || null,
+    routes: [{ style: drive.style || "scenic", path: drive.path || [], selected: true }],
+    halo: false,
+    zoom: 0,
+  };
+  return new Promise(function (resolve) {
+    let settled = false;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    }
+    skipIntro = function () { plainToken += 1; finish(false); };
+    const started = performance.now();
+    function frame(now) {
+      if (token !== plainToken) { finish(false); return; }
+      const t = ms ? Math.min(1, (now - started) / ms) : 1;
+      paintPlain(spec, { path: drive.path || [], t: t, style: drive.style || "scenic" });
+      if (t < 1) requestAnimationFrame(frame);
+      else finish(true);
+    }
+    requestAnimationFrame(frame);
+  });
 }
 
 function tripHead() {
   const trip = document.getElementById("trip");
-  const show = destination && phase !== "where" && !placing;
+  const show = destination && phase !== "where" && phase !== "choose" && phase !== "intro" && !placing;
   trip.hidden = !show;
   if (!show) return;
   document.getElementById("trip-name").textContent = (pickup.name || "") + " to " + (destination.name || "");
@@ -922,18 +1275,23 @@ function paintWho(working) {
 
 function render() {
   replies.replaceChildren();
+  const foot = sheetFoot();
+  if (foot) foot.replaceChildren();
   document.getElementById("progress").hidden = phase !== "intro";
   if (phase !== "intro") {
     document.getElementById("minimap").hidden = true;
     document.getElementById("photo").hidden = true;
   }
   tripHead();
-  const working = phase === "looking" || phase === "finding";
+  const working = quoting || phase === "looking" || phase === "finding";
   paintWho(working);
-  if (placing) {
-    drawMap(destination ? "quote" : "where");
+  let mode = destination ? "quote" : "where";
+  if (quoting) {
+    mode = destination ? "quote" : "where";
+  } else if (placing) {
+    mode = destination ? "quote" : "where";
   } else if (phase === "where") {
-    drawMap("where");
+    mode = "where";
     const row = document.createElement("div");
     row.className = "from-row";
     row.innerHTML = "<i></i><span>From </span><b></b>";
@@ -945,42 +1303,44 @@ function render() {
     row.appendChild(change);
     replies.appendChild(row);
     suggestions().forEach(function (place) {
-      replies.appendChild(listRow(sentenceName(place), place.detail || "", function () {
+      replies.appendChild(listRow(listName(place), place.detail || "", function () {
         destination = { lat: place.lat, lng: place.lng, name: sentenceName(place), pin: place.name, picked: true };
         quoteBoth();
       }));
     });
   } else if (phase === "time") {
-    drawMap("quote");
+    mode = "quote";
     chips(script.timeChips, function (label) { answerTime(label, false); });
   } else if (phase === "mood") {
-    drawMap("quote");
+    mode = "quote";
     chips(script.moodChips, function (label) { answerMood(label, false); });
   } else if (phase === "talk") {
-    drawMap("quote");
+    mode = "quote";
     chips(script.talkChips, function (label) { answerTalk(label, false); });
   } else if (phase === "looking" || phase === "finding") {
-    drawMap(phase === "finding" ? "chosen" : "quote");
+    mode = phase === "finding" ? "chosen" : "quote";
     notes((ride && ride.notes) || []);
     const refused = ride && ride.error === "The office is sorting out your ride.";
     if (ride && ride.canRetry && (ride.timedOut || refused || (ride.seconds || 0) >= 120)) {
       chips([script.tryAgain], function () { retryRide(); });
     }
   } else if (phase === "ask") {
-    drawMap("quote");
+    mode = "quote";
     chips((ride && ride.replies) || [], function (label) { sendReply(label); });
   } else if (phase === "choose") {
-    drawMap("choose");
+    mode = "choose";
     chooser();
   } else if (phase === "assigned" || phase === "accepted" || phase === "started" || phase === "done" || phase === "holding") {
-    drawMap("chosen");
+    mode = "chosen";
     if (phase !== "holding" && phase !== "done") driverCard();
     if (phase === "done") {
       mainButton(script.newRide, function () { fresh(); });
     }
   }
   remember();
-  requestAnimationFrame(sizeSheet);
+  sizeSheet();
+  if (phase !== "intro") drawMap(mode);
+  settleRouteRows();
 }
 
 function chooser() {
@@ -998,10 +1358,10 @@ function chooser() {
     const minutes = scenic
       ? (item.minutes + " min, " + (item.extraMinutes || 0) + " more")
       : (item.minutes + " min");
-    row.innerHTML = '<button type="button" class="sample"></button><span class="route-copy"><span class="route-name"><b></b></span><small></small></span><b class="price"></b>';
+    row.innerHTML = '<button type="button" class="sample"></button><span class="route-copy"><span class="route-name"><b></b></span><small><span class="mins"></span></small></span><b class="price"></b>';
     row.querySelector(".sample").classList.add(scenic ? "dots" : "dash");
-    row.querySelector("b").textContent = item.name;
-    row.querySelector("small").textContent = minutes;
+    row.querySelector(".route-name b").textContent = item.name;
+    row.querySelector(".mins").textContent = minutes;
     row.querySelector(".price").textContent = "$" + item.price;
     if (item.name === ride.recommend) {
       const pill = document.createElement("span");
@@ -1009,15 +1369,39 @@ function chooser() {
       pill.textContent = "Grok suggests";
       row.querySelector(".route-name").appendChild(pill);
     }
-    row.addEventListener("click", function (event) {
+    row.querySelector(".sample").addEventListener("click", function (event) {
+      event.stopPropagation();
+      if (item.name === selected) replay(item.name);
+      else { selected = item.name; render(); }
+    });
+    row.addEventListener("click", function () {
+      if (item.name === selected) return;
       selected = item.name;
-      if (event.target.classList.contains("sample") && item.name === selected) replay(item.name);
       render();
     });
     card.appendChild(row);
   });
   replies.appendChild(card);
   if (selected) mainButton(fill(script.choose, { name: selected }), function () { book(selected); });
+}
+
+function settleRouteRows() {
+  document.querySelectorAll(".route-row").forEach(function (row) {
+    const nameLine = row.querySelector(".route-name");
+    const title = nameLine && nameLine.querySelector("b");
+    const pill = row.querySelector(".suggest");
+    const minutes = row.querySelector(".mins");
+    if (!nameLine || !title || !pill || !minutes || nameLine.clientWidth < 20) return;
+    if (pill.parentNode !== nameLine) nameLine.appendChild(pill);
+    title.style.flex = "none";
+    title.style.overflow = "visible";
+    const titleW = title.scrollWidth;
+    const pillW = pill.offsetWidth;
+    const room = nameLine.clientWidth;
+    title.style.flex = "";
+    title.style.overflow = "";
+    if (titleW + 8 + pillW > room + 1) minutes.parentNode.insertBefore(pill, minutes);
+  });
 }
 
 function carLine(driver) {
@@ -1168,6 +1552,9 @@ function hold(ms) {
 
 function introSheet(option, countLabel) {
   phase = "intro";
+  const foot = sheetFoot();
+  if (foot) foot.replaceChildren();
+  tripHead();
   const who = document.getElementById("who");
   const name = who.querySelector(".who-name");
   if (name) name.hidden = true;
@@ -1179,7 +1566,9 @@ function introSheet(option, countLabel) {
     ? fill(script.moreFact, { minutes: option.minutes, extra: option.extraMinutes || 0 })
     : "";
   current = option.pitch || option.name || "";
+  document.getElementById("intro-title").hidden = false;
   document.getElementById("sentence").hidden = true;
+  document.getElementById("fact").textContent = fact || "";
   const pitch = document.createElement("p");
   pitch.className = "pitch";
   pitch.textContent = current;
@@ -1190,7 +1579,7 @@ function introSheet(option, countLabel) {
     else if (skipIntro) skipIntro();
   });
   viewChips(countLabel, "");
-  requestAnimationFrame(sizeSheet);
+  sizeSheet();
   considerSpeech(current);
 }
 
@@ -1253,18 +1642,26 @@ async function playIntro(onlyName) {
     const path = option.path || [];
     document.getElementById("progress").hidden = false;
     document.getElementById("progress").style.width = "8%";
-    if (mapsOn && path.length > 1) {
-      await LongMap.driveRoute({
-        path: path,
-        places: places,
-        pickup: ride.pickupPoint,
-        destination: ride.destinationPoint,
-        pickupName: shortFor(ride.pickupName),
-        destinationName: shortFor(ride.destination),
-        hybrid: true,
-        ms: reduced ? 0 : 4000,
-      });
-    } else drawMap("chosen");
+    const lineSpec = {
+      path: path,
+      places: places,
+      pickup: ride.pickupPoint,
+      destination: ride.destinationPoint,
+      pickupName: shortFor(ride.pickupName),
+      destinationName: shortFor(ride.destination),
+    };
+    let played = false;
+    if (googleUp() && path.length > 1) {
+      played = await LongMap.driveRoute(Object.assign({ hybrid: true, ms: reduced ? 0 : 4000 }, lineSpec));
+    }
+    if (!played) {
+      const scenicLine = option.via && option.via.length;
+      if (path.length > 1) {
+        await plainDrive(Object.assign({ style: scenicLine ? "scenic" : "direct", ms: reduced ? 0 : 4000 }, lineSpec));
+      } else {
+        plainDraw(Object.assign({ routes: [], halo: false, zoom: 0 }, lineSpec));
+      }
+    }
     if (token !== introToken) return;
     if (!reduced) {
       for (let placeIndex = 0; placeIndex < places.length; placeIndex += 1) {
@@ -1272,7 +1669,7 @@ async function playIntro(onlyName) {
         viewChips("Route " + (index + 1) + " of " + count, place.name);
         document.getElementById("progress").style.width = (20 + 70 * ((placeIndex + 0.2) / Math.max(1, places.length))) + "%";
         let droveStreet = false;
-        if (mapsOn) {
+        if (googleUp()) {
           try {
             droveStreet = await LongMap.driveStreet({ path: path, places: [place] });
           } catch (error) {
@@ -1301,24 +1698,37 @@ async function playIntro(onlyName) {
   if (!onlyName) {
     const straight = directOption();
     const minutes = straight ? straight.minutes : (ride.directMinutes || "");
+    const line = fill(script.straight, { minutes: minutes });
     phase = "intro";
+    setSentence(line, "");
     document.getElementById("route-name").textContent = straight ? straight.name : "";
     document.getElementById("route-price").textContent = "";
-    document.getElementById("sentence").hidden = false;
-    setSentence(fill(script.straight, { minutes: minutes }), "");
-    render();
+    document.getElementById("intro-title").hidden = false;
+    document.getElementById("sentence").hidden = true;
+    document.getElementById("fact").textContent = "";
+    replies.replaceChildren();
+    const pitch = document.createElement("p");
+    pitch.className = "pitch";
+    pitch.textContent = line;
+    replies.appendChild(pitch);
+    tripHead();
     viewChips("", "");
-    if (mapsOn && LongMap.road) LongMap.road();
-    if (straight && straight.path) {
-      await LongMap.driveRoute({
-        path: straight.path,
-        pickup: ride.pickupPoint,
-        destination: ride.destinationPoint,
-        pickupName: shortFor(ride.pickupName),
-        destinationName: shortFor(ride.destination),
-        hybrid: false,
-        ms: 3000,
-      });
+    sizeSheet();
+    const path = (straight && straight.path) || [];
+    const lineSpec = {
+      path: path,
+      pickup: ride.pickupPoint,
+      destination: ride.destinationPoint,
+      pickupName: shortFor(ride.pickupName),
+      destinationName: shortFor(ride.destination),
+    };
+    let played = false;
+    if (googleUp() && path.length > 1) {
+      if (LongMap.road) LongMap.road();
+      played = await LongMap.driveRoute(Object.assign({ hybrid: false, ms: reduced ? 0 : 3000 }, lineSpec));
+    }
+    if (!played && path.length > 1) {
+      await plainDrive(Object.assign({ style: "direct", ms: reduced ? 0 : 3000 }, lineSpec));
     }
     await hold(reduced ? 3000 : 0);
     await waitPitch(current, token);
@@ -1387,9 +1797,9 @@ async function poll() {
       render();
     }
     const chosen = optionNamed(ride.chosen);
-    if (!drove && chosen && chosen.path && mapsOn) {
+    if (!drove && chosen && chosen.path && chosen.path.length > 1) {
       drove = true;
-      LongMap.driveRoute({
+      const lineSpec = {
         path: chosen.path,
         pickup: ride.pickupPoint,
         destination: ride.destinationPoint,
@@ -1397,7 +1807,14 @@ async function poll() {
         destinationName: shortFor(ride.destination),
         hybrid: false,
         ms: 40000,
-      });
+      };
+      if (googleUp()) {
+        LongMap.driveRoute(lineSpec).then(function (ok) {
+          if (!ok) plainDrive(Object.assign({ style: chosen.via && chosen.via.length ? "scenic" : "direct" }, lineSpec));
+        });
+      } else {
+        plainDrive(Object.assign({ style: chosen.via && chosen.via.length ? "scenic" : "direct" }, lineSpec));
+      }
     }
   } else if (status === "completed" && phase !== "done") {
     phase = "done";
@@ -1443,7 +1860,10 @@ async function useMyLocation() {
   pickup = { lat: point.lat, lng: point.lng, name: near.name || "a pinned place", pin: shortFor(near.name || "") };
   lost = false;
   if (destination) await quoteBoth();
-  else closeSearch();
+  else {
+    setSentence(fill(script.where, { place: pickup.name }), "");
+    closeSearch();
+  }
 }
 
 function readPosition() {
