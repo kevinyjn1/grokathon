@@ -5,7 +5,7 @@ import type { SongHit } from "@/lib/song";
 /** Apple's Wow preview, saved in the app so Play starts at the first sample of the file. */
 const WOW_PREVIEW = "/audio/wow.m4a";
 
-let wow: SongHit = { title: "Wow", artist: "Post Malone", previewUrl: WOW_PREVIEW };
+const wow: SongHit = { title: "Wow", artist: "Post Malone", previewUrl: WOW_PREVIEW };
 let audio: HTMLAudioElement | null = null;
 let playing: SongHit | null = null;
 let queued: SongHit | null = null;
