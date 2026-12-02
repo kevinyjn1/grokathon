@@ -15,6 +15,7 @@ import { resolveAlias, searchPlaces } from "@/lib/places";
 import { pickupLabel } from "@/lib/format";
 import { getRider, rememberRide, saveRider } from "@/lib/rider-store";
 import { crewHome } from "@/lib/crew";
+import { driveMinutes } from "@/lib/pickup-drive";
 import { straightLineMinutes } from "@/lib/pickup-eta";
 import { withPickupEta } from "@/lib/pickup-drive";
 import { driveBetween } from "@/lib/roads";
@@ -970,9 +971,15 @@ export async function confirmDispatch(id: string, options?: { callbackBaseUrl?: 
   if (ride.status !== "filed" || !ride.scenic?.routeId) throw new HttpError(409, "Pick a road before confirming");
   const now = new Date().toISOString();
   db().prepare("UPDATE rides SET status = 'awaiting_driver', plan = NULL, updated_at = ? WHERE id = ?").run(now, id);
-  const free = listDemoDrivers()
-    .filter((driver) => driver.duty === "free")
-    .map((driver) => ({ name: driver.name, car: driver.car }));
+  const pickupPlace = campusPlaceByName(ride.pickup);
+  const roster = listDemoDrivers().filter((driver) => driver.duty === "free");
+  const free = await Promise.all(
+    roster.map(async (driver) => {
+      const home = crewHome(driver.name);
+      const estimate = home && pickupPlace ? await driveMinutes(home, pickupPlace) : null;
+      return { name: driver.name, car: driver.car, minutesToPickup: estimate?.minutes ?? null };
+    }),
+  );
   const offer = readOffer(id);
   offer.driverNames = free.map((driver) => driver.name);
   offer.dispatchAskedAt = now;

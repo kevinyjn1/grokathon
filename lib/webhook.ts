@@ -51,6 +51,7 @@ export function intakeRequestInstructions(base: string, rideId: string, spare?: 
 export function dispatchRequestInstructions(base: string, rideId: string) {
   return [
     "Assign one driverName from freeDrivers and one soundtrackId from soundtracks.",
+    "Prefer the closest free driver unless there is a stated reason, and say the reason.",
     "brief is one sentence for the driver. pickupTime is a short clock time such as 6:55 PM.",
     `POST ${base}/api/rides/${rideId}/plan {"driverName","soundtrackId","brief","pickupTime"}.`,
     "Send header X-Agent-Key.",
