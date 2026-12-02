@@ -464,6 +464,8 @@ def run_cases(customer, crew, public_port):
         ("repair answer", repair_answers),
         ("tunnel heal", tunnel_heals),
         ("speech lines", speech_lines),
+        ("shown trips", shown_trips),
+        ("fresh routes", fresh_routes),
     ):
         try:
             fn(customer, crew)
@@ -2526,6 +2528,159 @@ process.stdout.write(JSON.stringify(Desk.speechLines(script, ride)));
     )
     assert "Hi. Where to?" in json.loads(bare_run.stdout)
     print("pass speech lines")
+
+
+def _door(place_id):
+    from places import popular
+
+    place = next(item for item in popular() if item["id"] == place_id)
+    return (place["lat"], place["lng"])
+
+
+def _pour_routes(dest):
+    import sqlite3
+
+    source = sqlite3.connect(f"file:{ROOT / 'data' / 'ledger.sqlite'}?mode=ro", uri=True)
+    target = sqlite3.connect(dest)
+    try:
+        rows = source.execute("SELECT key, service, body, saved_at FROM route_cache").fetchall()
+        target.executemany(
+            "INSERT OR REPLACE INTO route_cache (key, service, body, saved_at) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+        target.commit()
+    finally:
+        source.close()
+        target.close()
+
+
+def shown_trips(customer, crew):
+    """Practice answers for the shown trips include a scenic option of at least 3 extra minutes."""
+    import launch
+    from calls import grok_places, offer_places
+    from places import DUDERSTADT, ROSS
+    from plan import decide
+    from pretend import build_plan
+    from routing import route_leg
+
+    folder = Path(tempfile.mkdtemp(prefix="shown-"))
+    saved = os.environ.get("LEDGER_PATH")
+    practice = os.environ.get("PRACTICE")
+    os.environ["LEDGER_PATH"] = str(folder / "ledger.sqlite")
+    os.environ["PRACTICE"] = "1"
+    try:
+        init_ledger()
+        _pour_routes(folder / "ledger.sqlite")
+        trips = (
+            ("Ross to Duderstadt", ROSS, DUDERSTADT),
+            ("Duderstadt to Ross", DUDERSTADT, ROSS),
+            ("Ross to EECS", ROSS, _door("eecs")),
+            ("Ross to Kerrytown", ROSS, _door("kerrytown")),
+            ("Ross to Pierpont", ROSS, _door("pierpont")),
+            ("Ross to Gallup", ROSS, _door("gallup")),
+            ("Union to Stadium", _door("union"), _door("big-house")),
+            ("Kerrytown to EECS", _door("kerrytown"), _door("eecs")),
+        )
+        from routing import check_places
+
+        gallup = next(item for item in trips if item[0] == "Ross to Gallup")
+        check_places(*gallup[1:])
+        started = time.perf_counter()
+        _first_answer(*gallup[1:])
+        before = time.perf_counter() - started
+        carried = launch.archive_ledger(folder)
+        init_ledger()
+        launch.restore_routes(carried)
+        started = time.perf_counter()
+        _first_answer(*gallup[1:])
+        after = time.perf_counter() - started
+        assert after < 4, (before, after)
+        for name, origin, dest in trips:
+            kind, payload = _first_answer(origin, dest)
+            scenic = [item for item in payload["options"] if item.get("extraMinutes", 0) >= 3]
+            assert kind == "options" and scenic, (name, kind, payload.get("options"))
+    finally:
+        if practice is None:
+            os.environ.pop("PRACTICE", None)
+        else:
+            os.environ["PRACTICE"] = practice
+        if saved is None:
+            os.environ.pop("LEDGER_PATH", None)
+        else:
+            os.environ["LEDGER_PATH"] = saved
+    print("pass shown trips")
+
+
+def _first_answer(origin, dest):
+    from calls import grok_places, offer_places
+    from plan import decide
+    from pretend import build_plan
+    from routing import route_leg
+
+    leg = route_leg(origin, dest)
+    minutes = max(1, int(round(leg["seconds"] / 60))) if leg else 10
+    ride = {
+        "id": "ride_shown",
+        "pickup_lat": origin[0],
+        "pickup_lng": origin[1],
+        "dest_lat": dest[0],
+        "dest_lng": dest[1],
+        "direct_minutes": minutes,
+        "spare_minutes": 20,
+    }
+    offered = offer_places(ride)
+    ride["places_json"] = json.dumps(offered)
+    body = build_plan(
+        {
+            "rideId": ride["id"],
+            "mood": "Calm",
+            "talk": "Silence",
+            "note": "",
+            "spareMinutes": 20,
+            "places": grok_places(offered),
+        }
+    )
+    return decide(ride, body)
+
+
+def fresh_routes(customer, crew):
+    """--fresh keeps routes and clean and bad places, and leaves the rides behind."""
+    import launch
+    import sqlite3
+
+    folder = Path(tempfile.mkdtemp(prefix="fresh-"))
+    db = folder / "ledger.sqlite"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE route_cache (key TEXT PRIMARY KEY, service TEXT NOT NULL, body TEXT NOT NULL, saved_at REAL NOT NULL)"
+    )
+    conn.execute("CREATE TABLE rides (id TEXT PRIMARY KEY)")
+    conn.execute("INSERT INTO rides VALUES ('ride_old')")
+    conn.execute("INSERT INTO route_cache VALUES ('route|kept', 'route', '{}', 1)")
+    conn.execute("INSERT INTO route_cache VALUES ('clean|kept', 'clean', '[\"gallup\"]', 1)")
+    conn.execute("INSERT INTO route_cache VALUES ('bad|kept', 'bad', '[\"union\"]', 1)")
+    conn.commit()
+    conn.close()
+    carried = launch.archive_ledger(folder)
+    assert not db.exists()
+    saved = os.environ.get("LEDGER_PATH")
+    os.environ["LEDGER_PATH"] = str(db)
+    try:
+        init_ledger()
+        launch.restore_routes(carried)
+        from ledger import connect
+
+        with connect() as link:
+            keys = {row["key"] for row in link.execute("SELECT key FROM route_cache")}
+            rides = link.execute("SELECT COUNT(*) FROM rides").fetchone()[0]
+        assert rides == 0, rides
+        assert {"route|kept", "clean|kept", "bad|kept"} <= keys, keys
+    finally:
+        if saved is None:
+            os.environ.pop("LEDGER_PATH", None)
+        else:
+            os.environ["LEDGER_PATH"] = saved
+    print("pass fresh routes")
 
 
 def quote(customer):

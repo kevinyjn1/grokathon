@@ -18,7 +18,7 @@ from ledger import (
 )
 from office import callback_url, check_fields, env, post_webhook
 from places import choose_via
-from routing import bad_place_ids, cached_via, table
+from routing import bad_place_ids, clean_place_ids, ensure_screen, screen_finished, table
 
 FAILED = "The call to Grok failed before a run started."
 SLOW_ACK = "Grok did not acknowledge within 8 seconds; a run may have started"
@@ -38,20 +38,24 @@ def offer_places(ride):
     origin = (ride["pickup_lat"], ride["pickup_lng"])
     dest = (ride["dest_lat"], ride["dest_lng"])
     direct = int(ride["direct_minutes"])
+    ensure_screen(origin, dest)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if len(clean_place_ids(origin, dest)) >= 4 or screen_finished(origin, dest):
+            break
+        time.sleep(0.05)
+    clean = clean_place_ids(origin, dest)
     blocked = bad_place_ids(origin, dest)
     found = []
     for place, point, seconds in choose_via(origin, dest):
-        if place.get("id") in blocked:
+        if place.get("id") not in clean or place.get("id") in blocked:
             continue
         if point is None or seconds is None:
             continue
         detour = int(round(seconds / 60)) - direct
         if detour < 0:
             detour = 0
-        if detour > 30:
-            continue
-        known = cached_via(origin, point, dest)
-        if known is not None and known["doubled"] > 150:
+        if detour < 2 or detour > 25:
             continue
         found.append(
             {

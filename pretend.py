@@ -52,14 +52,17 @@ def build_plan(body, hour=None):
     places = _scenic_pool(body.get("places") or [], spare)
     options = [_direct_option()]
     lit = next((p for p in places if p.get("afterDark") == "lit"), None)
-    # One stop each, and only an id from the list. A pair of stops turns the car around.
     scenic = [p for p in places if not lit or p["id"] != lit["id"]]
     if scenic:
+        via = [scenic[0]["id"]]
+        if len(scenic) > 1:
+            via.append(scenic[1]["id"])
+        names = " and ".join(item["name"] for item in scenic[: len(via)])
         options.append(
             {
                 "name": "The long way",
-                "via": [scenic[0]["id"]],
-                "pitch": f"Out past {scenic[0]['name']}, then on to the door.",
+                "via": via,
+                "pitch": f"Out past {names}, then on to the door.",
             }
         )
     if lit:

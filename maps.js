@@ -154,6 +154,9 @@
         map.addListener("click", function (event) {
           if (onPick && !centerMode) onPick(event.latLng.lat(), event.latLng.lng());
         });
+        map.addListener("idle", redrawLabels);
+        map.addListener("zoom_changed", redrawLabels);
+        map.addListener("drag", redrawLabels);
         map.addListener("dragstart", function () {
           if (!flying) riderMoved = true;
           if (onMove) onMove();
@@ -225,8 +228,11 @@
       this.getPanes().overlayMouseTarget.appendChild(this.el);
     };
     Label.prototype.draw = function () {
-      const point = this.getProjection().fromLatLngToDivPixel(this.position);
-      if (!point || !this.el || !map) return;
+      const proj = this.getProjection();
+      const point = proj && proj.fromLatLngToContainerPixel(this.position);
+      const box = map && map.getDiv();
+      if (!point || !this.el || !box) return;
+      if (this.el.parentNode !== box) box.appendChild(this.el);
       const width = this.el.offsetWidth;
       const height = this.el.offsetHeight;
       if (!width || !height) {
@@ -237,12 +243,10 @@
         }
         return;
       }
-      const box = map.getDiv();
       const mapW = box.clientWidth || 0;
       const mapH = box.clientHeight || 0;
-      const blocks = window.labelBlocks ? labelBlocks(box) : [];
       const spot = window.Desk && Desk.placeLabel
-        ? Desk.placeLabel(point.x, point.y, width, height, mapW, mapH, 12, blocks)
+        ? Desk.placeLabel(point.x, point.y, width, height, mapW, mapH, 12, [])
         : { left: point.x + 18, top: point.y - height / 2 };
       this.el.style.left = spot.left + "px";
       this.el.style.top = spot.top + "px";
@@ -321,6 +325,10 @@
   }
 
   let lastFit = { points: [], zoom: 0 };
+  function redrawLabels() {
+    labels.forEach(function (label) { if (label.draw) label.draw(); });
+  }
+
   function fit(points, zoom, force) {
     lastFit = { points: points || [], zoom: zoom || 0 };
     if (!map || (riderMoved && !force)) return;
@@ -724,9 +732,12 @@
           fadeOut(300).then(function () { resolve("skip"); });
           return;
         }
-        clock += Math.min(50, Math.max(0, now - last));
+        const elapsed = Math.min(50, Math.max(0, now - last));
+        clock += elapsed;
         last = now;
-        const dist = distAtTime(marks, clock);
+        const duration = (marks[marks.length - 1] && marks[marks.length - 1].t) || 1;
+        const cap = total * (elapsed / duration);
+        const dist = Math.min(distAtTime(marks, clock), (board.dist || 0) + cap);
         board.dist = dist;
         board.paint();
         if (spec.onProgress) spec.onProgress(dist / total);
@@ -1448,10 +1459,12 @@
           },
         }));
       }
+      if (car) { car.setMap(null); car = null; }
       if (spec.pickup) pin(spec.pickup, "pickup", spec.pickupName || "");
       if (spec.destination) pin(spec.destination, "destination", spec.destinationName || "");
       if (spec.driver && !approachLive) placeCar(spec.driver);
-      const points = [spec.pickup, spec.destination, spec.driver].filter(Boolean);
+      const points = [spec.pickup, spec.destination].filter(Boolean);
+      if (spec.driver && !approachLive) points.push(spec.driver);
       (spec.routes || []).forEach(function (route) { (route.path || []).forEach(function (point) { points.push(point); }); });
       fit(spec.zoom ? [spec.pickup] : points, spec.zoom || 0);
       return true;
@@ -1498,6 +1511,7 @@
       cover.bottom = 32;
       if (map) google.maps.event.trigger(map, "resize");
       if (pano) google.maps.event.trigger(pano, "resize");
+      redrawLabels();
     },
     road: roadMap,
     driveRoute: driveRoute,

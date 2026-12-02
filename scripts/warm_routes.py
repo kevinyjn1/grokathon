@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Warm the route through each place's road point for the usual trips.
+"""Check the places for the trips Dennis shows, and keep the clean ones.
 
-A place more than 30 minutes off the direct drive is skipped. One request
-per second, inside routing.py. A trip on the command line is warmed alone:
+A place is checked only when its detour is between 2 and 25 minutes. The
+twelve shortest are built the same way as a final route. One request per
+second, inside routing.py. A trip on the command line is checked alone:
 
     python3 scripts/warm_routes.py 42.2727,-83.7375 42.2912,-83.7158
 """
@@ -15,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ledger import init as init_ledger  # noqa: E402
-from places import DUDERSTADT, ROSS, UNION, choose_via, popular, scenic  # noqa: E402
-from routing import route_leg, route_via  # noqa: E402
+from places import DUDERSTADT, ROSS, popular  # noqa: E402
+from routing import check_places  # noqa: E402
 
 
 def door(place_id):
@@ -30,11 +31,12 @@ def default_trips():
     return (
         ("Ross to Duderstadt", ROSS, DUDERSTADT),
         ("Duderstadt to Ross", DUDERSTADT, ROSS),
-        ("Union to Stadium", UNION, door("big-house")),
-        ("Ross to Gallup", ROSS, door("gallup")),
-        ("Kerrytown to EECS", door("kerrytown"), door("eecs")),
+        ("Ross to EECS", ROSS, door("eecs")),
         ("Ross to Kerrytown", ROSS, door("kerrytown")),
         ("Ross to Pierpont", ROSS, door("pierpont")),
+        ("Ross to Gallup", ROSS, door("gallup")),
+        ("Union to Stadium", door("union"), door("big-house")),
+        ("Kerrytown to EECS", door("kerrytown"), door("eecs")),
     )
 
 
@@ -55,30 +57,23 @@ def trips_from_argv(argv):
     raise SystemExit("usage: python3 scripts/warm_routes.py [LAT,LNG LAT,LNG]")
 
 
-def warm(origin, dest, spots):
-    leg = route_leg(origin, dest)
-    if not leg:
-        print("  direct miss", flush=True)
-        return 0, 1
-    direct = max(1, int(round(leg["seconds"] / 60)))
+def warm(origin, dest):
+    rows = check_places(origin, dest)
+    if not rows:
+        print("  nothing new to check", flush=True)
+        return 0, 0
     warmed = 0
     missed = 0
-    for place, point, seconds in choose_via(origin, dest, spots):
-        if point is None or seconds is None:
-            continue
-        detour = int(round(seconds / 60)) - direct
-        if detour < 0:
-            detour = 0
-        if detour > 30:
-            continue
-        routed = route_via(origin, [point], dest)
-        if routed:
-            warmed += 1
-            flag = "turn" if routed["doubled"] > 150 else "ok"
-        else:
+    for row in rows:
+        point = row["point"]
+        if row["flag"] == "miss":
             missed += 1
-            flag = "miss"
-        print(f"  {place['id']} +{detour} min {point[0]:.5f},{point[1]:.5f} {flag}", flush=True)
+        elif row["flag"] == "ok":
+            warmed += 1
+        print(
+            f"  {row['id']} +{row['detour']} min {point[0]:.5f},{point[1]:.5f} {row['flag']}",
+            flush=True,
+        )
     return warmed, missed
 
 
@@ -86,7 +81,6 @@ def main():
     started = time.perf_counter()
     init_ledger()
     jobs = trips_from_argv(sys.argv)
-    spots = scenic()
     warmed = 0
     missed = 0
     for name, origin, dest in jobs:
@@ -94,7 +88,7 @@ def main():
             f"trip {name} {origin[0]:.5f},{origin[1]:.5f} -> {dest[0]:.5f},{dest[1]:.5f}",
             flush=True,
         )
-        ok, bad = warm(origin, dest, spots)
+        ok, bad = warm(origin, dest)
         warmed += ok
         missed += bad
     elapsed = time.perf_counter() - started

@@ -119,7 +119,8 @@ html.phone-root, html.phone-root body {
 .phone-grok .flow-card.working .secs { color: var(--signal); }
 .phone-grok .work-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); display: inline-block; }
 
-#crew-frame { border: 0; width: 100%; height: 100%; background: var(--screen); }
+#crew-frame { border: 0; display: block; width: 100%; height: 100%; background: var(--screen); }
+.tab-panel[data-tab="crew"] { overflow: hidden; }
 
 .tabbar {
   flex: none;

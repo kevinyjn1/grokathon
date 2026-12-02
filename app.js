@@ -1526,7 +1526,8 @@ function plainDrive(drive) {
     function frame(now) {
       if (token !== plainToken) { finish(false); return; }
       if (drive.signal && drive.signal.skip) { finish("skip"); return; }
-      clock += Math.min(50, Math.max(0, now - last));
+      const elapsed = Math.min(50, Math.max(0, now - last));
+      clock += elapsed;
       last = now;
       const t = ms ? Math.min(1, clock / ms) : 1;
       const eased = ms ? easeTravel(t) : 1;
@@ -1694,9 +1695,9 @@ function chooser() {
     row.className = "route-row" + (item.name === selected ? " on" : "");
     row.setAttribute("aria-pressed", item.name === selected ? "true" : "false");
     const scenic = item.via && item.via.length;
-    const minutes = scenic
-      ? (Desk.duration(item.minutes) + ", " + (item.extraMinutes ? Desk.extraTime(item.extraMinutes) + " more" : Desk.extraTime(0)))
-      : Desk.duration(item.minutes);
+    const mins = Math.max(0, Math.round(Number(item.minutes) || 0));
+    const extra = Math.max(0, Math.round(Number(item.extraMinutes) || 0));
+    const minutes = !scenic ? mins + " min" : (extra ? mins + " min, " + extra + " more" : mins + " min, no extra");
     row.innerHTML = '<span class="sample"></span><span class="route-copy"><span class="route-name"><b></b></span><small><span class="mins"></span></small></span><b class="price"></b>';
     row.querySelector(".sample").classList.add(scenic ? "dots" : "dash");
     row.querySelector(".route-name b").textContent = item.name;
@@ -2193,6 +2194,7 @@ async function showRouteStill(spec) {
 async function playRoutePicture(option, places, token, reduced, straight) {
   const spec = routeSpec(option, places, straight);
   const path = spec.path;
+  drawMini(path, 0);
   document.getElementById("progress").hidden = false;
   runProgress(previewMs(path, spec.straight) + (spec.straight ? 0 : 8000));
   if (path.length < 2) {
@@ -2455,10 +2457,12 @@ function bindSheet() {
     if (pointer == null || event.pointerId !== pointer) return;
     if (Math.abs(event.clientY - startY) > 4) moved = true;
     const now = performance.now();
-    vel = (lastY - event.clientY) / Math.max(1, now - lastT);
+    const delta = lastY - event.clientY;
+    vel = delta / Math.max(1, now - lastT);
     lastY = event.clientY;
     lastT = now;
-    const next = Math.max(132, Math.min(440, startH + (startY - event.clientY)));
+    const current = sheet.getBoundingClientRect().height;
+    const next = Math.max(132, Math.min(440, current + delta));
     sheet.style.height = next + "px";
   }
   function up(event) {

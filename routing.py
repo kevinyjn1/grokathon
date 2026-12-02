@@ -6,6 +6,7 @@ once. Legs are cached on their own so a via-point ride reuses them.
 
 import json
 import math
+import queue
 import threading
 import time
 import urllib.error
@@ -321,6 +322,152 @@ def nearest(lat, lng):
         return {"lat": loc[1], "lng": loc[0], "name": data["waypoints"][0].get("name") or ""}
 
     return _cached("nearest", key, path, read)
+
+
+_SCREEN = queue.Queue()
+_SCREEN_LOCK = threading.Lock()
+_SCREEN_THREAD = None
+_SCREEN_QUEUED = set()
+_SCREEN_DONE = set()
+
+
+def _pair_key(origin, dest):
+    return coord_key((round_pair(*origin), round_pair(*dest)))
+
+
+def _clean_key(origin, dest):
+    return f"clean|{_pair_key(origin, dest)}"
+
+
+def clean_place_ids(origin, dest):
+    """Places already checked for this pickup and destination, with no doubling back."""
+    hit = cache_get(_clean_key(origin, dest))
+    if not isinstance(hit, list):
+        return set()
+    return {item for item in hit if isinstance(item, str) and item}
+
+
+def remember_clean(origin, dest, place_id):
+    if not isinstance(place_id, str) or not place_id:
+        return
+    kept = clean_place_ids(origin, dest)
+    if place_id in kept:
+        return
+    kept.add(place_id)
+    cache_put(_clean_key(origin, dest), "clean", sorted(kept))
+
+
+def screen_finished(origin, dest):
+    key = _pair_key(origin, dest)
+    if key in _SCREEN_DONE:
+        return True
+    hit = cache_get(f"screen|{key}")
+    return isinstance(hit, dict) and hit.get("done") is True
+
+
+def _mark_screen(origin, dest):
+    key = _pair_key(origin, dest)
+    cache_put(f"screen|{key}", "screen", {"done": True})
+    _SCREEN_DONE.add(key)
+
+
+def _direct_seconds(origin, dest):
+    leg = route_leg(origin, dest)
+    if leg and leg.get("seconds"):
+        return leg["seconds"]
+    from ledger import connect
+
+    prefix = f"table|{coord_key((origin, dest))}"
+    with connect() as conn:
+        rows = conn.execute("SELECT body FROM route_cache WHERE key LIKE ?", (prefix + "%",)).fetchall()
+    for row in rows:
+        try:
+            matrix = json.loads(row["body"])
+        except json.JSONDecodeError:
+            continue
+        if matrix and matrix[0] and len(matrix[0]) > 1 and isinstance(matrix[0][1], (int, float)):
+            return matrix[0][1]
+    return None
+
+
+def check_places(origin, dest):
+    """Check up to twelve places, smallest detour first. One place at a time."""
+    origin, dest = round_pair(*origin), round_pair(*dest)
+    if screen_finished(origin, dest):
+        return []
+    from places import choose_via
+
+    seconds_direct = _direct_seconds(origin, dest)
+    if not seconds_direct:
+        return []
+    direct = max(1, int(round(seconds_direct / 60)))
+    ranked = []
+    saw_time = False
+    for place, point, seconds in choose_via(origin, dest):
+        if point is None or seconds is None:
+            continue
+        saw_time = True
+        detour = int(round(seconds / 60)) - direct
+        if detour < 0:
+            detour = 0
+        if 2 <= detour <= 25:
+            ranked.append((detour, place, point))
+    if not saw_time:
+        return []
+    ranked.sort(key=lambda item: item[0])
+    rows = []
+    for detour, place, point in ranked[:12]:
+        if place["id"] in bad_place_ids(origin, dest):
+            rows.append({"id": place["id"], "detour": detour, "point": point, "doubled": None, "flag": "bad"})
+            continue
+        routed = route_via(origin, [point], dest)
+        if not routed:
+            rows.append({"id": place["id"], "detour": detour, "point": point, "doubled": None, "flag": "miss"})
+            continue
+        if routed["doubled"] <= 150:
+            remember_clean(origin, dest, place["id"])
+            flag = "ok"
+        else:
+            remember_bad_places(origin, dest, [place["id"]])
+            flag = "turn"
+        rows.append({
+            "id": place["id"],
+            "detour": detour,
+            "point": point,
+            "doubled": routed["doubled"],
+            "flag": flag,
+        })
+    _mark_screen(origin, dest)
+    return rows
+
+
+def _screen_loop():
+    while True:
+        origin, dest = _SCREEN.get()
+        try:
+            check_places(origin, dest)
+        except Exception as exc:
+            print(f"place check failed: {exc}", flush=True)
+        finally:
+            _SCREEN_DONE.add(_pair_key(origin, dest))
+
+
+def ensure_screen(origin, dest):
+    """Start the one background checker. A pair already queued is left alone."""
+    global _SCREEN_THREAD
+    origin, dest = round_pair(*origin), round_pair(*dest)
+    key = _pair_key(origin, dest)
+    if key in _SCREEN_DONE or screen_finished(origin, dest):
+        _SCREEN_DONE.add(key)
+        return
+    with _SCREEN_LOCK:
+        if _SCREEN_THREAD is None:
+            _SCREEN_THREAD = threading.Thread(target=_screen_loop, name="place-check", daemon=True)
+            _SCREEN_THREAD.start()
+        if key in _SCREEN_QUEUED:
+            return
+        _SCREEN_QUEUED.add(key)
+    _SCREEN.put((origin, dest))
 
 
 def minutes_between(a, b):

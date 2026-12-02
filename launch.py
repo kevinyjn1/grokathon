@@ -43,9 +43,49 @@ def require_free(port):
         raise SystemExit(1)
 
 
-def archive_ledger():
-    """Move the ledger aside. Never deletes it."""
-    data = ROOT / "data"
+def read_routes(path):
+    """Route legs and the clean and bad place lists. Empty when there is no ledger."""
+    import sqlite3
+
+    path = Path(path)
+    if not path.exists():
+        return []
+    conn = sqlite3.connect(path, timeout=5)
+    try:
+        last = None
+        for _ in range(5):
+            try:
+                conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                return conn.execute("SELECT key, service, body, saved_at FROM route_cache").fetchall()
+            except sqlite3.OperationalError as exc:
+                last = exc
+                time.sleep(0.2)
+        if last:
+            raise last
+        return []
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+
+
+def restore_routes(rows):
+    """Put carried routes into the ledger that is current. No ride rows come with them."""
+    if not rows:
+        return
+    from ledger import connect
+
+    with connect() as conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO route_cache (key, service, body, saved_at) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+
+
+def archive_ledger(data=None):
+    """Move the ledger aside. Never deletes it. Returns the routes to carry over."""
+    data = Path(data) if data else ROOT / "data"
+    carried = read_routes(data / "ledger.sqlite")
     archive = data / "archive"
     archive.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -62,6 +102,7 @@ def archive_ledger():
         moved = True
     if not moved:
         print("no ledger to archive")
+    return carried
 
 
 def app_env():
@@ -569,13 +610,14 @@ def main():
     require_free(8642)
     require_free(8643)
     require_free(8644)
-    if "--fresh" in sys.argv:
-        archive_ledger()
+    carried = archive_ledger() if "--fresh" in sys.argv else []
     os.environ.pop("LEDGER_PATH", None)
     os.environ.pop("PUBLIC_HOST", None)
     from ledger import init
 
     init()
+    if carried:
+        restore_routes(carried)
     LOGS.mkdir(exist_ok=True)
     customer_log = open(LOGS / "customer.log", "w")
     crew_log = open(LOGS / "crew.log", "w")

@@ -11,7 +11,7 @@ from ledger import claim_retry, create_ride, get_ride, init, list_drivers, list_
 from office import env, public_catalog, unsafe_phrase
 from places import MAP_DOWN, OUTSIDE, desk_config, in_box, near, place_by_id, search, snap_point
 from pricing import fare
-from routing import route_leg, route_via
+from routing import ensure_screen, route_leg, route_via
 from serve import Desk
 
 HOST = "127.0.0.1"
@@ -152,6 +152,7 @@ def quote(body):
     if not leg:
         return 503, {"error": MAP_DOWN}
     minutes = max(1, int(round(leg["seconds"] / 60)))
+    ensure_screen((start["lat"], start["lng"]), (end["lat"], end["lng"]))
     return 200, {
         "pickup": start,
         "destination": end,
