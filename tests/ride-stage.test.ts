@@ -88,6 +88,10 @@ test("the rider card changes with the trip", () => {
 test("each stage is one short line, and Grok stays available after the ride starts", () => {
   const finding = stageCopy(ride({ status: "awaiting_driver", plan: null }));
   assert.equal(finding.title, "Finding your driver");
+  const waiting = stageCopy(ride({ status: "assigned", accepted: false, plan }));
+  assert.equal(waiting.title, "Waiting for Alex to accept");
+  const coming = stageCopy(ride({ status: "assigned", accepted: true, plan }));
+  assert.equal(coming.title, "Alex is on the way");
   assert.equal(stageAllowsTalk(finding.stage), true);
 
   const here = stageCopy(ride({ status: "en_route", plan: { ...plan, pickupArrived: true } }));

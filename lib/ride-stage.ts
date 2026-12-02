@@ -5,7 +5,7 @@ import type { Ride } from "@/lib/types";
 
 export type CustomerStage = "finding" | "coming" | "here" | "riding" | "arriving" | "arrived" | "cancelled";
 
-type StageRide = Pick<Ride, "status" | "story" | "plan" | "scenic" | "destination">;
+type StageRide = Pick<Ride, "status" | "story" | "plan" | "scenic" | "destination"> & { accepted?: boolean };
 
 function placeName(name: string | null | undefined) {
   if (!name) return null;
@@ -35,6 +35,14 @@ export function stageCopy(ride: StageRide, now = Date.now()) {
   const road = routeDisplayName(ride);
   if (stage === "finding") {
     return { stage, kicker: "Finding", title: "Finding your driver", line: "Grok is matching someone for this road." };
+  }
+  if (stage === "coming" && ride.status === "assigned" && ride.accepted !== true) {
+    return {
+      stage,
+      kicker: "Assigned",
+      title: `Waiting for ${driver} to accept`,
+      line: "The request is with them.",
+    };
   }
   if (stage === "coming") {
     const minutes = livePickupMinutes(ride.plan, now);
