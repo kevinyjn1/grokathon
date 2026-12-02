@@ -194,19 +194,14 @@ function stopBrief() {
   briefLive = false;
   briefCancelledAt = Date.now();
   if (window.speechSynthesis) speechSynthesis.cancel();
-  const button = document.querySelector(".brief-speaker");
+  const button = document.getElementById("office-speaker");
   if (button) button.classList.remove("is-reading");
 }
 
 function ensureBriefSpeaker() {
-  const words = document.getElementById("dwords");
-  if (!words || words.querySelector(".brief-speaker")) return;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "brief-speaker";
-  button.setAttribute("aria-label", "Speaker");
-  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  words.appendChild(button);
+  const button = document.getElementById("office-speaker");
+  if (!button || button.dataset.bound) return;
+  button.dataset.bound = "1";
   button.addEventListener("click", () => {
     if (!window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") return;
     if (briefLive) {
