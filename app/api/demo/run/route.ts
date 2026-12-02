@@ -23,7 +23,8 @@ export async function POST(req: NextRequest) {
 
     // Reset leftover persona / prior demo rides so only this scripted booking exists.
     clearDemoRides();
-    const driver = preferRobotaxi ? prepareRosterForRobotaxiRun() : prepareRosterForRun();
+    if (preferRobotaxi) prepareRosterForRobotaxiRun();
+    else prepareRosterForRun();
 
     const booking = await buildScriptedBookingOption();
     const base = callbackBaseFrom(req);
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
     }
     if (current.status === "awaiting_road") await catchUp(current.rideId);
     const confirmed = await confirmDispatch(started.ride.rideId, { callbackBaseUrl: base });
-    beginDemoRun(confirmed.ride.rideId, driver?.id ?? null);
+    beginDemoRun(confirmed.ride.rideId, null);
     return { ok: true, ride: confirmed.ride, state: buildDemoState() };
   }, 201);
 }
