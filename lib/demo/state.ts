@@ -355,5 +355,7 @@ export function buildDemoState(): DemoState {
     reasoning,
     ridePhase: startedAt ? phaseFromRide(ride) : null,
     riderBooking: ride?.status === "awaiting_road" || ride?.status === "filed",
+    pickupMinutes: ride?.plan?.pickupMinutes ?? null,
+    pickupEtaAt: ride?.plan?.pickupEtaAt ?? null,
   };
 }

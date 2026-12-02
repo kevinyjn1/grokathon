@@ -27,13 +27,10 @@ export function arrivingEtaMinutes(elapsedMs: number): 1 | 2 {
   return 1;
 }
 
-/** Remaining minutes for the live trip headline. Null when not underway. */
+/** Remaining minutes for the live trip headline. Null until the passenger trip is underway. */
 export function tripEtaMinutes(ride: Pick<Ride, "status" | "plan" | "accepted">, now = Date.now()) {
   if (ride.status === "done") return null;
-  if (!ride.plan?.tripStarted) {
-    if (ride.accepted || ride.status === "assigned") return 3;
-    return 3;
-  }
+  if (!ride.plan?.tripStarted) return null;
   const elapsed = tripElapsedMs(ride, now);
   if (!isArrivingPhase(elapsed)) return null;
   return arrivingEtaMinutes(elapsed);

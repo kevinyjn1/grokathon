@@ -29,6 +29,11 @@ export function getCampusPlace(id: string) {
   return CAMPUS_PLACES.find((place) => place.id === id) ?? null;
 }
 
+export function campusPlaceByName(name: string | null | undefined) {
+  if (!name) return null;
+  return CAMPUS_PLACES.find((place) => place.name === name) ?? null;
+}
+
 export function filterCampusPlaces(query: string, limit = 8) {
   const text = query.trim().toLowerCase();
   if (!text) return CAMPUS_PLACES.slice(0, limit);

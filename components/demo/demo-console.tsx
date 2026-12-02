@@ -58,6 +58,8 @@ const EMPTY: DemoState = {
   reasoning: null,
   ridePhase: null,
   riderBooking: false,
+  pickupMinutes: null,
+  pickupEtaAt: null,
 };
 
 function formatClock(iso: string | null) {

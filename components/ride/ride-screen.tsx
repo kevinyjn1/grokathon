@@ -8,7 +8,8 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
-import { isArrivingPhase, tripElapsedMs, tripEtaMinutes } from "@/lib/ride-eta";
+import { assignedPickupLabel, livePickupMinutes } from "@/lib/pickup-eta";
+import { arrivingEtaMinutes, isArrivingPhase, tripElapsedMs } from "@/lib/ride-eta";
 import { friendlyRideLabel, routeDisplayName } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,8 +34,6 @@ export function rideStatusHeadline(ride: Ride, now = Date.now()) {
   const driver = ride.plan?.driverName ?? "Alex";
   const dest = shortDest(ride);
   const routeName = routeDisplayName(ride);
-  const eta = tripEtaMinutes(ride, now);
-
   if (ride.status === "done") return ride.story === "Cancelled" ? "Ride cancelled" : "You've arrived";
   if (!ride.plan?.driverName) return "Finding your driver";
   if (ride.status === "en_route") {
@@ -42,16 +41,16 @@ export function rideStatusHeadline(ride: Ride, now = Date.now()) {
     if (rideIsMoving(ride)) {
       const elapsed = tripElapsedMs(ride, now);
       if (isArrivingPhase(elapsed)) {
-        return `Arriving · ${dest} · ${eta ?? 1} min`;
+        return `Arriving · ${dest} · ${arrivingEtaMinutes(elapsed)} min`;
       }
       return `Riding · ${routeName}`;
     }
   }
-  // Assigned bookings already have a driver — do not say "Finding".
   if (!ride.accepted && !ride.plan?.driverName && ride.status !== "assigned") {
     return "Finding your driver";
   }
-  return `${driver} is on the way · ${eta ?? 3} min`;
+  const pickupLeft = livePickupMinutes(ride.plan, now);
+  return pickupLeft == null ? `${driver} is on the way` : `${driver} is on the way · ${pickupLeft} min`;
 }
 
 /** Short phase for the status pill. Headline copy stays in rideStatusHeadline. */
@@ -296,6 +295,11 @@ export function RideScreen({ rideId, embed = false }: { rideId: string; embed?: 
             <RidePhasePill live={live} label={ridePhaseLabel(ride, now)} />
           </div>
         )}
+        {assignedPickupLabel(ride.plan, now) ? (
+          <p className="mb-2 text-[15px] font-medium" data-testid="pickup-eta">
+            {assignedPickupLabel(ride.plan, now)}
+          </p>
+        ) : null}
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
           <div>

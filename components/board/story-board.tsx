@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { PhoneFrame } from "@/components/demo/phone-frame";
 import type { DemoState, DemoWorkflow, DemoWorkflowStep, DriverDuty } from "@/lib/demo/types";
+import { minutesAsDriverMoves, pickupEtaLabel } from "@/lib/pickup-eta";
 import "@/components/demo/demo.css";
 import "./story-board.css";
 
@@ -51,6 +52,8 @@ const EMPTY: DemoState = {
   reasoning: null,
   ridePhase: null,
   riderBooking: false,
+  pickupMinutes: null,
+  pickupEtaAt: null,
 };
 
 function ago(iso: string | null) {
@@ -131,7 +134,13 @@ export function StoryBoard() {
   const [busy, setBusy] = useState<"run" | "reset" | null>(null);
   const [crewName, setCrewName] = useState("");
   const [crewCar, setCrewCar] = useState("");
+  const [clock, setClock] = useState(() => Date.now());
   const pollSeq = useRef(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -261,6 +270,12 @@ export function StoryBoard() {
   );
   const dispatchBuiltin = Boolean(dispatch?.steps.some((step) => step.scripted));
   const dispatchWaiting = Boolean(dispatch?.steps.some((step) => step.state === "active"));
+  const showPickup = state.ridePhase === "assigned" || state.ridePhase === "on_way";
+  const pickupLeft =
+    showPickup && state.pickupMinutes != null && state.pickupEtaAt
+      ? minutesAsDriverMoves(state.pickupMinutes, state.pickupEtaAt, clock)
+      : null;
+  const pickupCopy = showPickup ? pickupEtaLabel(pickupLeft) : null;
   const resultNote = dispatch?.steps.find((step) => step.detail === "Fallback" || step.detail?.startsWith("Grok ·"))?.detail
     ?? (dispatchWaiting ? "Waiting on Grok." : dispatchGrok ? "Grok" : dispatchBuiltin ? "Fallback" : null);
 
@@ -411,6 +426,11 @@ export function StoryBoard() {
                 </span>
               ) : null}
               <p>{state.reasoning?.why || "A job shows up here when someone books."}</p>
+              {pickupCopy ? (
+                <p className="mt-2 text-[15px] font-medium" data-testid="pickup-eta">
+                  {pickupCopy}
+                </p>
+              ) : null}
             </article>
             <p className="board-section-title">Drivers</p>
             {state.drivers

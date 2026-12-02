@@ -2,7 +2,7 @@ import { catalogForAgent, getRoute, getSoundtrack, soundtracks } from "@/lib/cat
 import { loadCuratedRoutes } from "@/lib/curated-routes";
 import { companionTurn } from "@/lib/companion";
 import { decideTurn, type CustomFile } from "@/lib/concierge";
-import { getCampusPlace } from "@/lib/campus-places";
+import { campusPlaceByName, getCampusPlace } from "@/lib/campus-places";
 import { getDb } from "@/lib/db";
 import { availableDriverName, followLiveRide, listDemoDrivers, noteLiveRide, releaseDriverByName } from "@/lib/demo/drivers";
 import { buildPlan, chooseRoute, planFrom, shortenedBrief } from "@/lib/dispatch";
@@ -14,6 +14,9 @@ import { enrichStops } from "@/lib/photos";
 import { resolveAlias, searchPlaces } from "@/lib/places";
 import { pickupLabel } from "@/lib/format";
 import { getRider, rememberRide, saveRider } from "@/lib/rider-store";
+import { crewHome } from "@/lib/crew";
+import { straightLineMinutes } from "@/lib/pickup-eta";
+import { withPickupEta } from "@/lib/pickup-drive";
 import { driveBetween } from "@/lib/roads";
 import {
   pickSoundtrackForPrefs,
@@ -615,7 +618,7 @@ export async function catchUp(id: string) {
     }
     if (ride.status === "awaiting_driver" && !ride.plan?.driverName) {
       logActivity({ kind: "system", title: `Fallback dispatch for ${id} after ${seconds}s`, rideId: id });
-      applyFallbackDispatch(id);
+      await applyFallbackDispatch(id);
       return;
     }
     if (ride.status === "talking" && last?.from === "rider") {
@@ -907,11 +910,11 @@ export async function confirmDispatch(id: string, options?: { callbackBaseUrl?: 
     },
     id,
   );
-  if (!process.env.GROK_WEBHOOK_URL_DISPATCH?.trim()) applyFallbackDispatch(id);
+  if (!process.env.GROK_WEBHOOK_URL_DISPATCH?.trim()) await applyFallbackDispatch(id);
   return { ride: toPublic(requireRide(id)), delivery };
 }
 
-export function assignDriver(id: string, input: Record<string, unknown>, source: DecisionSource = "grok") {
+export async function assignDriver(id: string, input: Record<string, unknown>, source: DecisionSource = "grok") {
   const ride = requireRide(id);
   if (ride.status !== "awaiting_driver") throw new HttpError(409, "This ride is not waiting for a driver");
   const offer = readOffer(id);
@@ -939,18 +942,15 @@ export function assignDriver(id: string, input: Record<string, unknown>, source:
     throw new HttpError(400, "pickupTime is required");
   }
   const latencyMs = offer.dispatchAskedAt ? Math.max(0, Date.now() - Date.parse(offer.dispatchAskedAt)) : 0;
-  applyPlan(
-    id,
-    {
-      routeId: ride.scenic?.routeId || "huron-river-drive",
-      soundtrackId: known.soundtrackId,
-      soundtrackName: known.name,
-      driverName,
-      brief,
-      pickupTime,
-    },
-    { quiet: true },
-  );
+  const plan = await withPickupEta(ride.pickup, {
+    routeId: ride.scenic?.routeId || "huron-river-drive",
+    soundtrackId: known.soundtrackId,
+    soundtrackName: known.name,
+    driverName,
+    brief,
+    pickupTime,
+  });
+  applyPlan(id, plan, { quiet: true });
   writeOffer(id, { ...readOffer(id), dispatch: { source, latencyMs } });
   const title =
     source === "grok"
@@ -965,7 +965,7 @@ export function assignDriver(id: string, input: Record<string, unknown>, source:
   return toPublic(requireRide(id));
 }
 
-function applyFallbackDispatch(id: string) {
+async function applyFallbackDispatch(id: string) {
   const ride = requireRide(id);
   if (ride.status !== "awaiting_driver" || ride.plan?.driverName) return;
   const offer = readOffer(id);
@@ -988,13 +988,14 @@ function applyFallbackDispatch(id: string) {
     routeName,
     urgent: ride.urgent,
   });
-  assignDriver(
+  const guess = straightLineMinutes(crewHome(driverName), campusPlaceByName(ride.pickup));
+  await assignDriver(
     id,
     {
       driverName,
       soundtrackId: sound.soundtrackId,
       brief,
-      pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
+      pickupTime: pickupLabel(new Date(Date.now() + (guess ?? 1) * 60 * 1000)),
     },
     "fallback",
   );
@@ -1088,13 +1089,17 @@ export async function bookRide(input: {
   const talk = talkForPrefs({ mood, urgent: false });
   const major = input.major?.trim() || null;
   const occasion = input.occasion?.trim() || null;
+  const driverName = availableDriverName(input.driverName);
+  const pickupMinutes = straightLineMinutes(crewHome(driverName), pickup);
   const plan: RidePlan = {
     routeId: input.option.routeId || (rideType === "direct" ? "fuller-direct" : "huron-river-drive"),
     soundtrackId: sound.soundtrackId,
     soundtrackName: sound.soundtrackName,
-    driverName: availableDriverName(input.driverName),
+    driverName,
     brief: writePersonaBrief({ mood, persona, major, occasion, routeName, urgent: false }),
-    pickupTime: pickupLabel(new Date(Date.now() + 3 * 60 * 1000)),
+    pickupTime: pickupLabel(new Date(Date.now() + (pickupMinutes ?? 1) * 60 * 1000)),
+    pickupMinutes,
+    pickupEtaAt: pickupMinutes == null ? null : now,
   };
   const scenic: ScenicPlan = {
     title: routeName,

@@ -25,6 +25,10 @@ export type RidePlan = {
   driverName: string | null;
   brief: string;
   pickupTime: string;
+  /** Computed drive minutes from the driver's position to the pickup. Absent when it could not be computed. */
+  pickupMinutes?: number | null;
+  /** ISO time the drive minutes were computed. The countdown starts here. */
+  pickupEtaAt?: string | null;
   /** Driver tapped Arrived at pickup. Shared with the rider sheet. */
   pickupArrived?: boolean;
   /** Driver tapped Start ride after arriving. Passenger trip is underway. */

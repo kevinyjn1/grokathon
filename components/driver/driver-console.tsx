@@ -11,6 +11,7 @@ import { getDriver, getRoute } from "@/lib/catalog";
 import { fareParts } from "@/lib/interpret";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
 import { getFleetRoute, resolveScenicRouteId } from "@/lib/fleet-sim";
+import { assignedPickupLabel } from "@/lib/pickup-eta";
 import { friendlyRideLabel, routeDisplayName, scenicDeltaLabel, shortDriverBrief } from "@/lib/ride-label";
 import type { Ride } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -88,6 +89,21 @@ function DriverSteps({ index }: { index: number }) {
         );
       })}
     </ol>
+  );
+}
+
+function PickupEta({ ride }: { ride: Ride }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const label = assignedPickupLabel(ride.plan, now);
+  if (!label) return null;
+  return (
+    <p className="mt-2 text-[15px] font-medium" data-testid="pickup-eta">
+      {label}
+    </p>
   );
 }
 
@@ -301,6 +317,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
                       </div>
                     ) : null}
                     <p className="mt-3 truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
+                    <PickupEta ride={open} />
                     <p className="mt-2 text-[15px] leading-snug text-[var(--driver-text-2)]">
                       {scenicDeltaLabel(open)} · {activeRouteName(open, routeOverride)}
                     </p>
@@ -411,6 +428,7 @@ export function DriverConsole({ embed = false, rideId = null }: { embed?: boolea
 
                     <p className="text-[13px] font-semibold text-[#f5b544]">{inRidePhase}</p>
                     <p className="mt-2 truncate text-[22px] leading-[26px] font-semibold">{friendlyRideLabel(open)}</p>
+                    <PickupEta ride={open} />
                     <p className="mt-2 text-[15px] leading-snug text-[var(--driver-text-2)]">{inRideDetail}</p>
                     <p className="mt-2 text-[15px] text-[var(--driver-text-2)]">{activeRouteName(open, routeOverride)}</p>
                     {offerPay ? (

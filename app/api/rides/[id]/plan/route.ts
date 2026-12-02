@@ -11,6 +11,6 @@ export async function POST(req: NextRequest, context: Context) {
   return respond(async () => {
     assertAgent(req);
     const body = await readJson(req);
-    return { ride: assignDriver(id, body) };
+    return { ride: await assignDriver(id, body) };
   });
 }

@@ -61,4 +61,6 @@ export type DemoState = {
   ridePhase: RideStatusKey | null;
   /** The rider is still on the booking sheet, so the demo phone must not navigate away. */
   riderBooking: boolean;
+  pickupMinutes: number | null;
+  pickupEtaAt: string | null;
 };

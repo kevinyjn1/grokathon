@@ -9,6 +9,7 @@ import { CAMPUS_PLACES, filterCampusPlaces, type CampusPlace } from "@/lib/campu
 import { getRoute } from "@/lib/catalog";
 import { openDrivePreview, warmDrivePreview } from "@/lib/drive-preview";
 import { fareParts } from "@/lib/interpret";
+import { pickupEtaLabel } from "@/lib/pickup-eta";
 import type { RouteOption } from "@/lib/route-option-types";
 import type { Ride, RiderPersona } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -126,6 +127,8 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
   const [error, setError] = useState<string | null>(null);
   const [heldRideId, setHeldRideId] = useState<string | null>(null);
   const [roadMark, setRoadMark] = useState<"grok" | "fallback" | null>(null);
+  const [pickupMinutes, setPickupMinutes] = useState<number | null>(null);
+  const [pickupReady, setPickupReady] = useState(false);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -157,6 +160,29 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
     () => (draft.toId ? CAMPUS_PLACES.find((place) => place.id === draft.toId) ?? null : null),
     [draft.toId],
   );
+
+  useEffect(() => {
+    let stop = false;
+    const frame = window.requestAnimationFrame(() => {
+      if (!stop) setPickupReady(false);
+    });
+    void fetch(`/api/pickup-eta?pickupId=${from.id}`, { cache: "no-store" })
+      .then((response) => response.json())
+      .then((body: { minutes?: number | null }) => {
+        if (stop) return;
+        setPickupMinutes(typeof body.minutes === "number" ? body.minutes : null);
+        setPickupReady(true);
+      })
+      .catch(() => {
+        if (stop) return;
+        setPickupMinutes(null);
+        setPickupReady(true);
+      });
+    return () => {
+      stop = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [from.id]);
 
   const places = useMemo(() => {
     const typed = draft.pickingFrom ? "" : draft.toQuery.trim().toLowerCase();
@@ -567,6 +593,11 @@ export function BookingSheet({ embed = false }: { embed?: boolean; tour?: boolea
                   {recommended.durationMinutes} min
                 </p>
                 <Price option={recommended} />
+                {pickupReady ? (
+                  <p className="text-[15px] text-muted" data-testid="pickup-eta">
+                    {pickupEtaLabel(pickupMinutes)}
+                  </p>
+                ) : null}
                 <Button
                   size="lg"
                   className="w-full"
