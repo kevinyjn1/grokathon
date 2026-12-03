@@ -54,6 +54,9 @@ class Customer(Desk):
                 return
             self.send_json(200, {"name": near(lat, lng)})
             return
+        if path == "/api/streetview":
+            self.serve_streetview()
+            return
         if path == "/api/tonight":
             self.send_json(200, tonight_summary())
             return
@@ -89,6 +92,54 @@ class Customer(Desk):
             self.serve_file("kit.html")
             return
         self.serve_file(path.lstrip("/"))
+
+    def serve_streetview(self):
+        """A street picture for a scenic stop. The map key stays on this process."""
+        import urllib.request
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        try:
+            lat = float(query.get("lat", [""])[0])
+            lng = float(query.get("lng", [""])[0])
+        except ValueError:
+            self.send_json(400, {"error": "lat and lng are required"})
+            return
+        if not (42.225 <= lat <= 42.325 and -83.8 <= lng <= -83.665):
+            self.send_json(400, {"error": "Outside the map"})
+            return
+        try:
+            heading = int(float(query.get("heading", ["0"])[0])) % 360
+        except ValueError:
+            heading = 0
+        key = env("GOOGLE_MAPS_KEY")
+        if not key:
+            self.send_json(404, {"error": "No picture"})
+            return
+        url = "https://maps.googleapis.com/maps/api/streetview?" + urllib.parse.urlencode({
+            "size": "800x500",
+            "location": f"{lat:.5f},{lng:.5f}",
+            "heading": str(heading),
+            "pitch": "8",
+            "fov": "70",
+            "source": "outdoor",
+            "key": key,
+        })
+        try:
+            with urllib.request.urlopen(url, timeout=8) as res:
+                data = res.read()
+                kind = (res.headers.get("Content-Type") or "image/jpeg").split(";", 1)[0].strip().lower()
+        except OSError:
+            self.send_json(502, {"error": "No picture"})
+            return
+        if not data or not kind.startswith("image/"):
+            self.send_json(502, {"error": "No picture"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.cors()
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self):
         path = self.url_path()
@@ -308,9 +359,13 @@ def decorate(ride):
     body["destinationPoint"] = {"lat": dest[0], "lng": dest[1], "name": ride.get("destination") or ""}
     direct = route_leg(origin, dest)
     body["directPath"] = _path(direct)
+    from plan import _campus_trio, route_points
+
+    minutes = int(ride.get("direct_minutes") or 0)
+    if minutes and body.get("options"):
+        body["options"] = _campus_trio(ride, body["options"], origin, dest, minutes)
     spots = []
     seen = set()
-    from plan import route_points
 
     for option in body.get("options") or []:
         vias = route_points(option)
@@ -330,6 +385,8 @@ def decorate(ride):
                 }
             )
         option["path"] = _path(route_via(origin, vias, dest)) if vias else body["directPath"]
+        if "main-street" in (option.get("via") or []):
+            body["recommend"] = option["name"]
     body["spots"] = spots
     name = ride.get("driver_name")
     if name:

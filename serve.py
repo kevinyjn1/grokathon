@@ -15,6 +15,7 @@ TYPES = {
     ".json": "application/json",
     ".jpg": "image/jpeg",
     ".png": "image/png",
+    ".mp4": "video/mp4",
     ".webmanifest": "application/manifest+json",
 }
 ALLOWED = {
@@ -41,6 +42,13 @@ ALLOWED = {
     "photos/arboretum.jpg",
     "photos/gallup.jpg",
     "photos/bridge.jpg",
+    "photos/main-lights.jpg",
+    "photos/main-street.jpg",
+    "photos/main-google.jpg",
+    "photos/main-packard.jpg",
+    "photos/kerry-fire.jpg",
+    "photos/kerry-market.jpg",
+    "photos/main-drive.mp4",
 }
 TOKEN = re.compile(r"(/api/grok/(?:intake|dispatch|note)/)[^\"\s]*")
 SLOT = re.compile(r"\{[A-Za-z]+\}")

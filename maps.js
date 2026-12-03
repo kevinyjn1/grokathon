@@ -9,6 +9,7 @@
   let map = null;
   let pano = null;
   let panoB = null;
+  let passPano = null;
   let service = null;
   let map3d = null;
   let map3dLib = null;
@@ -869,6 +870,21 @@
     if (gmap && node) node.style.bottom = gmap.style.bottom;
   }
 
+  function fillStreet(box, viewer) {
+    if (!box) return;
+    box.style.top = "0";
+    box.style.right = "0";
+    box.style.left = "0";
+    box.style.width = "100%";
+    box.style.height = "100%";
+    matchBox(box);
+    Array.from(box.children).forEach(function (child) {
+      child.style.width = "100%";
+      child.style.height = "100%";
+    });
+    if (viewer && google.maps && google.maps.event) google.maps.event.trigger(viewer, "resize");
+  }
+
   function fadeOut(ms) {
     motionToken += 1;
     const nodes = layerNodes();
@@ -942,7 +958,162 @@
     return from + delta;
   }
 
+  function lerpAngle(from, to, t) {
+    const u = Math.max(0, Math.min(1, t));
+    const delta = ((((to - from) % 360) + 540) % 360) - 180;
+    return (from + delta * u + 360) % 360;
+  }
+
+  function smoothHeadings(headings, radius) {
+    const r = radius == null ? 3 : radius;
+    return headings.map(function (value, index) {
+      let x = 0;
+      let y = 0;
+      for (let offset = -r; offset <= r; offset += 1) {
+        const sample = headings[index + offset];
+        if (sample == null) continue;
+        const rad = sample * Math.PI / 180;
+        x += Math.cos(rad);
+        y += Math.sin(rad);
+      }
+      if (x === 0 && y === 0) return value;
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    });
+  }
+
+  function buildGlideStations(samples, total, fallback) {
+    const lookAhead = 70;
+    const step = 12;
+    const distances = [0];
+    for (let d = step; d < total; d += step) distances.push(d);
+    if (distances[distances.length - 1] < total) distances.push(total);
+    const tailFrom = pointAt(samples, Math.max(0, total - lookAhead));
+    const tailTo = pointAt(samples, Math.max(0, total - 20));
+    const approach = tailFrom && tailTo && havMeters(tailFrom, tailTo) >= 8
+      ? heading(tailFrom, tailTo)
+      : fallback;
+    const raw = distances.map(function (d) {
+      const here = pointAt(samples, d);
+      const aheadDist = Math.min(total, d + lookAhead);
+      let h = fallback;
+      if (aheadDist > total - 20 || !here) h = approach;
+      else {
+        const ahead = pointAt(samples, aheadDist);
+        h = ahead && havMeters(here, ahead) >= 8 ? heading(here, ahead) : approach;
+      }
+      return { dist: d, point: here, heading: h };
+    });
+    const smoothed = smoothHeadings(raw.map(function (row) { return row.heading; }), 3);
+    raw.forEach(function (row, index) { row.heading = smoothed[index] ?? row.heading; });
+    return raw;
+  }
+
+  function poseOnStations(stations, dist) {
+    if (!stations.length) return { centre: null, heading: 0 };
+    let index = 0;
+    while (index < stations.length - 2 && stations[index + 1].dist < dist) index += 1;
+    const start = stations[index];
+    const end = stations[Math.min(stations.length - 1, index + 1)];
+    const span = end.dist - start.dist;
+    const t = span < 0.001 ? 0 : Math.max(0, Math.min(1, (dist - start.dist) / span));
+    if (!start.point) return { centre: null, heading: start.heading };
+    if (!end.point || t === 0) return { centre: start.point, heading: start.heading };
+    return {
+      centre: {
+        lat: start.point.lat + (end.point.lat - start.point.lat) * t,
+        lng: start.point.lng + (end.point.lng - start.point.lng) * t,
+      },
+      heading: lerpAngle(start.heading, end.heading, t),
+    };
+  }
+
   let map3dRefused = false;
+  // Kevin's cruise: range eases 500→300 m and tilt 60→67°. The camera looks at a point 16 m above the road.
+  const LOOK_ALTITUDE = 16;
+
+  function glideDuration() {
+    return 20000;
+  }
+
+  function glideLook(progress) {
+    const cruise = Math.sin(Math.PI * Math.max(0, Math.min(1, progress)));
+    return { range: 500 - cruise * 200, tilt: 60 + cruise * 7 };
+  }
+
+  function roundRoad(path) {
+    if (!path || path.length < 3) return path;
+    const dense = [path[0]];
+    for (let i = 0; i < path.length - 1; i += 1) {
+      const pieces = Math.max(1, Math.round(havMeters(path[i], path[i + 1]) / 36));
+      for (let step = 1; step <= pieces; step += 1) {
+        const t = step / pieces;
+        dense.push({
+          lat: path[i].lat + (path[i + 1].lat - path[i].lat) * t,
+          lng: path[i].lng + (path[i + 1].lng - path[i].lng) * t,
+        });
+      }
+    }
+    function knot(a, b) { return Math.sqrt(Math.max(havMeters(a, b), 0.01)); }
+    function mix(a, b, ta, tb, tu) {
+      const span = tb - ta;
+      if (Math.abs(span) < 1e-6) return { lat: b.lat, lng: b.lng };
+      const f = (tu - ta) / span;
+      return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+    }
+    function curve(p0, p1, p2, p3, t) {
+      const t0 = 0;
+      const t1 = knot(p0, p1);
+      const t2 = t1 + knot(p1, p2);
+      const t3 = t2 + knot(p2, p3);
+      const tu = t1 + (t2 - t1) * Math.max(0, Math.min(1, t));
+      const a1 = mix(p0, p1, t0, t1, tu);
+      const a2 = mix(p1, p2, t1, t2, tu);
+      const a3 = mix(p2, p3, t2, t3, tu);
+      return mix(mix(a1, a2, t0, t2, tu), mix(a2, a3, t1, t3, tu), t1, t2, tu);
+    }
+    function nearest(point) {
+      let best = path[0];
+      let gap = Infinity;
+      for (let i = 0; i < path.length - 1; i += 1) {
+        const a = path[i];
+        const b = path[i + 1];
+        const cos = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
+        const ax = a.lng * cos;
+        const ay = a.lat;
+        const bx = b.lng * cos;
+        const by = b.lat;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len2 = dx * dx + dy * dy;
+        const f = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((point.lng * cos - ax) * dx + (point.lat - ay) * dy) / len2));
+        const candidate = { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+        const distance = havMeters(point, candidate);
+        if (distance < gap) { gap = distance; best = candidate; }
+      }
+      return { point: best, gap: gap };
+    }
+    const curved = [];
+    for (let i = 0; i < dense.length - 1; i += 1) {
+      const p0 = dense[Math.max(0, i - 1)];
+      const p1 = dense[i];
+      const p2 = dense[i + 1];
+      const p3 = dense[Math.min(dense.length - 1, i + 2)];
+      for (let step = 0; step < 8; step += 1) {
+        const raw = curve(p0, p1, p2, p3, step / 8);
+        const near = nearest(raw);
+        if (!isFinite(raw.lat) || !isFinite(raw.lng) || near.gap > 80) curved.push(near.point);
+        else if (near.gap > 20) {
+          const scale = 20 / near.gap;
+          curved.push({
+            lat: near.point.lat + (raw.lat - near.point.lat) * scale,
+            lng: near.point.lng + (raw.lng - near.point.lng) * scale,
+          });
+        } else curved.push(raw);
+      }
+    }
+    curved.push(path[path.length - 1]);
+    return curved.length > 1 ? curved : path;
+  }
 
   async function ensureMap3d(start, face) {
     if (flatForVisit) return null;
@@ -965,9 +1136,9 @@
       try {
         map3d = new lib.Map3DElement({
           mode: "HYBRID",
-          center: { lat: start.lat, lng: start.lng, altitude: 0 },
-          range: 22,
-          tilt: 63,
+          center: { lat: start.lat, lng: start.lng, altitude: LOOK_ALTITUDE },
+          range: 500,
+          tilt: 60,
           heading: face,
           defaultUIHidden: true,
           gestureHandling: "COOPERATIVE",
@@ -986,9 +1157,9 @@
       counts.map3d += 1;
     }
     map3d.mode = "HYBRID";
-    map3d.center = { lat: start.lat, lng: start.lng, altitude: 0 };
-    map3d.range = 22;
-    map3d.tilt = 63;
+    map3d.center = { lat: start.lat, lng: start.lng, altitude: LOOK_ALTITUDE };
+    map3d.range = 500;
+    map3d.tilt = 60;
     map3d.heading = face;
     if (map3d.roll != null) map3d.roll = 0;
     return map3d;
@@ -1014,17 +1185,27 @@
     map3d.append(line);
     (places || []).forEach(function (place) {
       if (!place || place.lat == null || !place.name || !map3dLib.Marker3DElement) return;
-      map3d.append(new map3dLib.Marker3DElement({
-        position: { lat: place.lat, lng: place.lng },
-        label: place.name,
-        altitudeMode: "CLAMP_TO_GROUND",
-      }));
+      try {
+        const marker = new map3dLib.Marker3DElement({
+          position: { lat: place.lat, lng: place.lng, altitude: 0 },
+          label: place.name,
+          altitudeMode: "RELATIVE_TO_GROUND",
+          sizePreserved: true,
+          drawsWhenOccluded: true,
+        });
+        const pin = document.createElement("template");
+        pin.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="112" viewBox="0 0 84 112"><path d="M42 108c22-26 34-42 34-62a34 34 0 1 0-68 0c0 20 12 36 34 62z" fill="#c4453a" stroke="#fff" stroke-width="5"/><circle cx="42" cy="46" r="12" fill="#fff"/></svg>';
+        marker.append(pin);
+        map3d.append(marker);
+      } catch (error) { /* the glide still runs if a pin cannot be drawn */ }
     });
   }
 
   async function flyRoute(spec) {
     if (flightForce === "2d" || (flatForVisit && flightForce !== "3d") || failed || !spec.path || spec.path.length < 2) return false;
-    const samples = measurePath(spec.path);
+    map3dRefused = false;
+    const road = roundRoad(spec.path);
+    const samples = measurePath(road);
     const total = samples[samples.length - 1].dist || 1;
     const straight = !!spec.straight;
     const face = routeHeading(samples, 0);
@@ -1033,7 +1214,7 @@
     catch (error) { el = null; }
     if (!el) return false;
     if (skipped(spec)) return "skip";
-    paint3d(spec.path, straight ? [] : (spec.places || []));
+    paint3d(road, straight ? [] : (spec.places || []));
     showBase();
     const token = ++motionToken;
     lockMap(true);
@@ -1041,48 +1222,48 @@
     const steady = await waitSteady(el, 4000);
     if (token !== motionToken) { lockMap(false); return false; }
     if (skipped(spec)) { lockMap(false); await fadeOut(300); return "skip"; }
-    if (map3dRefused || (!steady && flightForce !== "3d")) {
-      if (flightForce !== "3d") flatForVisit = true;
+    if (map3dRefused) {
       lockMap(false);
-      notePreview("B", map3dRefused ? "refused" : "steady", null);
+      notePreview("B", "refused", null);
       await fadeOut(500);
       return driveRoute(Object.assign({}, spec, { intro: true, fromDist: 0 }));
     }
+    if (!steady) notePreview("B", "steady", null);
     ["pano", "pano-b"].forEach(function (id) {
       const node = document.getElementById(id);
       if (!node) return;
       node.classList.remove("on");
       node.hidden = true;
     });
-    if (map3dBox) map3dBox.style.zIndex = "5";
-    const marks = flightClock(samples, total, straight ? [] : (spec.places || []), flightMs(total, straight));
-    const hopMs = 500;
+    if (map3dBox) map3dBox.style.zIndex = "8";
+    const duration = glideDuration();
+    const marks = [{ d: 0, t: 0 }, { d: total, t: duration }];
+    const stations = buildGlideStations(samples, total, face);
+    const hopMs = 200;
     let nextFly = 0;
-    let lastPoint = pointAt(samples, 0);
     const flyStart = performance.now();
-    function flyTo(dist, ms) {
-      const here = pointAt(samples, dist);
-      if (!here) return;
-      const aim = lastPoint && havMeters(lastPoint, here) >= 6 ? heading(lastPoint, here) : face;
-      lastPoint = here;
+    function flyTo(toDist, ms) {
+      const pose = poseOnStations(stations, toDist);
+      if (!pose.centre) return;
+      const look = glideLook(total ? toDist / total : 0);
       const endCamera = {
-        center: { lat: here.lat, lng: here.lng, altitude: 0 },
-        range: 22,
-        tilt: 63,
-        heading: aim,
+        center: { lat: pose.centre.lat, lng: pose.centre.lng, altitude: LOOK_ALTITUDE },
+        range: look.range,
+        tilt: look.tilt,
+        heading: pose.heading,
         roll: 0,
         altitudeMode: "RELATIVE_TO_GROUND",
       };
       if (typeof el.flyCameraTo === "function") {
         try {
-          el.flyCameraTo({ endCamera: endCamera, durationMillis: ms });
+          el.flyCameraTo({ endCamera: endCamera, durationMillis: Math.max(0, Math.round(ms)) });
           return;
         } catch (error) { /* set the camera directly */ }
       }
       el.center = endCamera.center;
-      el.range = endCamera.range;
-      el.tilt = endCamera.tilt;
       el.heading = endCamera.heading;
+      el.tilt = endCamera.tilt;
+      el.range = endCamera.range;
     }
     flyTo(0, 0);
     nextFly = performance.now() + hopMs;
@@ -1105,12 +1286,10 @@
           opened = true;
           fpsFrames = 0;
           fpsBucket = now;
-          if (flightForce !== "3d" && fpsValue < 24) { finish("fps"); return; }
         } else if (opened && now - fpsBucket >= 1000) {
           fpsValue = fpsFrames / ((now - fpsBucket) / 1000);
           fpsFrames = 0;
           fpsBucket = now;
-          if (flightForce !== "3d" && fpsValue < 24) { finish("fps"); return; }
         }
         const dist = distAtTime(marks, now - flyStart);
         if (now >= nextFly) {
@@ -1132,8 +1311,7 @@
     }
     if (outcome === "skip") { await fadeOut(300); return "skip"; }
     if (outcome === "dead") return false;
-    if (flightForce !== "3d") flatForVisit = true;
-    notePreview("B", outcome === "fps" ? "fps" : "refused", fpsValue);
+    notePreview("B", "refused", fpsValue);
     const distNow = distAtTime(marks, Math.max(0, performance.now() - flyStart));
     const running = driveRoute(Object.assign({}, spec, { intro: true, fromDist: distNow }));
     if (map3dBox) {
@@ -1187,9 +1365,9 @@
     viewer.setVisible(true);
     viewer.setZoom(0);
     viewer.setPov({ heading: routeH, pitch: 0 });
-    google.maps.event.trigger(viewer, "resize");
     matchBox(box);
     box.hidden = false;
+    fillStreet(box, viewer);
     box.classList.remove("on");
     return {
       viewer: viewer,
@@ -1286,6 +1464,15 @@
     if (!alive()) return false;
     if (!panoReady(current.viewer, current)) return false;
     await fadeIn(boxes[front], 500);
+    fillStreet(boxes[front], current.viewer);
+    await new Promise(function (resolve) {
+      requestAnimationFrame(function () { requestAnimationFrame(resolve); });
+    });
+    fillStreet(boxes[front], current.viewer);
+    if (spec.hold) {
+      gliding = false;
+      return "hold";
+    }
     if (!alive()) return false;
     if (skipped(spec)) { await fadeOut(300); return "skip"; }
     const covered = document.getElementById("map3d");
@@ -1318,6 +1505,7 @@
         incoming.style.zIndex = "4";
         incoming.classList.add("on");
         outgoing.classList.remove("on");
+        fillStreet(incoming, pending.viewer);
         await new Promise(function (resolve) { setTimeout(resolve, 700); });
         if (!alive()) return false;
         const old = current;
@@ -1548,6 +1736,48 @@
     driveStreet: driveStreet,
     flyRoute: flyRoute,
     glideStreet: glideStreet,
+    showScenic: function (place, heading) {
+      const card = document.getElementById("pass-photo");
+      const box = document.getElementById("pass-view");
+      if (!card || !box || !service || !place || place.lat == null) return Promise.resolve(false);
+      card.hidden = false;
+      const face = heading || 0;
+      function paint(id) {
+        if (!id || !passPano) return;
+        passPano.setPano(id);
+        passPano.setPov({ heading: face, pitch: 8 });
+        passPano.setVisible(true);
+        google.maps.event.trigger(passPano, "resize");
+      }
+      const ready = passPano ? Promise.resolve() : google.maps.importLibrary("streetView").then(function (lib) {
+        passPano = new lib.StreetViewPanorama(box, {
+          visible: true,
+          addressControl: false,
+          linksControl: false,
+          panControl: false,
+          zoomControl: false,
+          fullscreenControl: false,
+          motionTracking: false,
+          motionTrackingControl: false,
+          clickToGo: false,
+          scrollwheel: false,
+          disableDefaultUI: true,
+          showRoadLabels: false,
+          enableCloseButton: false,
+          pov: { heading: face, pitch: 8 },
+        });
+      });
+      return ready.then(function () {
+        return service.getPanorama({ location: { lat: place.lat, lng: place.lng }, radius: 80, sources: ["outdoor"] });
+      }).then(function (result) {
+        const data = result && (result.data || result);
+        const id = data && data.location && data.location.pano;
+        if (!id) return false;
+        paint(id);
+        requestAnimationFrame(function () { paint(id); });
+        return true;
+      }).catch(function () { return false; });
+    },
     fadeOut: fadeOut,
     preferFlat: function () { return flatForVisit; },
   };

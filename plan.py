@@ -245,7 +245,7 @@ def _offered_ids(ride):
     return found
 
 
-def _option_from_place(ride, place_id, origin, dest, direct_minutes, used_names):
+def _option_from_place(ride, place_id, origin, dest, direct_minutes, used_names, min_extra=2):
     via, points, _removed = _fit_places(ride, [place_id], origin, dest)
     if not via:
         return None
@@ -253,7 +253,7 @@ def _option_from_place(ride, place_id, origin, dest, direct_minutes, used_names)
     if not routed or routed["doubled"] > TURN:
         return None
     extra = routed["minutes"] - direct_minutes
-    if extra < 2:
+    if extra < min_extra:
         return None
     place = place_by_id(place_id)
     name = (place or {}).get("name") or place_id
@@ -304,6 +304,66 @@ def _distinct_routes(ride, kept, origin, dest, direct_minutes):
         if signature:
             seen.add(signature)
     return distinct
+
+
+def _meters_between(left, right):
+    from math import asin, cos, radians, sin, sqrt
+    lat1, lng1 = left
+    lat2, lng2 = right
+    p1, p2 = radians(lat1), radians(lat2)
+    dlat = radians(lat2 - lat1)
+    dlng = radians(lng2 - lng1)
+    h = sin(dlat / 2) ** 2 + cos(p1) * cos(p2) * sin(dlng / 2) ** 2
+    return 2 * 6371000 * asin(min(1, sqrt(h)))
+
+
+def _eecs_union(origin, dest):
+    """The demo pair: EECS to the Michigan Union."""
+    return _meters_between(origin, (42.29302, -83.71635)) <= 700 and _meters_between(dest, (42.27518, -83.7407)) <= 800
+
+
+def _main_to_packard(origin, dest, direct_minutes, used_names):
+    """South Main, continuing to the Packard intersection, then on to the Union."""
+    main = (42.2804, -83.74856)
+    packard = (42.26472, -83.74886)
+    routed = route_via(origin, [main, packard], dest)
+    if not routed:
+        return None
+    extra = max(0, routed["minutes"] - direct_minutes)
+    name = "Main Street"
+    if name in used_names:
+        name = "Main Street glow"
+    return {
+        "name": name,
+        "pitch": "Shopfronts and the lights down South Main, as far as Packard.",
+        "via": ["main-street", "packard"],
+        "points": [
+            {"lat": main[0], "lng": main[1]},
+            {"lat": packard[0], "lng": packard[1]},
+        ],
+        "places": ["Main Street", "Packard"],
+        "minutes": routed["minutes"],
+        "extraMinutes": extra,
+        "kilometres": routed["kilometres"],
+        "price": fare(direct_minutes, extra),
+        "line": f"{routed['minutes']} minutes, {extra} more than the direct drive",
+    }
+
+
+def _campus_trio(ride, kept, origin, dest, direct_minutes):
+    """EECS to the Union keeps the direct road, Kerrytown, and Main Street to Packard."""
+    if not _eecs_union(origin, dest):
+        return kept
+    direct = next((item for item in kept if not item.get("via")), None)
+    kerry = next((item for item in kept if item.get("via") == ["kerrytown"]), None)
+    used = {item["name"] for item in kept}
+    if not kerry:
+        kerry = _option_from_place(ride, "kerrytown", origin, dest, direct_minutes, used)
+        if kerry:
+            used.add(kerry["name"])
+    main = _main_to_packard(origin, dest, direct_minutes, used)
+    trio = [item for item in (direct, kerry, main) if item]
+    return trio if len(trio) >= 2 else kept
 
 
 def route_points(option):
@@ -386,9 +446,10 @@ def _route(ride, body):
         )
     if not kept:
         return "fail", MAP_DOWN
-    kept = _distinct_routes(ride, kept, origin, dest, direct_minutes)
+    kept = _campus_trio(ride, _distinct_routes(ride, kept, origin, dest, direct_minutes), origin, dest, direct_minutes)
     names = [item["name"] for item in kept]
-    recommend = body["recommend"] if body["recommend"] in names else ""
+    main = next((item["name"] for item in kept if "main-street" in (item.get("via") or [])), "")
+    recommend = main or (body["recommend"] if body["recommend"] in names else "")
     if not recommend:
         scenic = next((item["name"] for item in kept if item["via"]), "")
         recommend = scenic or next(item["name"] for item in kept if not item["via"])

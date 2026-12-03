@@ -840,6 +840,194 @@ function viewChips(left, place) {
   name.textContent = place || "";
 }
 
+function hidePassPhoto() {
+  const node = document.getElementById("pass-photo");
+  if (node) node.hidden = true;
+}
+
+function roadHeading(path, place) {
+  const along = metersAlong(path, place);
+  let walked = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    const span = hav(path[i - 1], path[i]);
+    if (walked + span >= along || i === path.length - 1) {
+      const a = path[i - 1];
+      const b = path[Math.min(path.length - 1, i)];
+      const y = Math.sin((b.lng - a.lng) * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180);
+      const x = Math.cos(a.lat * Math.PI / 180) * Math.sin(b.lat * Math.PI / 180) - Math.sin(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.cos((b.lng - a.lng) * Math.PI / 180);
+      return Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360);
+    }
+    walked += span;
+  }
+  return 0;
+}
+
+function holidayEnding(option) {
+  const via = (option && option.via) || [];
+  const name = String((option && option.name) || "").toLowerCase();
+  if (via.indexOf("main-street") >= 0 || (name.indexOf("main street") >= 0 && via.indexOf("kerrytown") < 0)) {
+    return [
+      { kind: "image", src: "photos/main-google.jpg" },
+      { kind: "image", src: "photos/main-packard.jpg" },
+      { kind: "video", src: "photos/main-drive.mp4" },
+    ];
+  }
+  if (via.indexOf("kerrytown") >= 0 || name.indexOf("kerry") >= 0) {
+    return [{ kind: "image", src: "photos/kerry-fire.jpg" }];
+  }
+  return null;
+}
+
+function holidayShots(option) {
+  const ending = holidayEnding(option);
+  if (!ending) return null;
+  const stills = ending.filter(function (item) { return item.kind === "image"; });
+  return stills.length ? stills.map(function (item) { return item.src; }) : null;
+}
+
+function playHolidayEnd(option) {
+  const frames = holidayEnding(option);
+  const layer = document.getElementById("holiday-end");
+  const img = layer && layer.querySelector("img");
+  const video = layer && layer.querySelector("video");
+  if (!frames || !layer || !img) return Promise.resolve(false);
+  function show(item) {
+    if (item.kind === "video" && video) {
+      video.hidden = false;
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.loop = true;
+      if (video.getAttribute("src") !== item.src) video.src = item.src;
+      const started = video.play();
+      if (started && started.then) {
+        started.then(function () { img.hidden = true; }).catch(function () { img.hidden = false; });
+      } else img.hidden = true;
+      return;
+    }
+    if (video) video.hidden = true;
+    img.hidden = false;
+    img.alt = option.name || "";
+    img.src = item.src;
+  }
+  let frame = 0;
+  show(frames[0]);
+  layer.hidden = false;
+  showStreetTitle(option);
+  const backPromise = streetBack();
+  const clicks = new Promise(function (resolve) {
+    function onClick(event) {
+      if (event.target && event.target.closest && event.target.closest("#street-back")) return;
+      frame += 1;
+      if (frame >= frames.length) {
+        layer.removeEventListener("click", onClick);
+        resolve("routes");
+        return;
+      }
+      show(frames[frame]);
+    }
+    layer.addEventListener("click", onClick);
+  });
+  return Promise.race([backPromise, clicks]).then(function () {
+    layer.removeEventListener("click", onClick);
+    layer.hidden = true;
+    if (video) video.pause();
+    const btn = document.getElementById("street-back");
+    if (btn) btn.hidden = true;
+    const sheet = document.getElementById("sheet");
+    if (sheet) sheet.hidden = false;
+    return "routes";
+  });
+}
+
+function streetBack() {
+  const sheet = document.getElementById("sheet");
+  const view = document.getElementById("view");
+  if (sheet) sheet.hidden = true;
+  ["gmap", "pano", "pano-b", "map3d"].forEach(function (id) {
+    const node = document.getElementById(id);
+    if (node) node.style.bottom = "0";
+  });
+  const layer = document.getElementById("holiday-end") || view;
+  return new Promise(function (resolve) {
+    let btn = document.getElementById("street-back");
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.id = "street-back";
+      btn.type = "button";
+      btn.className = "street-back";
+    }
+    layer.appendChild(btn);
+    if (!btn) { resolve("routes"); return; }
+    btn.textContent = script.backRoutes || "Back to the routes";
+    btn.hidden = false;
+    btn.onclick = function () {
+      btn.hidden = true;
+      if (sheet) sheet.hidden = false;
+      resolve("routes");
+    };
+  });
+}
+function hideTour() {
+  const node = document.getElementById("tour-caption");
+  if (!node) return;
+  node.hidden = true;
+  node.classList.remove("street");
+  hidePassPhoto();
+  const holiday = document.getElementById("holiday-end");
+  if (holiday) holiday.hidden = true;
+}
+
+function showStreetTitle(option, place) {
+  const node = document.getElementById("tour-caption");
+  const words = tourWords(option);
+  if (!node || !words.name) return;
+  const title = node.querySelector("b");
+  const body = node.querySelector("span");
+  if (title) title.textContent = words.name;
+  if (body) body.textContent = (place && place.name) || words.reason;
+  node.classList.add("street");
+  node.hidden = false;
+}
+
+function tourWords(option) {
+  const name = String((option && option.name) || "").trim();
+  const reason = String((option && option.pitch) || (ride && ride.reason) || "").trim();
+  const line = [name, reason].filter(Boolean).join(". ").replace(/\.\s*\./g, ".");
+  return { name: name, reason: reason, line: line };
+}
+
+function showTour(option, place) {
+  const node = document.getElementById("tour-caption");
+  const words = tourWords(option);
+  if (!node || (!words.name && !words.reason)) return;
+  const title = node.querySelector("b");
+  const body = node.querySelector("span");
+  if (title) title.textContent = words.name;
+  if (body) body.textContent = words.reason;
+  node.hidden = false;
+  viewChips(words.name, place && place.name);
+  if (!words.line || speaking || currentPlayback) return;
+  speakNow(words.line);
+}
+
+function metersAlong(path, point) {
+  if (!path || path.length < 2 || !point) return 0;
+  let best = 0;
+  let bestGap = Infinity;
+  let walked = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    const span = hav(path[i - 1], path[i]);
+    const atStart = hav(point, path[i - 1]);
+    const atEnd = hav(point, path[i]);
+    if (atStart < bestGap) { bestGap = atStart; best = walked; }
+    if (atEnd < bestGap) { bestGap = atEnd; best = walked + span; }
+    walked += span;
+  }
+  return best;
+}
+
 function setSentence(text, nextFact) {
   const changed = text !== current && !!text;
   current = text;
@@ -1719,7 +1907,14 @@ function chooser() {
     const extra = Math.max(0, Math.round(Number(item.extraMinutes) || 0));
     const minutes = !scenic ? mins + " min" : (extra ? mins + " min, " + extra + " more" : mins + " min, no extra");
     row.innerHTML = '<span class="sample"></span><span class="route-copy"><span class="route-name"><b></b></span><small><span class="mins"></span></small></span><b class="price"></b>';
-    row.querySelector(".sample").classList.add(scenic ? "dots" : "dash");
+    const shots = holidayShots(item);
+    if (shots) {
+      const thumb = document.createElement("img");
+      thumb.className = "route-thumb";
+      thumb.alt = "";
+      thumb.src = shots[0];
+      row.querySelector(".sample").replaceWith(thumb);
+    } else row.querySelector(".sample").classList.add(scenic ? "dots" : "dash");
     row.querySelector(".route-name b").textContent = item.name;
     row.querySelector(".mins").textContent = minutes;
     row.querySelector(".price").textContent = "$" + item.price;
@@ -2028,6 +2223,7 @@ function fresh() {
   drove = false;
   approachFor = "";
   try { localStorage.removeItem("longway-ride"); } catch (error) { /* the next load starts clean */ }
+  hideTour();
   const screen = document.getElementById("search");
   if (screen) { screen.classList.remove("open"); screen.hidden = true; }
   const sheet = document.getElementById("sheet");
@@ -2203,7 +2399,7 @@ async function playIntro(onlyName) {
     const places = (option.via || []).map(spot).filter(Boolean);
     introSheet(option, fill(script.routeCount, { index: index + 1, count: count }), !!onlyName);
     const outcome = await playRoutePicture(option, places, token, reduced, false);
-    if (token !== introToken) return;
+    if (outcome === "routes" || token !== introToken) return;
     if (outcome === "skip") continue;
     await waitPitch(option.pitch || "", token);
     if (token !== introToken) return;
@@ -2306,6 +2502,10 @@ async function playRoutePicture(option, places, token, reduced, straight) {
   drawMini(path, 0);
   document.getElementById("progress").hidden = false;
   runProgress(previewMs(path, spec.straight) + (spec.straight ? 0 : 8000));
+  hideTour();
+  const stops = (!spec.straight ? places : []).map(function (place) {
+    return { place: place, along: metersAlong(path, place), said: false };
+  }).sort(function (a, b) { return a.along - b.along; });
   if (path.length < 2) {
     await showRouteStill(spec);
     await hold(reduced ? 3000 : 800);
@@ -2313,14 +2513,26 @@ async function playRoutePicture(option, places, token, reduced, straight) {
   }
   if (reduced) {
     await showRouteStill(spec);
+    if (stops.length) showTour(option, stops[0].place);
     const held = await hold(3000);
+    hideTour();
     return held === "skip" ? "skip" : true;
   }
   const started = performance.now();
   const flightShare = spec.straight ? 1 : 0.62;
+  let walked = 0;
+  for (let i = 1; i < path.length; i += 1) walked += hav(path[i - 1], path[i]);
   function onFlight(fraction) {
     if (token !== introToken) return;
     paintProgress(path, fraction * flightShare);
+    const here = Math.max(0, fraction) * walked;
+    const glideMs = 20000;
+    const lead = walked * (3000 / glideMs);
+    stops.forEach(function (stop) {
+      if (stop.said || here + lead < stop.along) return;
+      stop.said = true;
+      showTour(option, stop.place);
+    });
   }
   let played = false;
   const forceFlight = params.get("flight");
@@ -2344,22 +2556,31 @@ async function playRoutePicture(option, places, token, reduced, straight) {
   }
   if (token !== introToken) return false;
   if (played === "skip") return "skip";
-  if (!spec.straight && places.length && googleUp() && LongMap.glideStreet) {
-    const left = 30000 - (performance.now() - started);
-    if (left > 1200) {
-      const street = await LongMap.glideStreet(Object.assign({
-        budgetMs: left,
-        onProgress: function (fraction) {
-          if (token !== introToken) return;
-          paintProgress(path, flightShare + (1 - flightShare) * fraction);
-        },
-        onView: function (place) {
-          const route = document.getElementById("view-chip").textContent;
-          viewChips(route, place && place.name);
-        },
-      }, spec));
-      if (token !== introToken) return false;
-      if (street === "skip") return "skip";
+  if (!spec.straight && holidayShots(option)) {
+    const end = await playHolidayEnd(option);
+    if (token !== introToken) return false;
+    if (end === "routes") {
+      finishIntro(0);
+      return "routes";
+    }
+  } else if (!spec.straight && places.length && googleUp() && LongMap.glideStreet) {
+    hidePassPhoto();
+    showStreetTitle(option, places[0]);
+    const street = await LongMap.glideStreet(Object.assign({
+      hold: true,
+      budgetMs: 8000,
+      onView: function (place) { showStreetTitle(option, place); },
+    }, spec));
+    if (token !== introToken) return false;
+    if (street === "skip") return "skip";
+    if (street === "hold") {
+      const back = await streetBack();
+      hideTour();
+      if (window.LongMap && LongMap.fadeOut) await LongMap.fadeOut(300);
+      if (back === "routes") {
+        finishIntro(0);
+        return "routes";
+      }
     }
   }
   paintProgress(path, 1);
@@ -2373,6 +2594,7 @@ function finishIntro(ms) {
   setSentence(ride.reason || ride.riderLine || "", checkedLine(ride.checked));
   const done = function () {
     document.getElementById("progress").hidden = true;
+    hideTour();
     miniKey = "";
     if (mapsOn && LongMap.road) LongMap.road();
     render();
