@@ -1646,7 +1646,11 @@
         routes: (spec.routes || []).map(function (route) {
           const path = route.path || [];
           const last = path[path.length - 1] || {};
-          return [route.style, route.selected ? 1 : 0, path.length, last.lat, last.lng];
+          let south = 90;
+          path.forEach(function (point) {
+            if (point && point.lat < south) south = point.lat;
+          });
+          return [route.style, route.selected ? 1 : 0, path.length, last.lat, last.lng, south];
         }),
       });
       if (signature === drawnKey && markers.length) return true;

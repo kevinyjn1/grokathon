@@ -179,9 +179,15 @@ function syncDrivers() {
   });
 }
 
+let hideFinished = false;
+
 function shownJob() {
   const open = openJob(selected);
-  if (open) return open;
+  if (open) {
+    hideFinished = false;
+    return open;
+  }
+  if (hideFinished) return null;
   return jobs.find((job) => job.driverName === selected && job.status === "completed") || null;
 }
 
@@ -513,9 +519,10 @@ function tellParent() {
   window.parent.postMessage({ type: "longway-crew", waiting }, new URL(customerBase).origin);
 }
 
-async function refresh() {
-  if (refreshBusy || document.hidden) return;
-  if (phone && !crewShown) return;
+async function refresh(force) {
+  if (refreshBusy) return;
+  if (!force && document.hidden) return;
+  if (phone && !crewShown && !force) return;
   refreshBusy = true;
   try {
     const response = await fetch("/api/jobs");
@@ -651,7 +658,7 @@ window.addEventListener("pagehide", stopBrief);
 window.addEventListener("beforeunload", stopBrief);
 
 window.addEventListener("message", (event) => {
-  if (!phone || !event.data || event.data.type !== "longway-visible") return;
+  if (!phone || !event.data) return;
   if (customerBase) {
     try {
       if (event.origin !== new URL(customerBase).origin) return;
@@ -659,6 +666,16 @@ window.addEventListener("message", (event) => {
       return;
     }
   }
+  if (event.data.type === "longway-reset") {
+    hideFinished = true;
+    shownId = "";
+    stopBrief();
+    jobs = jobs.filter((job) => !["assigned", "accepted", "started"].includes(job.status));
+    paintPhone();
+    refresh(true);
+    return;
+  }
+  if (event.data.type !== "longway-visible") return;
   crewShown = !!event.data.visible && !document.hidden;
   if (crewShown) {
     refresh();

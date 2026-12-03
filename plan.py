@@ -323,7 +323,7 @@ def _eecs_union(origin, dest):
 
 
 def _main_to_packard(origin, dest, direct_minutes, used_names):
-    """South Main to the Packard corner, then on to the Union. No jog east of that corner."""
+    """South Main to the Packard corner, then the real road on to the Union."""
     main = (42.2804, -83.74856)
     packard = (42.26455, -83.75023)
     routed = route_via(origin, [main, packard], dest)

@@ -168,6 +168,9 @@ class Customer(Desk):
             ride_id = path[len("/api/rides/") : -len("/choose")]
             self.send_json(*choose(ride_id, body))
             return
+        if path == "/api/demo/reset":
+            self.send_json(*reset_demo())
+            return
         if path.startswith("/api/rides/") and path.endswith("/cancel"):
             ride_id = path[len("/api/rides/") : -len("/cancel")]
             self.send_json(*cancel_ride(ride_id))
@@ -311,6 +314,18 @@ def reply(ride_id, body):
     update_ride(ride_id, status="planning", replied=text.strip()[:500])
     spawn(fire_intake_for, ride_id)
     return 200, present(get_ride(ride_id))
+
+
+def reset_demo():
+    """Clear every live ride so the rider and the driver start the demo again."""
+    live = {"planning", "asking", "choosing", "boarded", "dispatching", "holding", "assigned", "accepted", "started"}
+    cleared = 0
+    for ride in list_rides():
+        if ride.get("status") not in live:
+            continue
+        update_ride(ride["id"], status="cancelled", rider_message="Reset", driver_name=None)
+        cleared += 1
+    return 200, {"ok": True, "cleared": cleared}
 
 
 def cancel_ride(ride_id):

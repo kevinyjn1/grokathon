@@ -197,6 +197,15 @@
     }
   }
 
+  function resetCrew() {
+    try { sessionStorage.setItem("longway-reset-crew", "1"); } catch (error) { /* the next load still tells the driver */ }
+    const frame = document.getElementById("crew-frame");
+    if (!frame || !frame.contentWindow || !crewOrigin) return;
+    frame.contentWindow.postMessage({ type: "longway-reset" }, crewOrigin);
+    crewWaiting = false;
+    paintDots(shownRide);
+  }
+
   function tellCrew() {
     const frame = document.getElementById("crew-frame");
     if (!frame || !frame.contentWindow || !crewOrigin) return;
@@ -204,6 +213,13 @@
       { type: "longway-visible", visible: allows("crew") },
       crewOrigin
     );
+    let wipe = false;
+    try { wipe = sessionStorage.getItem("longway-reset-crew") === "1"; } catch (error) { wipe = false; }
+    if (!wipe) return;
+    frame.contentWindow.postMessage({ type: "longway-reset" }, crewOrigin);
+    try { sessionStorage.removeItem("longway-reset-crew"); } catch (error) { /* already clear */ }
+    crewWaiting = false;
+    paintDots(shownRide);
   }
 
   function show(next) {
@@ -254,7 +270,7 @@
     if (next === "rider" && window.LongWayPoll) window.LongWayPoll();
   }
 
-  window.LongWayPhone = { allows: allows, note: note };
+  window.LongWayPhone = { allows: allows, note: note, resetCrew: resetCrew };
 
   document.getElementById("tabbar").addEventListener("click", (event) => {
     const button = event.target.closest(".tab");

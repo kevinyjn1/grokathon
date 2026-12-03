@@ -2269,18 +2269,27 @@ function fresh() {
   });
 }
 
+let resetting = false;
 async function resetDemo() {
+  if (resetting) return;
+  resetting = true;
   const id = rideId;
   introToken += 1;
   haltSpeech();
   followRide = false;
-  if (id) {
-    try {
-      await api("/api/rides/" + id + "/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    } catch (error) { /* the screen still starts over */ }
-    try { sessionStorage.removeItem("longway-step-" + id); } catch (error) { /* a new ride */ }
-  }
-  fresh();
+  pollOn = false;
+  rideId = "";
+  ride = null;
+  try { localStorage.removeItem("longway-ride"); } catch (error) { /* a new visit */ }
+  try { if (id) sessionStorage.removeItem("longway-step-" + id); } catch (error) { /* a new ride */ }
+  try { sessionStorage.setItem("longway-fresh", "1"); } catch (error) { /* the next load still drops the ride */ }
+  try {
+    await api("/api/demo/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  } catch (error) { /* the screen still starts over */ }
+  if (window.LongWayPhone && window.LongWayPhone.resetCrew) window.LongWayPhone.resetCrew();
+  const url = new URL(location.href);
+  url.searchParams.delete("ride");
+  location.replace(url.pathname + url.search);
 }
 
 function resetControl() {
@@ -2291,7 +2300,11 @@ function resetControl() {
   button.id = "demo-reset";
   button.className = "demo-reset";
   button.textContent = (script && script.reset) || "Reset";
-  button.addEventListener("click", function () { resetDemo(); });
+  button.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    resetDemo();
+  });
   document.body.appendChild(button);
 }
 
@@ -2672,6 +2685,7 @@ async function poll() {
     }
     if (id !== rideId || !next) return;
     ride = next;
+    if (ride.status === "choosing" && phase === "choose") drawMap("choose");
     if (pollFails || current === script.offline) {
       const wasOffline = current === script.offline;
       pollFails = 0;
@@ -2975,6 +2989,13 @@ async function boot() {
   try {
   const framed = params.get("frame");
   if (framed) document.getElementById("shell").classList.add("frame");
+  let freshStart = false;
+  try { freshStart = sessionStorage.getItem("longway-fresh") === "1"; } catch (error) { freshStart = false; }
+  if (freshStart) {
+    rideId = "";
+    try { sessionStorage.removeItem("longway-fresh"); } catch (error) { /* already clear */ }
+    try { localStorage.removeItem("longway-ride"); } catch (error) { /* already clear */ }
+  }
   if (!rideId && document.body.classList.contains("phone-app")) {
     let stored = "";
     try { stored = localStorage.getItem("longway-ride") || ""; } catch (error) { stored = ""; }

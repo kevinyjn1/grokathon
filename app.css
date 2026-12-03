@@ -937,6 +937,7 @@ html.as-phone .alone:not(.frame) .phone.crew-phone {
   display: inline-flex; align-items: center; box-shadow: var(--shadow-card);
 }
 .view-chip { top: 12px; }
+.phone-app .view-chip { left: 72px; pointer-events: none; }
 .place-chip { left: 12px; }
 .tour-caption {
   position: absolute; z-index: 3; top: 48px; left: 12px;
@@ -1078,13 +1079,15 @@ button:disabled, .chip:disabled, .main-btn:disabled { opacity: 0.4; }
 }
 .demo-reset {
   position: fixed;
-  z-index: 30;
+  z-index: 40;
   top: env(safe-area-inset-top);
   left: 0;
-  width: 44px;
+  width: auto;
+  min-width: 64px;
   height: 44px;
   margin: 0;
-  padding: 0 0 0 8px;
+  padding: 0 12px;
+  pointer-events: auto;
   border: 0;
   border-radius: 0;
   background: transparent;
