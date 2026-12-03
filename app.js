@@ -912,26 +912,44 @@ function playHolidayEnd(option) {
     img.src = item.src;
   }
   let frame = 0;
+  const prev = galleryButton("gallery-prev", "Previous", "prev");
+  const next = galleryButton("gallery-next", "Next", "next");
+  layer.appendChild(prev);
+  layer.appendChild(next);
+  function paintNav() {
+    prev.hidden = frame <= 0;
+    next.hidden = frame >= frames.length - 1;
+  }
+  function step(by) {
+    const nextFrame = frame + by;
+    if (nextFrame < 0 || nextFrame >= frames.length) return;
+    frame = nextFrame;
+    show(frames[frame]);
+    paintNav();
+  }
+  prev.onclick = function (event) {
+    event.stopPropagation();
+    step(-1);
+  };
+  next.onclick = function (event) {
+    event.stopPropagation();
+    step(1);
+  };
   show(frames[0]);
+  paintNav();
   layer.hidden = false;
   showStreetTitle(option);
   const backPromise = streetBack();
-  const clicks = new Promise(function (resolve) {
-    function onClick(event) {
-      if (event.target && event.target.closest && event.target.closest("#street-back")) return;
-      frame += 1;
-      if (frame >= frames.length) {
-        layer.removeEventListener("click", onClick);
-        resolve("routes");
-        return;
-      }
-      show(frames[frame]);
-    }
-    layer.addEventListener("click", onClick);
-  });
-  return Promise.race([backPromise, clicks]).then(function () {
+  function onClick(event) {
+    if (event.target && event.target.closest && event.target.closest("#street-back, .gallery-nav")) return;
+    step(1);
+  }
+  layer.addEventListener("click", onClick);
+  return backPromise.then(function () {
     layer.removeEventListener("click", onClick);
     layer.hidden = true;
+    prev.hidden = true;
+    next.hidden = true;
     if (video) video.pause();
     const btn = document.getElementById("street-back");
     if (btn) btn.hidden = true;
@@ -939,6 +957,19 @@ function playHolidayEnd(option) {
     if (sheet) sheet.hidden = false;
     return "routes";
   });
+}
+
+function galleryButton(id, label, side) {
+  let btn = document.getElementById(id);
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.id = id;
+    btn.type = "button";
+    btn.className = "gallery-nav " + side;
+    btn.setAttribute("aria-label", label);
+    btn.textContent = side === "prev" ? "‹" : "›";
+  }
+  return btn;
 }
 
 function streetBack() {
